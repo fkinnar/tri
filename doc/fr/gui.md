@@ -769,13 +769,17 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   (`Keymap::chords_repeated`, une touche suivie de son caractère comptée une fois), et la
   liste ne montre plus que les actions qui l'utilisent ou commencent par elle (`c` :
   toutes les `c …`, tous panneaux confondus, `Keymap::actions_starting_with`) ; « libre »
-  si aucune ; « Tout afficher » revient à la liste entière. La liste est rangée **par
-  fenêtre** puis par thème (retour du 28/11/2026 : « Grand histogramme : bleu seul » parmi
-  l'affichage, sans qu'on voie où vaut la touche) : « Images et partout », puis le
-  recadrage d'une version, le grand histogramme, les panneaux des dossiers et des
-  métadonnées, la galerie du déchargement et la pipette armée (`Action::scope`,
-  `KEY_SCOPES`), chacune avec une note (ses touches passent avant celles des images) et ses
-  libellés sans le nom de la fenêtre (« Bleu seul », `short_label`).
+  si aucune ; « Tout afficher » revient à la liste entière. En tête de la liste,
+  **« Fenêtres et outils »** (retours du 28/11/2026 : « Grand histogramme : bleu seul »
+  parmi l'affichage, les couleurs en grand mêlées au reste ; pour la découvrabilité) : un
+  titre par fenêtre (couleurs en grand, grand histogramme, version, panneaux des dossiers
+  et de droite, filtres, zoom, rendu affiché, réglages de visualisation, galerie du
+  déchargement, pipette armée ; `KEY_FAMILIES`), avec sur sa ligne le raccourci qui l'ouvre,
+  et ses raccourcis **dépliables** dessous, aux libellés sans le nom de la fenêtre (« Bleu
+  seul » ; seul le préfixe le plus courant de la famille est retiré, `dominant_prefix`) ;
+  une note pour celles dont les touches passent avant celles des images. Repliées par
+  défaut, dépliées par une recherche ou « Quelle action ? » qui y trouve. Puis les autres
+  raccourcis, par thème.
 - **Réglages des logiciels de développement masqués sans eux** (04/11/2026 : la plupart
   des utilisateurs n'en ont aucun) : sans darktable, RapidRAW, RawTherapee ni ART, la
   fenêtre de réglages cache `[develop] default`, `[gui.grid] develop` et

@@ -1982,33 +1982,79 @@ impl SettingsWindow {
         let only = only.or(probed.as_deref());
         let actions: Vec<Action> = self.matching_actions(only).collect();
         let mut changed = None;
-        // Par fenêtre d'abord (retour du 28/11/2026 : « Grand histogramme : bleu seul »
-        // parmi l'affichage, « b » pris deux fois sans qu'on voie où), puis par thème ; dans
-        // une fenêtre, le libellé sans son nom.
-        for scope in KEY_SCOPES {
-            let here: Vec<Action> = actions
+        // Les fenêtres et outils d'abord (retours du 28/11/2026 : « Grand histogramme :
+        // bleu seul » parmi l'affichage, puis « les couleurs en grand ne sont pas séparées
+        // du reste ») : un titre, le raccourci qui l'ouvre, ses raccourcis dépliables
+        // dessous ; puis le reste par thème. Une recherche ou « Quelle action ? » déplie
+        // les fenêtres où elles trouvent.
+        let searching = only.is_some();
+        let mut rest: Vec<Action> = actions.clone();
+        let mut heading = false;
+        for family in KEY_FAMILIES {
+            let opener = family.opener.and_then(Action::from_id);
+            let members: Vec<Action> = actions
                 .iter()
                 .copied()
-                .filter(|a| a.scope() == scope)
+                .filter(|&a| Some(a) != opener && (family.member)(a))
                 .collect();
-            if here.is_empty() {
+            let opener_shown = opener.filter(|o| actions.contains(o));
+            if members.is_empty() && opener_shown.is_none() {
                 continue;
             }
-            ui.add_space(10.0);
-            ui.heading(scope_title(scope));
-            if scope.is_some() {
-                ui.weak(t!("settings-keys-scope-note"));
+            rest.retain(|a| !members.contains(a) && Some(*a) != opener_shown);
+            if !heading {
+                heading = true;
+                ui.add_space(10.0);
+                ui.heading(t!("settings-keys-windows"));
             }
-            let mut group = None;
-            for action in here {
-                if group != Some(action.group()) {
-                    group = Some(action.group());
-                    ui.add_space(6.0);
-                    ui.strong(action.group().label());
+            ui.add_space(4.0);
+            let id = ui.make_persistent_id(("keys_family", family.title));
+            let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
+                ui.ctx(),
+                id,
+                false,
+            );
+            if searching && !members.is_empty() {
+                state.set_open(true);
+            }
+            let title = t!(family.title);
+            let header = state.show_header(ui, |ui| match opener {
+                Some(opener) => self.key_row_titled(ui, opener, &title),
+                None => {
+                    ui.strong(&title);
+                    None
                 }
-                if let Some(s) = self.key_row(ui, action, scope.is_some()) {
-                    changed = Some(s);
+            });
+            let (_, header_changed, body) = header.body(|ui| {
+                if family.scoped {
+                    ui.weak(t!("settings-keys-scope-note"));
                 }
+                let mut changed = None;
+                let prefix = dominant_prefix(&members);
+                for &action in &members {
+                    if let Some(s) = self.key_row(ui, action, prefix.as_deref()) {
+                        changed = Some(s);
+                    }
+                }
+                changed
+            });
+            if let Some(s) = header_changed.inner.or(body.and_then(|b| b.inner)) {
+                changed = Some(s);
+            }
+        }
+        if heading && !rest.is_empty() {
+            ui.add_space(12.0);
+            ui.heading(t!("settings-keys-others"));
+        }
+        let mut group = None;
+        for action in rest {
+            if group != Some(action.group()) {
+                group = Some(action.group());
+                ui.add_space(6.0);
+                ui.strong(action.group().label());
+            }
+            if let Some(s) = self.key_row(ui, action, None) {
+                changed = Some(s);
             }
         }
         changed
@@ -2016,7 +2062,33 @@ impl SettingsWindow {
 
     /// Une action : son libellé, ses raccourcis en pastilles (clic : retiré), enregistrer,
     /// taper un raccourci, retour aux raccourcis du profil.
-    fn key_row(&mut self, ui: &mut Ui, action: Action, short: bool) -> Option<AppSettings> {
+    /// `prefix` : le nom de la fenêtre, retiré du libellé (« Bleu seul »).
+    fn key_row(
+        &mut self,
+        ui: &mut Ui,
+        action: Action,
+        prefix: Option<&str>,
+    ) -> Option<AppSettings> {
+        let full = action.label();
+        let label = match prefix {
+            Some(p) if label_prefix(&full) == Some(p) => short_label(&full),
+            _ => full,
+        };
+        self.key_row_named(ui, action, RichText::new(label))
+    }
+
+    /// La ligne de l'action qui ouvre une fenêtre, en titre de sa famille (`title`, en gras).
+    fn key_row_titled(&mut self, ui: &mut Ui, action: Action, title: &str) -> Option<AppSettings> {
+        self.key_row_named(ui, action, RichText::new(title).strong())
+    }
+
+    /// [`SettingsWindow::key_row`] avec le libellé `name` déjà mis en forme.
+    fn key_row_named(
+        &mut self,
+        ui: &mut Ui,
+        action: Action,
+        name: RichText,
+    ) -> Option<AppSettings> {
         let id = ("keys".to_string(), action.id().to_string());
         let in_file = self.file.get("keys", action.id()).is_some();
         let specs = self.keymap.specs_for(action);
@@ -2024,13 +2096,6 @@ impl SettingsWindow {
         let mut typed = None;
         let mut reset = false;
         let row = ui.horizontal(|ui| {
-            // Dans la section de sa fenêtre : sans le nom de la fenêtre (« Bleu seul »).
-            let label = if short {
-                short_label(&action.label())
-            } else {
-                action.label()
-            };
-            let name = RichText::new(label);
             let name = if in_file { name.strong() } else { name };
             ui.allocate_ui_with_layout(
                 vec2(240.0, 18.0),
@@ -3146,33 +3211,118 @@ fn found_targets(schema: &Schema, hits: &[(usize, Found)]) -> Vec<(usize, usize)
     targets
 }
 
-/// Fenêtres de la liste des raccourcis, dans l'ordre : les images (et partout), puis
-/// chaque panneau ou mode dont les touches passent avant (`Action::scope`).
-const KEY_SCOPES: [Option<crate::actions::Scope>; 7] = {
+/// Une fenêtre ou un outil de la liste des raccourcis : son titre (clé de traduction),
+/// l'action qui l'ouvre, ses actions, et si ses touches passent avant celles des images
+/// tant qu'elle a le clavier (`Action::scope`).
+struct Family {
+    title: &'static str,
+    opener: Option<&'static str>,
+    member: fn(Action) -> bool,
+    scoped: bool,
+}
+
+/// Les fenêtres et outils, dans l'ordre de la liste (retour du 28/11/2026).
+const KEY_FAMILIES: [Family; 11] = {
     use crate::actions::Scope;
+    fn id_starts(a: Action, prefixes: &[&str]) -> bool {
+        prefixes.iter().any(|p| a.id().starts_with(p))
+    }
     [
-        None,
-        Some(Scope::Crop),
-        Some(Scope::Histogram),
-        Some(Scope::Folders),
-        Some(Scope::Metadata),
-        Some(Scope::Offload),
-        Some(Scope::Eyedropper),
+        Family {
+            title: "settings-keys-family-colours",
+            opener: Some("core.view.colours"),
+            member: |a| id_starts(a, &["core.colours."]),
+            scoped: false,
+        },
+        Family {
+            title: "settings-keys-family-histogram",
+            opener: Some("core.view.histogram_large"),
+            member: |a| a.scope() == Some(Scope::Histogram),
+            scoped: true,
+        },
+        Family {
+            title: "settings-keys-family-version",
+            opener: Some("core.version.new"),
+            member: |a| a.scope() == Some(Scope::Crop),
+            scoped: true,
+        },
+        Family {
+            title: "settings-keys-family-folders",
+            opener: Some("core.view.folders"),
+            member: |a| a.scope() == Some(Scope::Folders),
+            scoped: true,
+        },
+        Family {
+            title: "settings-keys-family-metadata",
+            opener: Some("core.view.metadata"),
+            member: |a| a.scope() == Some(Scope::Metadata),
+            scoped: true,
+        },
+        Family {
+            title: "settings-keys-family-filters",
+            opener: Some("core.view.filter_bar"),
+            member: |a| id_starts(a, &["core.filter."]),
+            scoped: false,
+        },
+        Family {
+            title: "settings-keys-family-zoom",
+            opener: Some("core.view.zoom"),
+            member: |a| id_starts(a, &["core.view.zoom_", "core.view.pan_"]),
+            scoped: false,
+        },
+        Family {
+            title: "settings-keys-family-render",
+            opener: None,
+            member: |a| id_starts(a, &["core.view.render", "core.grid.render"]),
+            scoped: false,
+        },
+        Family {
+            title: "settings-keys-family-adjust",
+            opener: None,
+            member: |a| id_starts(a, &["core.adjust."]),
+            scoped: false,
+        },
+        Family {
+            title: "settings-keys-family-offload",
+            opener: None,
+            member: |a| a.scope() == Some(Scope::Offload),
+            scoped: true,
+        },
+        Family {
+            title: "settings-keys-family-eyedropper",
+            opener: None,
+            member: |a| a.scope() == Some(Scope::Eyedropper),
+            scoped: true,
+        },
     ]
 };
 
-/// Titre de la section d'une fenêtre dans la liste des raccourcis.
-fn scope_title(scope: Option<crate::actions::Scope>) -> String {
-    use crate::actions::Scope;
-    match scope {
-        None | Some(Scope::Images) => t!("settings-keys-scope-images"),
-        Some(Scope::Crop) => t!("settings-keys-scope-crop"),
-        Some(Scope::Histogram) => t!("settings-keys-scope-histogram"),
-        Some(Scope::Folders) => t!("settings-keys-scope-folders"),
-        Some(Scope::Metadata) => t!("settings-keys-scope-metadata"),
-        Some(Scope::Offload) => t!("settings-keys-scope-offload"),
-        Some(Scope::Eyedropper) => t!("settings-keys-scope-eyedropper"),
+/// Le nom de fenêtre en tête d'un libellé (« Grand histogramme » de « Grand histogramme :
+/// bleu seul »), s'il y en a un.
+fn label_prefix(label: &str) -> Option<&str> {
+    label
+        .split_once(" : ")
+        .or_else(|| label.split_once("\u{a0}: "))
+        .or_else(|| label.split_once(": "))
+        .map(|(p, _)| p)
+}
+
+/// Le préfixe le plus courant des libellés de `actions` : seul celui-là est retiré dans la
+/// famille (« Filtre : 3 étoiles » → « 3 étoiles », mais « Filtre d'étoiles : au plus »
+/// garde son nom).
+fn dominant_prefix(actions: &[Action]) -> Option<String> {
+    let labels: Vec<String> = actions.iter().map(|a| a.label()).collect();
+    let mut counts: Vec<(&str, usize)> = Vec::new();
+    for p in labels.iter().filter_map(|l| label_prefix(l)) {
+        match counts.iter_mut().find(|(q, _)| *q == p) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((p, 1)),
+        }
     }
+    counts
+        .into_iter()
+        .max_by_key(|&(_, n)| n)
+        .map(|(p, _)| p.to_string())
 }
 
 /// Libellé d'une action sans le nom de sa fenêtre, déjà en titre (« Grand histogramme :
@@ -3850,6 +4000,32 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn every_window_of_the_shortcuts_list_has_its_actions() {
+        // Retour du 28/11/2026 : une fenêtre par titre, l'action qui l'ouvre, ses
+        // raccourcis dessous ; un identifiant renommé ne doit pas la vider en silence.
+        crate::i18n::ensure();
+        for family in &KEY_FAMILIES {
+            if let Some(id) = family.opener {
+                assert!(Action::from_id(id).is_some(), "{id}");
+            }
+            let members = Action::ALL
+                .into_iter()
+                .filter(|&a| (family.member)(a))
+                .count();
+            assert!(members >= 1, "{} : vide", family.title);
+            assert_ne!(t!(family.title), family.title, "traduit");
+        }
+        // Le préfixe le plus courant seulement : « Filtre d'étoiles » garde son nom.
+        let filters: Vec<Action> = Action::ALL
+            .into_iter()
+            .filter(|a| a.id().starts_with("core.filter."))
+            .collect();
+        let prefix = dominant_prefix(&filters).unwrap();
+        let op = Action::from_id("core.filter.stars.op").unwrap();
+        assert_ne!(label_prefix(&op.label()), Some(prefix.as_str()));
     }
 
     #[test]
