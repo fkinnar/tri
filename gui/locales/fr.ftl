@@ -1775,6 +1775,7 @@ palette-source-developed = Développements
 palette-similar-no-photo = Choisissez d'abord une photo : les photos aux couleurs proches seront cherchées.
 palette-choose = Choisissez une source : les couleurs du dossier se calculent alors en fond.
 all-photos = Toutes les photos
+chosen-folders = Dossiers choisis
 all-photos-tip = Les photos de tous les dossiers déjà ouverts ou calculés, comme un seul dossier : ses filtres cherchent partout
 all-photos-no-way-back = Pas de dossier d'où l'on venait : choisissez-en un dans le panneau
 folder-menu-add-all-photos = Ajouter à « Toutes les photos »

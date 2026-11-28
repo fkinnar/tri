@@ -90,3 +90,48 @@ fn all_photos_come_from_the_index_then_from_the_reachable_folders() {
         .collect();
     assert_eq!(names, ["b.jpg", "a.jpg", "c.jpg"]);
 }
+
+#[test]
+fn chosen_folders_are_shown_together() {
+    // Retour du 28/11/2026 : plusieurs dossiers choisis dans le panneau, la galerie montre
+    // l'union de leurs photos ; une photo vue deux fois (un dossier et son sous-dossier,
+    // avec les sous-dossiers) n'y est qu'une fois ; un dossier illisible est laissé de côté.
+    use std::sync::atomic::{AtomicBool, AtomicUsize};
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+    std::fs::create_dir_all(a.join("sub")).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    for p in [a.join("A1.jpg"), a.join("sub/S1.jpg"), b.join("B1.jpg")] {
+        std::fs::write(p, b"x").unwrap();
+    }
+    let union = |dirs: &[std::path::PathBuf], depth| {
+        Folder::union(
+            dirs,
+            depth,
+            Convention::Darktable,
+            std::time::Duration::MAX,
+            &AtomicBool::new(false),
+            &AtomicUsize::new(0),
+        )
+    };
+    let names = |f: &Folder| -> Vec<String> {
+        f.files
+            .iter()
+            .map(|m| m.path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect()
+    };
+    let shown = union(&[a.clone(), b.clone()], 1).unwrap();
+    assert!(tri::folder::is_chosen(&shown.dir));
+    assert!(tri::folder::is_virtual(&shown.dir));
+    let mut got = names(&shown);
+    got.sort();
+    assert_eq!(got, ["A1.jpg", "B1.jpg"]);
+    // Avec les sous-dossiers, « a » et « a/sub » choisis : S1 une seule fois.
+    let deep = union(&[a.clone(), a.join("sub"), b.clone()], 2).unwrap();
+    assert_eq!(names(&deep).iter().filter(|n| *n == "S1.jpg").count(), 1);
+    assert_eq!(deep.files.len(), 3);
+    // Un dossier disparu : les autres quand même ; aucun : une erreur.
+    let gone = dir.path().join("gone");
+    assert_eq!(union(&[gone.clone(), b.clone()], 1).unwrap().files.len(), 1);
+    assert!(union(&[gone], 1).is_err());
+}

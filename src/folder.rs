@@ -147,6 +147,24 @@ pub fn is_all_photos(dir: &Path) -> bool {
     dir == all_photos_dir()
 }
 
+/// Les dossiers choisis ensemble dans le panneau (Cmd/Ctrl+clic, Maj+clic) : un dossier
+/// virtuel, l'union de leurs photos ([`Folder::union`], retour du 28/11/2026). Son chemin
+/// est ce marqueur, qui ne peut pas être un vrai chemin (un octet nul).
+pub fn chosen_dir() -> PathBuf {
+    PathBuf::from("\0tri-chosen-folders")
+}
+
+/// Vrai si `dir` est l'union des dossiers choisis ([`chosen_dir`]).
+pub fn is_chosen(dir: &Path) -> bool {
+    dir == chosen_dir()
+}
+
+/// Vrai si `dir` est un dossier virtuel (« Toutes les photos », dossiers choisis) : des
+/// photos de plusieurs dossiers, sans dossier à surveiller ni à mémoriser.
+pub fn is_virtual(dir: &Path) -> bool {
+    is_all_photos(dir) || is_chosen(dir)
+}
+
 impl Folder {
     /// « Toutes les photos » : les photos que l'index `db` connaît, tout de suite, sans
     /// parcourir de dossier ; notes à lire en fond ([`Loading`]). Leurs tailles et dates
@@ -177,6 +195,52 @@ impl Folder {
         let notes = NoteBook::pending(files.iter().map(|f| f.path.as_path()), convention);
         Ok(Folder {
             dir: all_photos_dir(),
+            files,
+            notes,
+        })
+    }
+}
+
+impl Folder {
+    /// L'union des dossiers `dirs` choisis ensemble (retour du 28/11/2026) : chacun parcouru
+    /// sur `depth` niveaux comme [`Folder::scan_counting`], une photo vue deux fois (un
+    /// dossier et son sous-dossier) gardée une fois, dans l'ordre des photos ; notes à
+    /// lire en fond. Un dossier illisible est laissé de côté ; erreur si aucun ne l'est.
+    pub fn union(
+        dirs: &[PathBuf],
+        depth: usize,
+        convention: Convention,
+        slow: std::time::Duration,
+        stop: &AtomicBool,
+        found: &AtomicUsize,
+    ) -> io::Result<Folder> {
+        let mut files: Vec<MediaFile> = Vec::new();
+        let mut seen: std::collections::HashSet<PathBuf> = Default::default();
+        let mut last_error = None;
+        let mut read = 0;
+        for dir in dirs {
+            if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            match Folder::scan_counting(dir, depth, convention, slow, stop, found) {
+                Ok(folder) => {
+                    read += 1;
+                    for f in folder.files {
+                        if seen.insert(f.path.clone()) {
+                            files.push(f);
+                        }
+                    }
+                }
+                Err(e) => last_error = Some(e),
+            }
+        }
+        if read == 0 {
+            return Err(last_error.unwrap_or_else(|| io::ErrorKind::NotFound.into()));
+        }
+        files.sort_by(media::compare);
+        let notes = NoteBook::pending(files.iter().map(|f| f.path.as_path()), convention);
+        Ok(Folder {
+            dir: chosen_dir(),
             files,
             notes,
         })
