@@ -113,3 +113,9 @@ code; the other images are rated anyway.
 `rule.filter(&book)` gives a `NotesFilter`, which implements the same
 [`Filter`](filter.md) trait as the filter by type: no special code for native filters,
 as `CLAUDE.md` intends.
+
+**The best rated of each folder** (`TopPerFolder`, user's idea, 2026-11-28): in each
+folder (the photo's own), the photos at that folder's highest rating (`TopBy::Stars`), or
+at the highest colour of the colour order (`TopBy::Color`), which can differ from one
+folder to another; a folder without any rating disappears. The same `Filter` trait,
+applied after the other filters (the highest rating is that of the photos they leave).

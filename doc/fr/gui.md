@@ -206,7 +206,13 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
     chiffre, ou à froid les mieux notées ; `f Maj+O` (ou le ⤒ après les pastilles), la
     couleur la plus haute de l'ordre des couleurs, seule la couleur changeant (« et » /
     « ou » gardés). Sans étoile (ou sans couleur de l'ordre) parmi elles : rien ne change,
-    et c'est dit. Aussi après le leader
+    et c'est dit. **Un deuxième clic** (ou `f *` de nouveau ; idée de l'utilisateur,
+    28/11/2026) garde **les mieux notées de chaque dossier**, pas forcément à la même note
+    (`notes::TopPerFolder`, après les autres filtres ; le dossier de chaque photo, utile
+    dans « Toutes les photos », les dossiers choisis, ou avec les sous-dossiers ; un
+    dossier sans note disparaît) ; le bouton s'allume, un petit dossier en plus
+    (`marks::small_folder`), retenu par dossier (`FolderView::stars_top_per_folder`) ; un
+    troisième clic l'enlève. Pareil pour les couleurs. Aussi après le leader
     (`<leader> f 3`) : son menu les range sous « f ». Chiffres : le caractère tapé.
   - Souris : **barre de filtres** en haut de la grille (`Maj+F` l'affiche ou la masque,
     `[gui] filter_bar`) : chaque clic déclenche la même action que le clavier (recliquer

@@ -1897,9 +1897,127 @@ impl Filter for ConflictFilter<'_> {
     }
 }
 
+/// Ce qu'on compare pour garder les mieux notées ([`TopPerFolder`]) : les étoiles, ou la
+/// couleur la plus haute dans l'ordre des couleurs (`[sort] color_order`).
+#[derive(Clone, Copy, Debug)]
+pub enum TopBy<'a> {
+    /// Les étoiles (0 : pas notée).
+    Stars,
+    /// La couleur, par son rang dans cet ordre.
+    Color(&'a [Color]),
+}
+
+/// Les mieux notées **de chaque dossier** (idée de l'utilisateur, 28/11/2026) : dans
+/// chaque dossier (celui de la photo, quel que soit le dossier ouvert : « Toutes les
+/// photos », dossiers choisis, sous-dossiers), les photos à la plus haute note de ce
+/// dossier, qui peut différer d'un dossier à l'autre. Un dossier sans aucune note
+/// disparaît (il n'a pas de « mieux notée »). À appliquer après les autres filtres : la
+/// plus haute note est celle des photos qu'ils laissent.
+pub struct TopPerFolder<'a> {
+    /// Les notes des photos.
+    pub notes: &'a NoteBook,
+    /// Étoiles ou couleur.
+    pub by: TopBy<'a>,
+}
+
+impl TopPerFolder<'_> {
+    fn rank(&self, path: &Path) -> Option<usize> {
+        let notes = self.notes.notes(path);
+        match self.by {
+            TopBy::Stars => (notes.stars > 0).then_some(notes.stars as usize),
+            TopBy::Color(order) => notes.color_rank(order),
+        }
+    }
+}
+
+impl Filter for TopPerFolder<'_> {
+    fn apply(&self, groups: Groups) -> Groups {
+        let dir = |f: &MediaFile| f.path.parent().map(Path::to_path_buf).unwrap_or_default();
+        let mut best: HashMap<PathBuf, usize> = HashMap::new();
+        for f in groups.iter().flatten() {
+            if let Some(rank) = self.rank(&f.path) {
+                let top = best.entry(dir(f)).or_insert(rank);
+                *top = (*top).max(rank);
+            }
+        }
+        retain(groups, |f| {
+            self.rank(&f.path)
+                .is_some_and(|rank| best.get(&dir(f)) == Some(&rank))
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_best_rated_of_each_folder_are_kept() {
+        // Idée de l'utilisateur (28/11/2026) : dans chaque dossier, ses mieux notées, pas
+        // forcément avec la même note ; un dossier sans étoile disparaît.
+        use crate::media::MediaKind;
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b, c) = (
+            dir.path().join("a"),
+            dir.path().join("b"),
+            dir.path().join("c"),
+        );
+        let mut files = Vec::new();
+        for (d, names) in [
+            (&a, ["a1", "a2", "a3"]),
+            (&b, ["b1", "b2", "b3"]),
+            (&c, ["c1", "c2", "c3"]),
+        ] {
+            std::fs::create_dir_all(d).unwrap();
+            for n in names {
+                let path = d.join(format!("{n}.jpg"));
+                std::fs::write(&path, b"x").unwrap();
+                files.push(MediaFile {
+                    path,
+                    kind: MediaKind::Flat,
+                });
+            }
+        }
+        let done = AtomicUsize::new(0);
+        let mut book = NoteBook::load_counting(&files, Convention::Darktable, &done);
+        let set = |book: &mut NoteBook, p: &Path, stars: u8, color: Option<Color>| {
+            book.edit(p, |n| {
+                n.stars = stars;
+                n.colors = color.into_iter().collect();
+            })
+            .unwrap();
+        };
+        // a : 5 et 3 ; b : deux 3 ; c : rien.
+        set(&mut book, &a.join("a1.jpg"), 5, Some(Color::Red));
+        set(&mut book, &a.join("a2.jpg"), 3, Some(Color::Green));
+        set(&mut book, &b.join("b1.jpg"), 3, None);
+        set(&mut book, &b.join("b2.jpg"), 3, Some(Color::Yellow));
+        let groups: Groups = files.iter().map(|f| vec![f.clone()]).collect();
+        let names = |g: Groups| -> Vec<String> {
+            g.into_iter()
+                .flatten()
+                .map(|f| f.path.file_stem().unwrap().to_string_lossy().into_owned())
+                .collect()
+        };
+        let stars = TopPerFolder {
+            notes: &book,
+            by: TopBy::Stars,
+        };
+        assert_eq!(names(stars.apply(groups.clone())), ["a1", "b1", "b2"]);
+        // Couleurs (rouge, jaune, vert… : vert le plus haut dans a, jaune seul dans b).
+        let order = [
+            Color::Red,
+            Color::Yellow,
+            Color::Green,
+            Color::Blue,
+            Color::Purple,
+        ];
+        let colors = TopPerFolder {
+            notes: &book,
+            by: TopBy::Color(&order),
+        };
+        assert_eq!(names(colors.apply(groups)), ["a2", "b2"]);
+    }
     use crate::xmp;
 
     #[test]

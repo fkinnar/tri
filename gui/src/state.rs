@@ -134,6 +134,9 @@ pub struct FolderView {
     pub notes: tri::notes::NotesRule,
     /// Comparaison du filtre d'étoiles.
     pub stars_op: tri::notes::StarsOp,
+    /// Les mieux notées de chaque dossier, aux étoiles et aux couleurs (28/11/2026).
+    pub stars_top_per_folder: bool,
+    pub colors_top_per_folder: bool,
     /// Netteté.
     pub blur: Option<tri::sharpness::BlurRule>,
     /// Bien exposées.
