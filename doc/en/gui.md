@@ -203,7 +203,9 @@ system one ("cold" measurements, experiments).
     (`FolderView::stars_top_per_folder`); a third click removes it. That third state only
     exists when the photos come from several folders (several folders, or a folder and its
     subfolders: `photos_from_several_folders`); in a single one it would change nothing, so
-    the second click removes the filter. Same for the colours.
+    the second click removes the filter. In that state, the stars and the comparison (or
+    the dots and ∧ / ∨) are greyed in place and no longer react to the mouse (feedback of
+    2026-11-28: clearer); from the keyboard, a star filter leaves it. Same for the colours.
     After the leader too (`<leader> f 3`): its menu lists them under "f".
     Digits: the typed character.
   - Mouse: **filter bar** at the top of the grid (`Shift+F` shows or hides it,
