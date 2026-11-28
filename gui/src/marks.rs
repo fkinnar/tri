@@ -552,12 +552,32 @@ pub fn clickable(ui: &mut Ui, size: f32, tip: &str) -> (Rect, Response) {
 /// [`clickable`] dont le nom accessible (`label`) diffère de la bulle (`tip`, avec les
 /// raccourcis par exemple).
 pub fn clickable_named(ui: &mut Ui, size: f32, label: &str, tip: &str) -> (Rect, Response) {
-    let (rect, response) = ui.allocate_exact_size(vec2(size, size), Sense::click());
+    clickable_if(ui, size, label, tip, true)
+}
+
+/// [`clickable_named`], inactif si `enabled` est faux (grisé par l'appelant) : ni main ni
+/// fond au survol, aucun clic, la bulle reste (retour du 28/11/2026 : les étoiles grisées
+/// des « mieux notées de chaque dossier » montraient encore la main).
+pub fn clickable_if(
+    ui: &mut Ui,
+    size: f32,
+    label: &str,
+    tip: &str,
+    enabled: bool,
+) -> (Rect, Response) {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(size, size), sense);
     // Nom lisible pour l'accessibilité (et les tests d'interface).
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
-    let response = response
-        .on_hover_text(tip)
-        .on_hover_cursor(CursorIcon::PointingHand);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
+    let response = response.on_hover_text(tip);
+    if !enabled {
+        return (rect, response);
+    }
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
     if response.hovered() {
         let fill = ui.visuals().widgets.hovered.weak_bg_fill;
         ui.painter().rect_filled(rect.expand(2.0), 4.0, fill);

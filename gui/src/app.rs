@@ -26352,23 +26352,33 @@ impl TriApp {
             let tip = format!("{name}\n{}", self.action_tip(Action::FilterStarsOp));
             // Nom accessible : le symbole (le nom complet est aussi le message affiché au
             // changement, deux nœuds du même nom).
-            let (rect, op) = marks::clickable_named(ui, size, self.stars_op.symbol(), &tip);
-            let color = ui.style().interact(&op).fg_stroke.color;
+            // Les mieux notées de chaque dossier (28/11/2026) : les étoiles et la comparaison
+            // ne servent pas, grisées à leur place (la barre ne bouge pas).
+            let stars_off = self.stars_top == TopMode::PerFolder;
+            let dim = |c: Color32, off: bool| if off { c.gamma_multiply(0.35) } else { c };
+            let (rect, op) =
+                marks::clickable_if(ui, size, self.stars_op.symbol(), &tip, !stars_off);
+            let color = dim(ui.style().interact(&op).fg_stroke.color, stars_off);
             marks::stars_op(ui.painter(), rect, self.stars_op, color);
-            if op.clicked() {
+            if op.clicked() && !stars_off {
                 clicked.push(Action::FilterStarsOp);
             }
             for n in 1..=5u8 {
                 // Recliquer l'étoile du filtre en cours l'efface.
                 let tip = Action::FilterStars(if n == current { 0 } else { n }).label();
-                let (rect, response) = marks::clickable(ui, size, &tip);
+                let (rect, response) = marks::clickable_if(ui, size, &tip, &tip, !stars_off);
                 let color = if n <= current {
                     marks::star_color(ui.ctx(), &colors)
                 } else {
                     ui.visuals().weak_text_color()
                 };
-                marks::star(ui.painter(), rect.center(), size / 2.0, color);
-                if response.clicked() {
+                marks::star(
+                    ui.painter(),
+                    rect.center(),
+                    size / 2.0,
+                    dim(color, stars_off),
+                );
+                if response.clicked() && !stars_off {
                     clicked.push(Action::FilterStars(if n == current { 0 } else { n }));
                 }
             }
@@ -26411,30 +26421,43 @@ impl TriApp {
                     t!("filter-colors-any-tip")
                 };
                 let tip = format!("{name}\n{}", self.action_tip(Action::FilterColorsAll));
-                let (rect, op) = marks::clickable_named(ui, size, &name, &tip);
+                let (rect, op) = marks::clickable_if(
+                    ui,
+                    size,
+                    &name,
+                    &tip,
+                    self.colors_top != TopMode::PerFolder,
+                );
                 let color = ui.style().interact(&op).fg_stroke.color;
+                let color = if self.colors_top == TopMode::PerFolder {
+                    color.gamma_multiply(0.35)
+                } else {
+                    color
+                };
                 marks::and_or(ui.painter(), rect, self.colors_all, color);
-                if op.clicked() {
+                if op.clicked() && self.colors_top != TopMode::PerFolder {
                     clicked.push(Action::FilterColorsAll);
                 }
             }
+            // De même pour les couleurs (28/11/2026).
+            let colors_off = self.colors_top == TopMode::PerFolder;
             for color in Color::ALL {
                 let tip = self.action_tip(Action::FilterColor(color));
-                let (rect, response) = marks::clickable(ui, size, &tip);
+                let (rect, response) = marks::clickable_if(ui, size, &tip, &tip, !colors_off);
                 let active = self
                     .notes_rule
                     .colors
                     .as_ref()
                     .is_some_and(|r| r.any_of.contains(&color));
                 // Même pastille que le bandeau : pleine si le filtre est posé, fondue sinon.
-                marks::color_dot(
-                    ui.painter(),
-                    rect.center(),
-                    size,
-                    marks::color_of(&colors, color),
-                    active,
-                );
-                if response.clicked() {
+                let fill = marks::color_of(&colors, color);
+                let fill = if colors_off {
+                    fill.gamma_multiply(0.3)
+                } else {
+                    fill
+                };
+                marks::color_dot(ui.painter(), rect.center(), size, fill, active);
+                if response.clicked() && !colors_off {
                     clicked.push(Action::FilterColor(color));
                 }
             }
@@ -49005,6 +49028,19 @@ mod tests {
         assert_eq!(h.state().stars_top, TopMode::PerFolder);
         assert_eq!(h.state().notes_rule.stars, None);
         assert_eq!(count(&h), 2, "la 3 étoiles et celle du sous-dossier");
+        // Les étoiles de la barre, grisées, ne font rien (28/11/2026) : inactives (ni main
+        // ni clic).
+        use egui_kittest::kittest::NodeT;
+        h.run_steps(2);
+        assert!(
+            h.get_by_label(&Action::FilterStars(3).label())
+                .accesskit_node()
+                .is_disabled()
+        );
+        h.get_by_label(&Action::FilterStars(3).label()).click();
+        h.run_steps(2);
+        assert_eq!(h.state().stars_top, TopMode::PerFolder);
+        assert_eq!(h.state().notes_rule.stars, None);
         assert!(
             h.state()
                 .filter_summary()

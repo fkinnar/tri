@@ -215,7 +215,10 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
     troisième clic l'enlève. Ce troisième état n'existe que si les photos viennent de
     plusieurs dossiers (plusieurs dossiers, ou un dossier et ses sous-dossiers :
     `photos_from_several_folders`) ; dans un seul, il ne changerait rien, le deuxième clic
-    enlève alors le filtre. Pareil pour les couleurs. Aussi après le leader
+    enlève alors le filtre. Dans cet état, les étoiles et la comparaison (ou les pastilles
+    et ∧ / ∨) sont grisées à leur place et ne réagissent plus à la souris (retour du
+    28/11/2026 : plus clair) ; au clavier, un filtre d'étoiles le quitte. Pareil pour les
+    couleurs. Aussi après le leader
     (`<leader> f 3`) : son menu les range sous « f ». Chiffres : le caractère tapé.
   - Souris : **barre de filtres** en haut de la grille (`Maj+F` l'affiche ou la masque,
     `[gui] filter_bar`) : chaque clic déclenche la même action que le clavier (recliquer
