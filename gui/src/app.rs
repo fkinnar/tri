@@ -15395,7 +15395,16 @@ impl TriApp {
                     | Action::ToggleClipping
                     | Action::ColoursOnImage
                     | Action::ColoursStep(_)
-                    | Action::ColoursPerceived => self.perform(ctx, action),
+                    | Action::ColoursPerceived
+                    // Masses et N&B aussi : le menu de `<leader> c` les propose (retour du
+                    // 28/11/2026).
+                    | Action::ColoursMasses
+                    | Action::ColoursGrey
+                    // La couleur et la sévérité de la carte de netteté, qui s'y affiche
+                    // (`<leader> p c`, `p j` / `p k`).
+                    | Action::PeakingColor
+                    | Action::SharpnessLenient
+                    | Action::SharpnessStrict => self.perform(ctx, action),
                     _ if action.works_over_overlay() => self.perform(ctx, action),
                     _ => {}
                 }
@@ -50437,6 +50446,15 @@ mod tests {
         press(&mut h, Key::C, Modifiers::NONE);
         press(&mut h, Key::V, Modifiers::NONE);
         assert_ne!(h.state().colours_on_image, image, "<leader> c v");
+        // Masses et N&B, que le menu des suites propose aussi.
+        let (masses, grey) = (h.state().palette_view_masses, h.state().palette_view_grey);
+        for key in [Key::M, Key::G] {
+            press(&mut h, Key::B, Modifiers::CTRL);
+            press(&mut h, Key::C, Modifiers::NONE);
+            press(&mut h, key, Modifiers::NONE);
+        }
+        assert_ne!(h.state().palette_view_masses, masses, "<leader> c m");
+        assert_ne!(h.state().palette_view_grey, grey, "<leader> c g");
         assert!(h.state().crop.is_some(), "toujours en recadrage");
     }
 

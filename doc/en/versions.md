@@ -287,7 +287,8 @@ export preset (Web). You choose the preset, adjust the frame, Enter.
   (`p` until 2026-10-21: it is also the sharpness map, which stayed on; `p` turns it off
   during cropping too). Also during cropping: `w` the clipping zones, `<leader> c v` the
   image in the chosen step (its step `<leader> c 0`…`8`, `<leader> c p` the perceived
-  colours; feedback of 2026-11-28).
+  colours, `<leader> c m` the masses, `<leader> c g` black and white; the sharpness map's
+  colour and strictness, `<leader> p c`, `p j` / `p k`; feedback of 2026-11-28).
   - Choosing a preset applies its **exact** ratio, its name and its export preset.
   - The export preset is only applied if it exists and applies, and never an "as is"
     preset.
