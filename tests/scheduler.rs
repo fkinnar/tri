@@ -41,6 +41,8 @@ struct FakeState {
     heavy_max: AtomicUsize,
     light_now: AtomicUsize,
     light_max: AtomicUsize,
+    /// Vérifications du cache (`is_done`) d'une analyse de netteté.
+    sharpness_checks: AtomicUsize,
 }
 
 #[derive(Clone, Default)]
@@ -84,6 +86,9 @@ fn bump(now: &AtomicUsize, max: &AtomicUsize) {
 
 impl Producer for Fake {
     fn is_done(&self, file: &MediaFile, level: Level) -> bool {
+        if level == Level::Sharpness {
+            self.0.sharpness_checks.fetch_add(1, Ordering::SeqCst);
+        }
         self.0
             .cached
             .lock()
@@ -1452,4 +1457,83 @@ fn on_demand_analyses_are_only_read_from_the_cache_and_off_ones_are_left_out() {
     scheduler.request(3, Level::Sharpness);
     assert!(scheduler.wait_idle(LONG));
     assert_eq!(fake.order(Level::Sharpness), vec!["img3.JPG".to_string()]);
+}
+
+#[test]
+fn a_new_list_says_at_once_what_is_known_missing_from_the_cache() {
+    // Retour du 28/11/2026 (vidéo, « Toutes les photos » avec un NAS en mode léger) :
+    // chaque filtre revérifiait dans le cache les analyses absentes de milliers de photos.
+    // Ce qu'on sait absent l'est aussitôt, tant que le fichier n'a pas changé.
+    let dir = tempfile::tempdir().unwrap();
+    let all: Vec<MediaFile> = (0..4)
+        .map(|i| {
+            let path = dir.path().join(format!("miss{i}.JPG"));
+            std::fs::write(&path, format!("photo {i}")).unwrap();
+            assert!(tri::cache::stamp(&path).is_some());
+            MediaFile {
+                path,
+                kind: MediaKind::Flat,
+            }
+        })
+        .collect();
+    let fake = Fake::with_delay(Duration::from_millis(1));
+    let (scheduler, events) = start_with(
+        &fake,
+        Config {
+            light_workers: 2,
+            thumbnails_first: false,
+            exposure: Analysis::Off,
+            sharpness: Analysis::OnDemand,
+            similarity: Analysis::Off,
+            palettes: Analysis::Off,
+            palette: None,
+            ..Config::default()
+        },
+    );
+    scheduler.set_folder(all.clone());
+    assert!(scheduler.wait_idle(LONG));
+    let checks = || fake.0.sharpness_checks.load(Ordering::SeqCst);
+    let first = checks();
+    assert_eq!(first, 4, "chacune vérifiée une fois");
+    // Un filtre, puis tout : rien de revérifié, toutes redites absentes.
+    scheduler.set_folder(all[..2].to_vec());
+    let generation = scheduler.set_folder(all.clone());
+    assert!(scheduler.wait_idle(LONG));
+    assert_eq!(checks(), first, "rien revérifié");
+    let mut missing: Vec<usize> = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|e| match e {
+            Event::Missing {
+                generation: g,
+                index,
+                level: Level::Sharpness,
+                ..
+            } if *g == generation => Some(*index),
+            _ => None,
+        })
+        .collect();
+    missing.sort();
+    assert_eq!(missing, [0, 1, 2, 3], "redites absentes");
+    assert_eq!(scheduler.progress(Level::Sharpness), complete(4));
+    // Calculée à la demande : plus absente.
+    scheduler.set_focus(1);
+    scheduler.request(1, Level::Sharpness);
+    assert!(scheduler.wait_idle(LONG));
+    assert_eq!(fake.order(Level::Sharpness).len(), 1);
+    fake.mark_all_cached(&all[1..2], &[Level::Sharpness]);
+    let generation = scheduler.set_folder(all.clone());
+    assert!(scheduler.wait_idle(LONG));
+    assert!(
+        !events.lock().unwrap().iter().any(|e| matches!(e,
+            Event::Missing { generation: g, index: 1, level: Level::Sharpness, .. } if *g == generation)),
+        "la calculée n'est plus redite absente"
+    );
+    // Calculées ailleurs (un dossier calculé à la main) : tout est revérifié.
+    let before = checks();
+    scheduler.forget_missing();
+    scheduler.set_folder(all.clone());
+    assert!(scheduler.wait_idle(LONG));
+    assert!(checks() >= before + 3, "revérifiées");
 }

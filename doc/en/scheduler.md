@@ -151,6 +151,15 @@ jobs are said ready at once (`Ready` and progress), without the disk. Safeguards
 - only the levels that depend on the file alone (`rememberable`): not developments nor
   their palettes (sidecar), not the 1:1 (evicted by size).
 
+**And what is known missing** (feedback of 2026-11-28: All photos with a NAS in light
+mode, each filter checked again the missing analyses of thousands of photos, the progress
+started over): an analysis only read from the cache (on demand, light mode) found missing
+is remembered with the file's stamp (`State::known_missing`); on the next list, it is said
+missing at once (`Missing` and progress), as long as it is only read (switched to the
+background, it is to compute). Forgotten for a photo the scheduler computed since, and
+entirely by `Scheduler::forget_missing`, which the interface calls at the end of a
+computation started by hand (written outside the scheduler).
+
 ## Measurements
 
 Real folder: 472 images (236 X-T4 RAFs + 236 camera JPEGs), 8-core Apple Silicon Mac,
