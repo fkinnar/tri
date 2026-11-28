@@ -195,7 +195,16 @@ system one ("cold" measurements, experiments).
     without looking for the digit, or from scratch the best rated; `f Shift+O` (or the ⤒
     after the dots), the highest colour of the colour order, only the colour changing
     ("and" / "or" kept). No stars (or no colour of the order) among them: nothing changes,
-    and it is said. After the leader too (`<leader> f 3`): its menu lists them under "f".
+    and it is said. **A second click** (or `f *` again; user's idea, 2026-11-28) keeps **the
+    best rated of each folder**, not necessarily at the same rating (`notes::TopPerFolder`,
+    after the other filters; each photo's folder, useful in "All photos", the chosen
+    folders, or with subfolders; a folder without any rating disappears); the button lights
+    up, with a small folder (`marks::small_folder`), remembered per folder
+    (`FolderView::stars_top_per_folder`); a third click removes it. That third state only
+    exists when the photos come from several folders (several folders, or a folder and its
+    subfolders: `photos_from_several_folders`); in a single one it would change nothing, so
+    the second click removes the filter. Same for the colours.
+    After the leader too (`<leader> f 3`): its menu lists them under "f".
     Digits: the typed character.
   - Mouse: **filter bar** at the top of the grid (`Shift+F` shows or hides it,
     `[gui] filter_bar`): each click triggers the same action as the keyboard (clicking the

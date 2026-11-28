@@ -139,6 +139,18 @@ enum StackKind {
     Developments(std::ops::Range<usize>),
 }
 
+/// Le bouton « les mieux notées » (étoiles ou couleurs) : trois états au clic (idée de
+/// l'utilisateur, 28/11/2026) — rien, les mieux notées de tout l'ensemble (une règle
+/// d'étoiles ou de couleur ordinaire, posée d'après la plus haute note), puis celles de
+/// chaque dossier ([`tri::notes::TopPerFolder`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum TopMode {
+    #[default]
+    Off,
+    All,
+    PerFolder,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
     Grid,
@@ -1186,6 +1198,10 @@ pub struct TriApp {
     notes_rule: NotesRule,
     /// Comparaison du filtre d'étoiles (au moins, exactement, au plus ; #165).
     stars_op: tri::notes::StarsOp,
+    /// « Les mieux notées » des étoiles et des couleurs : de tout l'ensemble, ou de chaque
+    /// dossier (28/11/2026).
+    stars_top: TopMode,
+    colors_top: TopMode,
     /// Filtre de couleurs : toutes (et) plutôt que l'une (ou) ; vaut pour les couleurs
     /// choisies ensuite (`[xmp] multiple_colors`, 12/11/2026).
     colors_all: bool,
@@ -2807,6 +2823,8 @@ impl TriApp {
             filter: KindFilter::All,
             notes_rule: NotesRule::default(),
             stars_op: tri::notes::StarsOp::default(),
+            stars_top: TopMode::Off,
+            colors_top: TopMode::Off,
             colors_all: false,
             filter_bar: gui.filter_bar,
             rating_bar: gui.rating_bar,
@@ -12471,6 +12489,27 @@ impl TriApp {
         } else {
             groups
         };
+        // Les mieux notées de chaque dossier (28/11/2026), après les autres filtres : la plus
+        // haute note est celle des photos qu'ils laissent.
+        let groups = if self.stars_top == TopMode::PerFolder {
+            tri::notes::TopPerFolder {
+                notes: &self.folder.notes,
+                by: tri::notes::TopBy::Stars,
+            }
+            .apply(groups)
+        } else {
+            groups
+        };
+        let order = self.settings.sort.color_order.clone();
+        let groups = if self.colors_top == TopMode::PerFolder {
+            tri::notes::TopPerFolder {
+                notes: &self.folder.notes,
+                by: tri::notes::TopBy::Color(&order),
+            }
+            .apply(groups)
+        } else {
+            groups
+        };
         // Recherches de palettes inversées (retour du 21/11/2026 : elles ne l'étaient pas) :
         // appliquées avec les autres filtres sur le contenu, l'inversion garde ce qu'elles
         // écartent, dans l'ordre habituel ; sinon, à la fin (leur tri par ressemblance).
@@ -12936,6 +12975,8 @@ impl TriApp {
             kind: self.filter,
             notes: self.notes_rule.clone(),
             stars_op: self.stars_op,
+            stars_top_per_folder: self.stars_top == TopMode::PerFolder,
+            colors_top_per_folder: self.colors_top == TopMode::PerFolder,
             blur: self.blur_rule,
             well_exposed: self.well_exposed,
             developed: self.developed_on,
@@ -13081,6 +13122,9 @@ impl TriApp {
         self.pair_kinds = view.pair_kinds.unwrap_or_default();
         self.notes_rule = view.notes.clone();
         self.stars_op = view.stars_op;
+        let per_folder = |on: bool| if on { TopMode::PerFolder } else { TopMode::Off };
+        self.stars_top = per_folder(view.stars_top_per_folder);
+        self.colors_top = per_folder(view.colors_top_per_folder);
         self.colors_all = view.notes.colors.as_ref().is_some_and(|c| c.all);
         self.blur_rule = view.blur;
         self.well_exposed = view.well_exposed;
@@ -16628,7 +16672,29 @@ impl TriApp {
                 self.apply_filter();
             }
             Action::FilterStars(stars) => {
+                self.stars_top = TopMode::Off;
                 self.notes_rule.stars = (stars > 0).then(|| self.stars_op.rule(stars));
+                self.apply_filter();
+            }
+            // Deuxième clic : les mieux notées de chaque dossier (28/11/2026), à la place
+            // du filtre d'étoiles posé par le premier ; troisième : plus rien.
+            // Un seul dossier : « de chaque dossier » ne change rien, pas de troisième état
+            // (retour du 28/11/2026).
+            Action::FilterStarsTop
+                if self.stars_top == TopMode::All && !self.photos_from_several_folders() =>
+            {
+                self.notes_rule.stars = None;
+                self.stars_top = TopMode::Off;
+                self.apply_filter();
+            }
+            Action::FilterStarsTop if self.stars_top == TopMode::All => {
+                self.notes_rule.stars = None;
+                self.stars_top = TopMode::PerFolder;
+                self.hint = Some(t!("filter-stars-top-folder"));
+                self.apply_filter();
+            }
+            Action::FilterStarsTop if self.stars_top == TopMode::PerFolder => {
+                self.stars_top = TopMode::Off;
                 self.apply_filter();
             }
             Action::FilterStarsTop => {
@@ -16649,7 +16715,36 @@ impl TriApp {
                     self.apply_filter();
                 } else {
                     self.perform(ctx, Action::FilterStars(top));
+                    self.stars_top = TopMode::All;
                 }
+            }
+            Action::FilterColorTop
+                if self.colors_top == TopMode::All && !self.photos_from_several_folders() =>
+            {
+                if let Some(rule) = &mut self.notes_rule.colors {
+                    rule.any_of.clear();
+                    if !rule.none {
+                        self.notes_rule.colors = None;
+                    }
+                }
+                self.colors_top = TopMode::Off;
+                self.apply_filter();
+            }
+            Action::FilterColorTop if self.colors_top == TopMode::All => {
+                // Seulement la couleur posée par le premier clic : « sans couleur » reste.
+                if let Some(rule) = &mut self.notes_rule.colors {
+                    rule.any_of.clear();
+                    if !rule.none {
+                        self.notes_rule.colors = None;
+                    }
+                }
+                self.colors_top = TopMode::PerFolder;
+                self.hint = Some(t!("filter-color-top-folder"));
+                self.apply_filter();
+            }
+            Action::FilterColorTop if self.colors_top == TopMode::PerFolder => {
+                self.colors_top = TopMode::Off;
+                self.apply_filter();
             }
             Action::FilterColorTop => {
                 let order = self.settings.sort.color_order.clone();
@@ -16667,6 +16762,7 @@ impl TriApp {
                         rule.any_of = vec![order[rank]];
                         rule.all = self.colors_all;
                         self.notes_rule.colors = Some(rule);
+                        self.colors_top = TopMode::All;
                     }
                     None => {
                         self.notes_rule.colors = kept;
@@ -16694,6 +16790,7 @@ impl TriApp {
                 self.apply_filter();
             }
             Action::FilterColor(color) => {
+                self.colors_top = TopMode::Off;
                 let mut rule = self.notes_rule.colors.take().unwrap_or_default();
                 match rule.any_of.iter().position(|&c| c == color) {
                     Some(i) => {
@@ -16727,6 +16824,8 @@ impl TriApp {
                 self.filter = KindFilter::All;
                 self.pair_kinds = tri::pairs::PairKinds::default();
                 self.notes_rule = NotesRule::default();
+                self.stars_top = TopMode::Off;
+                self.colors_top = TopMode::Off;
                 self.blur_rule = None;
                 self.well_exposed = false;
                 self.developed_on = false;
@@ -26108,10 +26207,16 @@ impl TriApp {
             };
             parts.push(t!(id, n = rule.parts().1));
         }
+        if self.stars_top == TopMode::PerFolder {
+            parts.push(t!("filter-stars-top-folder"));
+        }
         if let Some(flags) = &self.notes_rule.flags
             && let Some(choice) = FlagFilter::ALL.into_iter().find(|c| c.flags() == *flags)
         {
             parts.push(choice.label());
+        }
+        if self.colors_top == TopMode::PerFolder {
+            parts.push(t!("filter-color-top-folder"));
         }
         if let Some(colors) = &self.notes_rule.colors {
             let names: Vec<String> = colors.any_of.iter().map(|&c| color_name(c)).collect();
@@ -26191,11 +26296,34 @@ impl TriApp {
     }
 
     /// Bouton « au plus haut » de la barre des filtres ; vrai s'il est cliqué.
-    fn top_button(&self, ui: &mut Ui, size: f32, action: Action) -> bool {
-        let (rect, response) =
-            marks::clickable_named(ui, size, &action.label(), &self.action_tip(action));
-        let color = ui.style().interact(&response).fg_stroke.color;
+    /// Vrai si les photos du dossier ouvert viennent de plusieurs dossiers (« Toutes les
+    /// photos », dossiers choisis, sous-dossiers) : « les mieux notées de chaque dossier »
+    /// n'a de sens qu'alors.
+    fn photos_from_several_folders(&self) -> bool {
+        let mut dirs = self.folder.files.iter().filter_map(|f| f.path.parent());
+        let first = dirs.next();
+        dirs.any(|d| Some(d) != first)
+    }
+
+    /// Le bouton « les mieux notées » : allumé quand son filtre est posé, avec un petit
+    /// dossier pour celles de chaque dossier ; la bulle dit l'état et le clic suivant.
+    fn top_button(&self, ui: &mut Ui, size: f32, action: Action, mode: TopMode) -> bool {
+        let state = match mode {
+            TopMode::Off => t!("filter-top-off"),
+            TopMode::All if !self.photos_from_several_folders() => t!("filter-top-all-one"),
+            TopMode::All => t!("filter-top-all"),
+            TopMode::PerFolder => t!("filter-top-folder"),
+        };
+        let tip = format!("{state}\n{}", self.action_tip(action));
+        let (rect, response) = marks::clickable_named(ui, size, &action.label(), &tip);
+        let color = match mode {
+            TopMode::Off => ui.style().interact(&response).fg_stroke.color,
+            _ => crate::marks::accent_mark(ui.ctx()),
+        };
         marks::to_top(ui.painter(), rect, color);
+        if mode == TopMode::PerFolder {
+            marks::small_folder(ui.painter(), rect, color);
+        }
         response.clicked()
     }
 
@@ -26238,7 +26366,7 @@ impl TriApp {
                 }
             }
             // Les mieux notées (25/11/2026) : la plus haute note affichée, même comparaison.
-            if self.top_button(ui, size, Action::FilterStarsTop) {
+            if self.top_button(ui, size, Action::FilterStarsTop, self.stars_top) {
                 clicked.push(Action::FilterStarsTop);
             }
             ui.separator();
@@ -26304,7 +26432,7 @@ impl TriApp {
                 }
             }
             // La couleur la plus haute de l'ordre des couleurs, parmi les photos affichées.
-            if self.top_button(ui, size, Action::FilterColorTop) {
+            if self.top_button(ui, size, Action::FilterColorTop, self.colors_top) {
                 clicked.push(Action::FilterColorTop);
             }
             ui.separator();
@@ -45964,6 +46092,8 @@ mod tests {
             app.opening.is_none() && tri::folder::is_chosen(&app.folder.dir)
         });
         assert_eq!(h.state().folder.files.len(), 5, "alice et carol");
+        // Plusieurs dossiers : « les mieux notées de chaque dossier » est proposé (#637).
+        assert!(h.state().photos_from_several_folders());
         // bob en plus (Cmd/Ctrl+clic) : 6.
         h.get_by_label("bob").click_modifiers(CMD);
         run_until(&mut h, |app| {
@@ -48815,6 +48945,83 @@ mod tests {
         h.run_steps(2);
         assert_eq!(h.state().stars_op, tri::notes::StarsOp::AtLeast);
         assert_eq!(count(&h), 2, "au moins 4, de nouveau");
+    }
+
+    #[test]
+    fn the_best_rated_button_cycles_to_each_folder() {
+        // Idée de l'utilisateur (28/11/2026) : un troisième état sur le même bouton, les
+        // mieux notées de chaque dossier (le moteur juge dossier par dossier :
+        // `the_best_rated_of_each_folder_are_kept`) ; seulement quand les photos viennent
+        // de plusieurs dossiers.
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        let total = h.state().files.len();
+        let rate = |h: &mut Harness<'_, TriApp>, name: &str, stars: u8| {
+            let i = h
+                .state()
+                .files
+                .iter()
+                .position(|f| f.path.ends_with(name))
+                .unwrap();
+            h.state_mut().select(i);
+            act(h, Action::Stars(stars));
+        };
+        let first = h.state().files[0].path.clone();
+        let second = h.state().files[1].path.clone();
+        let name = |p: &Path| p.file_name().unwrap().to_string_lossy().into_owned();
+        rate(&mut h, &name(&first), 3);
+        rate(&mut h, &name(&second), 2);
+        let count = |h: &Harness<'_, TriApp>| h.state().files.len();
+        // Un seul dossier : les mieux notées, puis plus rien (pas de troisième état).
+        act(&mut h, Action::FilterStarsTop);
+        assert_eq!(h.state().stars_top, TopMode::All);
+        assert_eq!(
+            h.state().notes_rule.stars,
+            Some(tri::notes::StarsRule::AtLeast(3))
+        );
+        assert_eq!(count(&h), 1);
+        act(&mut h, Action::FilterStarsTop);
+        assert_eq!(h.state().stars_top, TopMode::Off);
+        assert_eq!(h.state().notes_rule.stars, None);
+        assert_eq!(count(&h), total);
+        // Un sous-dossier, « Sous-dossiers » coché : une photo à 1 étoile, la mieux notée
+        // de son dossier.
+        let sub = h.state().folder.dir.join("sous");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::copy(&first, sub.join("sub.jpg")).unwrap();
+        h.state_mut().set_subfolders(true);
+        h.run_steps(3);
+        rate(&mut h, "sub.jpg", 1);
+        act(&mut h, Action::FilterStarsTop);
+        assert_eq!(count(&h), 1, "de tout l'ensemble : la 3 étoiles");
+        act(&mut h, Action::FilterStarsTop);
+        assert_eq!(h.state().stars_top, TopMode::PerFolder);
+        assert_eq!(h.state().notes_rule.stars, None);
+        assert_eq!(count(&h), 2, "la 3 étoiles et celle du sous-dossier");
+        assert!(
+            h.state()
+                .filter_summary()
+                .contains(&t!("filter-stars-top-folder"))
+        );
+        assert!(h.state().current_folder_view().stars_top_per_folder);
+        act(&mut h, Action::FilterStarsTop);
+        assert_eq!(h.state().stars_top, TopMode::Off);
+        // Un filtre d'étoiles choisi à la main quitte le mode par dossier.
+        act(&mut h, Action::FilterStarsTop);
+        act(&mut h, Action::FilterStarsTop);
+        act(&mut h, Action::FilterStars(1));
+        assert_eq!(h.state().stars_top, TopMode::Off);
+        // Couleurs : même cycle.
+        act(&mut h, Action::FilterClear);
+        h.state_mut().select(0);
+        act(&mut h, Action::Color(tri::xmp::Color::Red));
+        act(&mut h, Action::FilterColorTop);
+        assert_eq!(h.state().colors_top, TopMode::All);
+        act(&mut h, Action::FilterColorTop);
+        assert_eq!(h.state().colors_top, TopMode::PerFolder);
+        assert_eq!(h.state().notes_rule.colors, None);
+        act(&mut h, Action::FilterColorTop);
+        assert_eq!(h.state().colors_top, TopMode::Off);
     }
 
     #[test]

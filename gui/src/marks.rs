@@ -1543,6 +1543,22 @@ pub fn to_top(painter: &Painter, rect: Rect, color: Color32) {
     );
 }
 
+/// Un petit dossier dans le coin bas-droit de `rect` (« les mieux notées » de chaque
+/// dossier, 28/11/2026).
+pub fn small_folder(painter: &Painter, rect: Rect, color: Color32) {
+    let side = rect.width() * 0.36;
+    let body = Rect::from_min_size(
+        pos2(rect.right() - side, rect.bottom() - side * 0.75),
+        vec2(side, side * 0.75),
+    );
+    let tab = Rect::from_min_size(
+        body.left_top() - vec2(0.0, side * 0.18),
+        vec2(side * 0.45, side * 0.2),
+    );
+    painter.rect_filled(tab, 1.0, color);
+    painter.rect_filled(body, 1.5, color);
+}
+
 /// Un contrôle de notation : son carré et vrai s'il est cliqué.
 fn control_cell(
     ui: &mut Ui,

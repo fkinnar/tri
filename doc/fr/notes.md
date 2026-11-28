@@ -117,3 +117,10 @@ d'erreur et code de retour non nul ; les autres images sont quand même notées.
 `rule.filter(&book)` donne un `NotesFilter`, qui implémente le même trait
 [`Filter`](filter.md) que le filtre par type : pas de code spécial pour les filtres
 natifs, comme le prévoit `CLAUDE.md`.
+
+**Les mieux notées de chaque dossier** (`TopPerFolder`, idée de l'utilisateur,
+28/11/2026) : dans chaque dossier (celui de la photo), les photos à la plus haute note de
+ce dossier (`TopBy::Stars`), ou à la couleur la plus haute de l'ordre des couleurs
+(`TopBy::Color`), qui peut différer d'un dossier à l'autre ; un dossier sans note
+disparaît. Même trait `Filter`, appliqué après les autres filtres (la plus haute note est
+celle des photos qu'ils laissent).
