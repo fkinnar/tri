@@ -212,7 +212,10 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
     dans « Toutes les photos », les dossiers choisis, ou avec les sous-dossiers ; un
     dossier sans note disparaît) ; le bouton s'allume, un petit dossier en plus
     (`marks::small_folder`), retenu par dossier (`FolderView::stars_top_per_folder`) ; un
-    troisième clic l'enlève. Pareil pour les couleurs. Aussi après le leader
+    troisième clic l'enlève. Ce troisième état n'existe que si les photos viennent de
+    plusieurs dossiers (plusieurs dossiers, ou un dossier et ses sous-dossiers :
+    `photos_from_several_folders`) ; dans un seul, il ne changerait rien, le deuxième clic
+    enlève alors le filtre. Pareil pour les couleurs. Aussi après le leader
     (`<leader> f 3`) : son menu les range sous « f ». Chiffres : le caractère tapé.
   - Souris : **barre de filtres** en haut de la grille (`Maj+F` l'affiche ou la masque,
     `[gui] filter_bar`) : chaque clic déclenche la même action que le clavier (recliquer

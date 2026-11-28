@@ -911,6 +911,7 @@ filter-stars-top-folder = The best rated of each folder
 filter-color-top-folder = The highest colour of each folder
 filter-top-off = The best rated: off
 filter-top-all = The best rated of everything (click: of each folder)
+filter-top-all-one = The best rated (click: no filter)
 filter-top-folder = The best rated of each folder (click: no filter)
 filter-color-top-none = No photo shown has a colour of the colour order
 filter-all = all

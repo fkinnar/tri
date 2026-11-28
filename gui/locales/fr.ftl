@@ -914,6 +914,7 @@ filter-stars-top-folder = Les mieux notées de chaque dossier
 filter-color-top-folder = La couleur la plus haute de chaque dossier
 filter-top-off = Les mieux notées : non
 filter-top-all = Les mieux notées de tout l'ensemble (clic : de chaque dossier)
+filter-top-all-one = Les mieux notées (clic : plus de filtre)
 filter-top-folder = Les mieux notées de chaque dossier (clic : plus de filtre)
 filter-color-top-none = Aucune photo affichée n'a de couleur de l'ordre des couleurs
 filter-all = tout

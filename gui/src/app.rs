@@ -16619,6 +16619,15 @@ impl TriApp {
             }
             // Deuxième clic : les mieux notées de chaque dossier (28/11/2026), à la place
             // du filtre d'étoiles posé par le premier ; troisième : plus rien.
+            // Un seul dossier : « de chaque dossier » ne change rien, pas de troisième état
+            // (retour du 28/11/2026).
+            Action::FilterStarsTop
+                if self.stars_top == TopMode::All && !self.photos_from_several_folders() =>
+            {
+                self.notes_rule.stars = None;
+                self.stars_top = TopMode::Off;
+                self.apply_filter();
+            }
             Action::FilterStarsTop if self.stars_top == TopMode::All => {
                 self.notes_rule.stars = None;
                 self.stars_top = TopMode::PerFolder;
@@ -16649,6 +16658,18 @@ impl TriApp {
                     self.perform(ctx, Action::FilterStars(top));
                     self.stars_top = TopMode::All;
                 }
+            }
+            Action::FilterColorTop
+                if self.colors_top == TopMode::All && !self.photos_from_several_folders() =>
+            {
+                if let Some(rule) = &mut self.notes_rule.colors {
+                    rule.any_of.clear();
+                    if !rule.none {
+                        self.notes_rule.colors = None;
+                    }
+                }
+                self.colors_top = TopMode::Off;
+                self.apply_filter();
             }
             Action::FilterColorTop if self.colors_top == TopMode::All => {
                 // Seulement la couleur posée par le premier clic : « sans couleur » reste.
@@ -26208,11 +26229,21 @@ impl TriApp {
     }
 
     /// Bouton « au plus haut » de la barre des filtres ; vrai s'il est cliqué.
+    /// Vrai si les photos du dossier ouvert viennent de plusieurs dossiers (« Toutes les
+    /// photos », dossiers choisis, sous-dossiers) : « les mieux notées de chaque dossier »
+    /// n'a de sens qu'alors.
+    fn photos_from_several_folders(&self) -> bool {
+        let mut dirs = self.folder.files.iter().filter_map(|f| f.path.parent());
+        let first = dirs.next();
+        dirs.any(|d| Some(d) != first)
+    }
+
     /// Le bouton « les mieux notées » : allumé quand son filtre est posé, avec un petit
     /// dossier pour celles de chaque dossier ; la bulle dit l'état et le clic suivant.
     fn top_button(&self, ui: &mut Ui, size: f32, action: Action, mode: TopMode) -> bool {
         let state = match mode {
             TopMode::Off => t!("filter-top-off"),
+            TopMode::All if !self.photos_from_several_folders() => t!("filter-top-all-one"),
             TopMode::All => t!("filter-top-all"),
             TopMode::PerFolder => t!("filter-top-folder"),
         };
@@ -48779,16 +48810,28 @@ mod tests {
     fn the_best_rated_button_cycles_to_each_folder() {
         // Idée de l'utilisateur (28/11/2026) : un troisième état sur le même bouton, les
         // mieux notées de chaque dossier (le moteur juge dossier par dossier :
-        // `the_best_rated_of_each_folder_are_kept`).
+        // `the_best_rated_of_each_folder_are_kept`) ; seulement quand les photos viennent
+        // de plusieurs dossiers.
         let (mut h, _dir) = harness();
         h.run_steps(3);
         let total = h.state().files.len();
-        h.state_mut().select(0);
-        act(&mut h, Action::Stars(3));
-        h.state_mut().select(1);
-        act(&mut h, Action::Stars(2));
+        let rate = |h: &mut Harness<'_, TriApp>, name: &str, stars: u8| {
+            let i = h
+                .state()
+                .files
+                .iter()
+                .position(|f| f.path.ends_with(name))
+                .unwrap();
+            h.state_mut().select(i);
+            act(h, Action::Stars(stars));
+        };
+        let first = h.state().files[0].path.clone();
+        let second = h.state().files[1].path.clone();
+        let name = |p: &Path| p.file_name().unwrap().to_string_lossy().into_owned();
+        rate(&mut h, &name(&first), 3);
+        rate(&mut h, &name(&second), 2);
         let count = |h: &Harness<'_, TriApp>| h.state().files.len();
-        // 1 : de tout l'ensemble, un filtre d'étoiles ordinaire.
+        // Un seul dossier : les mieux notées, puis plus rien (pas de troisième état).
         act(&mut h, Action::FilterStarsTop);
         assert_eq!(h.state().stars_top, TopMode::All);
         assert_eq!(
@@ -48796,24 +48839,32 @@ mod tests {
             Some(tri::notes::StarsRule::AtLeast(3))
         );
         assert_eq!(count(&h), 1);
-        // 2 : de chaque dossier ; plus de règle d'étoiles, dit dans le résumé, retenu.
+        act(&mut h, Action::FilterStarsTop);
+        assert_eq!(h.state().stars_top, TopMode::Off);
+        assert_eq!(h.state().notes_rule.stars, None);
+        assert_eq!(count(&h), total);
+        // Un sous-dossier, « Sous-dossiers » coché : une photo à 1 étoile, la mieux notée
+        // de son dossier.
+        let sub = h.state().folder.dir.join("sous");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::copy(&first, sub.join("sub.jpg")).unwrap();
+        h.state_mut().set_subfolders(true);
+        h.run_steps(3);
+        rate(&mut h, "sub.jpg", 1);
+        act(&mut h, Action::FilterStarsTop);
+        assert_eq!(count(&h), 1, "de tout l'ensemble : la 3 étoiles");
         act(&mut h, Action::FilterStarsTop);
         assert_eq!(h.state().stars_top, TopMode::PerFolder);
         assert_eq!(h.state().notes_rule.stars, None);
-        assert_eq!(count(&h), 1, "un seul dossier : la 3 étoiles");
+        assert_eq!(count(&h), 2, "la 3 étoiles et celle du sous-dossier");
         assert!(
             h.state()
                 .filter_summary()
                 .contains(&t!("filter-stars-top-folder"))
         );
         assert!(h.state().current_folder_view().stars_top_per_folder);
-        // Une photo notée plus haut devient la seule gardée.
-        h.state_mut().select(0);
-        act(&mut h, Action::Stars(3));
-        // 3 : plus rien.
         act(&mut h, Action::FilterStarsTop);
         assert_eq!(h.state().stars_top, TopMode::Off);
-        assert_eq!(count(&h), total);
         // Un filtre d'étoiles choisi à la main quitte le mode par dossier.
         act(&mut h, Action::FilterStarsTop);
         act(&mut h, Action::FilterStarsTop);
@@ -48821,13 +48872,13 @@ mod tests {
         assert_eq!(h.state().stars_top, TopMode::Off);
         // Couleurs : même cycle.
         act(&mut h, Action::FilterClear);
+        h.state_mut().select(0);
         act(&mut h, Action::Color(tri::xmp::Color::Red));
         act(&mut h, Action::FilterColorTop);
         assert_eq!(h.state().colors_top, TopMode::All);
         act(&mut h, Action::FilterColorTop);
         assert_eq!(h.state().colors_top, TopMode::PerFolder);
         assert_eq!(h.state().notes_rule.colors, None);
-        assert!(count(&h) >= 1);
         act(&mut h, Action::FilterColorTop);
         assert_eq!(h.state().colors_top, TopMode::Off);
     }
