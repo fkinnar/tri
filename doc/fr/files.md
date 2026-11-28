@@ -254,6 +254,14 @@ Demandé par l'utilisateur : supprimer ou déplacer plusieurs dossiers sans les 
   le dernier cliqué (sinon le dossier ouvert) ; ni l'un ni l'autre n'ouvre le dossier. Un clic simple ouvre le
   dossier et finit le choix. Les dossiers choisis ont le fond accent ; le dossier affiché dans la grille, un fond
   gris neutre (accent s'il est aussi choisi), pour ne pas les confondre.
+- **La grille montre leur union** (retour du 28/11/2026) dès que deux dossiers sont
+  choisis : un dossier virtuel, comme « Toutes les photos » (`folder::chosen_dir`,
+  `Folder::union` : chacun lu comme un dossier ouvert, sous-dossiers selon la case, une
+  photo vue deux fois gardée une fois ; un dossier illisible laissé de côté), titré
+  « Dossiers choisis », sans surveillance ni mémorisation pour le prochain lancement ;
+  « Montrer dans son dossier » y ouvre le vrai dossier d'une photo. Le choix réduit à un
+  ou vidé (Échap) ramène au dossier d'avant ; ouvrir un autre dossier quitte l'union
+  (`TriApp::sync_chosen_folders`, qui ne suit que les changements du choix).
 - **Clavier** (le panneau a le clavier, leader puis `h`) : les mêmes actions que dans la
   grille, `core.select.toggle` (Espace) et `core.select.visual` (Maj+Espace : les
   déplacements choisissent la plage) ; `core.view.back` (Échap) vide d'abord le choix.

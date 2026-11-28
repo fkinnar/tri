@@ -244,6 +244,14 @@ selection lives in the engine (`places::Tree`: `toggle_selected`, `select_range`
   the last one clicked (otherwise the open folder); neither opens the folder. A plain click opens the folder and ends
   the selection. Chosen folders have the accent background; the folder shown in the grid, a neutral
   grey one (accent if it is chosen too), so the two are not confused.
+- **The grid shows their union** (feedback of 2026-11-28) as soon as two folders are
+  chosen: a virtual folder, like "All photos" (`folder::chosen_dir`, `Folder::union`: each
+  read like an open folder, subfolders per the checkbox, a photo seen twice kept once; an
+  unreadable folder left out), titled "Chosen folders", neither watched nor remembered
+  for the next start; "Show in its folder" opens a photo's real folder from there. The
+  selection down to one or cleared (Escape) goes back to the folder before; opening
+  another folder leaves the union (`TriApp::sync_chosen_folders`, which only follows
+  changes of the selection).
 - **Keyboard** (the panel has the keyboard, leader then `h`): the same actions as in the
   grid, `core.select.toggle` (Space) and `core.select.visual` (Shift+Space: moving selects
   the range); `core.view.back` (Escape) clears the selection first.

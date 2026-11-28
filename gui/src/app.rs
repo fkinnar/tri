@@ -1527,6 +1527,13 @@ pub struct TriApp {
     held: Option<(PathBuf, bool)>,
     /// « Toutes les photos » (#561) : dossier d'où l'on y est venu (Échap y ramène).
     all_photos_from: Option<PathBuf>,
+    /// Dossiers choisis ensemble dans le panneau (#606), montrés en une galerie, leur
+    /// union (retour du 28/11/2026) : ceux de la galerie, le dossier d'où l'on y est venu
+    /// (on y revient quand il n'en reste qu'un), et le dernier choix vu (la galerie ne
+    /// suit que ses changements).
+    union_dirs: Vec<PathBuf>,
+    union_from: Option<PathBuf>,
+    union_seen: Vec<PathBuf>,
     /// Au lancement, on était dans « Toutes les photos » en quittant : on y repasse une
     /// fois le dernier vrai dossier ouvert (le retour y ramène).
     reopen_all_photos: bool,
@@ -2944,6 +2951,9 @@ impl TriApp {
             opening: None,
             held: None,
             all_photos_from: None,
+            union_dirs: Vec::new(),
+            union_from: None,
+            union_seen: Vec::new(),
             reopen_all_photos,
             all_photos_last: None,
             all_photos_signatures: None,
@@ -3684,8 +3694,9 @@ impl TriApp {
         let wait = self.open_wait();
         let deadline = Instant::now() + wait.saturating_sub(wait / 5);
         let all_photos = tri::folder::is_all_photos(dir);
+        let union = tri::folder::is_chosen(dir).then(|| self.union_dirs.clone());
         let watching = self.settings.watch.interval_ms > 0
-            && !all_photos
+            && !tri::folder::is_virtual(dir)
             && !self.watch.as_ref().is_some_and(|(w, _, _)| w.dir() == dir);
         let chunk = self.settings.index.fingerprint_kb as usize * 1024;
         let index_on = self.settings.index.enabled && !cfg!(test) || self.index_in_tests;
@@ -3708,6 +3719,9 @@ impl TriApp {
                     }
                     None => Err(std::io::ErrorKind::NotFound.into()),
                 }
+            } else if let Some(dirs) = &union {
+                // Les dossiers choisis ensemble : leur union (28/11/2026).
+                Folder::union(dirs, depth, convention, slow, &stop_scan, &found_scan)
             } else {
                 Folder::scan_counting(&target, depth, convention, slow, &stop_scan, &found_scan)
             };
@@ -3715,13 +3729,15 @@ impl TriApp {
                 // Un dossier connu, renommé ou déplacé hors de `tri`, reconnu à ses photos :
                 // ses données le suivent, sa vue aussi (#561).
                 let recognised = match data.as_deref() {
-                    Some(data) if index_on && !all_photos => tri::locate::recognise(
-                        data,
-                        cache.as_ref(),
-                        &folder.dir,
-                        &folder.files,
-                        chunk,
-                    ),
+                    Some(data) if index_on && !all_photos && union.is_none() => {
+                        tri::locate::recognise(
+                            data,
+                            cache.as_ref(),
+                            &folder.dir,
+                            &folder.files,
+                            chunk,
+                        )
+                    }
                     _ => None,
                 };
                 if recognised.is_some() && remember {
@@ -3787,6 +3803,41 @@ impl TriApp {
         self.reopen_all_photos = false;
         if !tri::folder::is_all_photos(&self.folder.dir) {
             self.toggle_all_photos();
+        }
+    }
+
+    /// Dossiers choisis ensemble dans le panneau (#606) : la galerie montre leur union dès
+    /// qu'il y en a deux (retour du 28/11/2026), et revient au dossier d'où l'on venait
+    /// quand il n'en reste qu'un ou aucun. Ne suit que les changements du choix (ouvrir un
+    /// autre dossier, ou montrer une photo dans le sien, ne le défait pas) ; attend la fin
+    /// d'une ouverture en cours.
+    fn sync_chosen_folders(&mut self) {
+        if self.opening.is_some() {
+            return;
+        }
+        let mut chosen = self.tree.selection().to_vec();
+        chosen.sort();
+        if chosen == self.union_seen {
+            return;
+        }
+        self.union_seen = chosen.clone();
+        if chosen.len() >= 2 {
+            if !tri::folder::is_chosen(&self.folder.dir) {
+                self.union_from = (!self.folder.is_none()).then(|| self.folder.dir.clone());
+            }
+            self.union_dirs = chosen;
+            self.open_folder(&tri::folder::chosen_dir());
+        } else if !self.union_dirs.is_empty() {
+            // On était dans leur union (même relue en vain après un déplacement) : retour.
+            self.union_dirs.clear();
+            match self.union_from.take() {
+                Some(from) => self.open_folder(&from),
+                None => {
+                    if let Some(one) = chosen.first() {
+                        self.open_folder(one);
+                    }
+                }
+            }
         }
     }
 
@@ -3964,7 +4015,8 @@ impl TriApp {
     /// Mode léger du dossier ouvert : sa racine (tout le dossier), ou, dans « Toutes les
     /// photos » (#616), les dossiers de ses photos qui y sont.
     fn light_state(&self) -> (Option<PathBuf>, HashSet<PathBuf>) {
-        if !tri::folder::is_all_photos(&self.folder.dir) {
+        // « Toutes les photos » et les dossiers choisis : photo par photo.
+        if !tri::folder::is_virtual(&self.folder.dir) {
             return (self.light_root_of(&self.folder.dir), HashSet::new());
         }
         let dirs: HashSet<&Path> = self
@@ -4473,7 +4525,7 @@ impl TriApp {
     /// Depuis « Toutes les photos » : ouvre le vrai dossier de l'image `path`, elle en
     /// surbrillance (retour du 22/11/2026).
     fn show_in_folder(&mut self, path: &Path) {
-        if !tri::folder::is_all_photos(&self.folder.dir) {
+        if !tri::folder::is_virtual(&self.folder.dir) {
             self.notice = Some((t!("show-in-folder-all-only"), false));
             return;
         }
@@ -4856,12 +4908,19 @@ impl TriApp {
                 if !all_photos {
                     self.all_photos_from = None;
                 }
+                // Un vrai dossier ouvert : l'union des dossiers choisis est quittée.
+                if !tri::folder::is_chosen(&folder.dir) {
+                    self.union_dirs.clear();
+                    self.union_from = None;
+                }
                 self.missing_dirs.clear();
                 // Mémorisé pour le prochain lancement (sans conséquence en cas d'échec) :
                 // le dernier vrai dossier, et si l'on est dans « Toutes les photos »
                 // (retour du 23/11/2026 : on n'y revenait pas).
                 if let Some(data) = self.settings.data_dir() {
-                    if !all_photos {
+                    // Les dossiers choisis ensemble ne se rouvrent pas au lancement : le
+                    // dernier vrai dossier reste.
+                    if !tri::folder::is_virtual(&folder.dir) {
                         let _ = tri::folder::remember(&data, &folder.dir);
                     }
                     let _ = tri::folder::remember_all_photos(&data, all_photos);
@@ -5413,7 +5472,7 @@ impl TriApp {
             _ => {}
         }
         match action {
-            Action::FileShowInFolder if !tri::folder::is_all_photos(&self.folder.dir) => {
+            Action::FileShowInFolder if !tri::folder::is_virtual(&self.folder.dir) => {
                 Some(t!("show-in-folder-all-only"))
             }
             Action::FileShowInFolder => self
@@ -9343,7 +9402,7 @@ impl TriApp {
     fn watch_folder(&mut self, ctx: &egui::Context) {
         let interval = self.settings.watch.interval_ms;
         // « Toutes les photos » : pas de dossier à surveiller (complété en fond).
-        if self.folder.is_none() || interval == 0 || tri::folder::is_all_photos(&self.folder.dir) {
+        if self.folder.is_none() || interval == 0 || tri::folder::is_virtual(&self.folder.dir) {
             self.stop_watch();
             return;
         }
@@ -14696,7 +14755,7 @@ impl TriApp {
         }
         // Le dossier ouvert au lancement a été lu avant le fil d'écriture : noté
         // maintenant (sinon jamais dans « Toutes les photos »).
-        if !tri::folder::is_all_photos(&self.folder.dir) && !self.folder.files.is_empty() {
+        if !tri::folder::is_virtual(&self.folder.dir) && !self.folder.files.is_empty() {
             tri::index::seen(&self.folder.dir, self.folder_depth(), &self.folder.files);
         }
         let (tx, rx) = mpsc::channel();
@@ -25023,6 +25082,15 @@ impl TriApp {
                 ),
                 None => Err(std::io::ErrorKind::NotFound.into()),
             }
+        } else if tri::folder::is_chosen(&self.folder.dir) {
+            Folder::union(
+                &self.union_dirs,
+                self.folder_depth(),
+                self.settings.xmp.sidecar,
+                Duration::MAX,
+                &AtomicBool::new(false),
+                &std::sync::atomic::AtomicUsize::new(0),
+            )
         } else {
             Folder::scan(
                 &self.folder.dir,
@@ -25032,7 +25100,7 @@ impl TriApp {
         };
         match read {
             Ok(folder) => {
-                if !all_photos {
+                if !tri::folder::is_virtual(&folder.dir) {
                     tri::index::seen(&folder.dir, self.folder_depth(), &folder.files);
                 }
                 self.replace_folder(folder, select);
@@ -25179,8 +25247,7 @@ impl TriApp {
                     .filter(|a| a.available())
                     // Son dossier : seulement depuis « Toutes les photos » (#561).
                     .filter(|&a| {
-                        a != Action::FileShowInFolder
-                            || tri::folder::is_all_photos(&self.folder.dir)
+                        a != Action::FileShowInFolder || tri::folder::is_virtual(&self.folder.dir)
                     })
                     // Retrouver : seulement une photo au dossier introuvable.
                     .filter(|&a| a != Action::FileLocate || self.missing_dir(&path).is_some())
@@ -30213,6 +30280,7 @@ impl eframe::App for TriApp {
         }
         steps.mark("fonds");
         self.handle_keys(&ctx);
+        self.sync_chosen_folders();
         self.loupe_wheel_input(&ctx);
         steps.mark("touches");
         // Les champs de recherche dessinés dans cette image disent s'ils ont le clavier.
@@ -31050,6 +31118,9 @@ fn size_label(bytes: u64) -> String {
 pub(crate) fn folder_name(path: &Path) -> String {
     if tri::folder::is_all_photos(path) {
         return t!("all-photos");
+    }
+    if tri::folder::is_chosen(path) {
+        return t!("chosen-folders");
     }
     file_name(path)
 }
@@ -45859,6 +45930,66 @@ mod tests {
     }
 
     #[test]
+    fn chosen_folders_show_their_photos_together() {
+        // Retour du 28/11/2026 : plusieurs dossiers choisis (Cmd/Ctrl+clic, Maj+clic), la
+        // galerie est l'union de leurs photos ; Échap vide le choix, retour au dossier
+        // d'avant ; un clic sur un autre dossier l'ouvre, lui.
+        let (mut h, dir) = harness();
+        h.run_steps(3);
+        let seances = dir.path().join("séances");
+        for (name, files) in [("alice", 2), ("bob", 1), ("carol", 3)] {
+            std::fs::create_dir_all(seances.join(name)).unwrap();
+            for k in 0..files {
+                std::fs::write(seances.join(name).join(format!("{name}{k}.JPG")), b"x").unwrap();
+            }
+        }
+        let place = tri::places::Place {
+            name: "Test".into(),
+            path: dir.path().to_path_buf(),
+            kind: tri::places::PlaceKind::Home,
+        };
+        h.state_mut().tree = Tree::with_places(vec![place], false);
+        h.state_mut().tree.expand(dir.path());
+        h.state_mut().tree.expand(&seances);
+        h.run_steps(2);
+        // alice ouverte ; Cmd/Ctrl+clic sur carol : alice (le dossier ouvert, comme dans
+        // le Finder, #606) et carol, ensemble.
+        h.get_by_label("alice").click();
+        run_until(&mut h, |app| {
+            app.opening.is_none() && app.folder.dir == seances.join("alice")
+        });
+        let opened = h.state().folder.dir.clone();
+        h.get_by_label("carol").click_modifiers(CMD);
+        run_until(&mut h, |app| {
+            app.opening.is_none() && tri::folder::is_chosen(&app.folder.dir)
+        });
+        assert_eq!(h.state().folder.files.len(), 5, "alice et carol");
+        // bob en plus (Cmd/Ctrl+clic) : 6.
+        h.get_by_label("bob").click_modifiers(CMD);
+        run_until(&mut h, |app| {
+            app.opening.is_none() && app.folder.files.len() == 6
+        });
+        // Échap (le panneau des dossiers a le clavier) : le choix vidé, retour.
+        press(&mut h, Key::Escape, Modifiers::NONE);
+        run_until(&mut h, |app| {
+            app.opening.is_none() && app.folder.dir == opened
+        });
+        // De nouveau deux, puis un clic simple sur bob : bob seul, et il le reste.
+        h.get_by_label("carol").click_modifiers(CMD);
+        run_until(&mut h, |app| {
+            app.opening.is_none() && tri::folder::is_chosen(&app.folder.dir)
+        });
+        h.get_by_label("bob").click();
+        run_until(&mut h, |app| {
+            app.opening.is_none() && app.folder.dir == seances.join("bob")
+        });
+        for _ in 0..10 {
+            h.run_steps(1);
+        }
+        assert_eq!(h.state().folder.dir, seances.join("bob"));
+    }
+
+    #[test]
     fn several_folders_are_chosen_then_moved_and_deleted_together() {
         // #606 : Cmd/Ctrl+clic et Maj+clic choisissent sans ouvrir ; Espace et Maj+Espace
         // au clavier ; déplacés d'un geste (un pas à défaire), puis supprimés d'un coup.
@@ -45887,7 +46018,11 @@ mod tests {
         h.run_steps(2);
         h.get_by_label("carol").click_modifiers(Modifiers::SHIFT);
         h.run_steps(2);
-        assert_eq!(h.state().folder.dir, opened, "rien d'ouvert");
+        // Aucun ouvert, mais la galerie montre leur union (retour du 28/11/2026).
+        run_until(&mut h, |app| {
+            app.opening.is_none() && tri::folder::is_chosen(&app.folder.dir)
+        });
+        assert_eq!(h.state().folder.files.len(), 3, "les trois A.JPG");
         assert_eq!(h.state().focus, Scope::Folders);
         let chosen = |h: &Harness<'_, TriApp>| h.state().tree.acting();
         let path = |n: &str| seances.join(n);
@@ -45911,6 +46046,10 @@ mod tests {
         }
         assert!(archive.join("alice/A.JPG").exists() && archive.join("bob/A.JPG").exists());
         assert!(h.state().tree.selection().is_empty(), "choix fini");
+        // Le choix vidé : retour au dossier d'avant.
+        run_until(&mut h, |app| {
+            app.opening.is_none() && app.folder.dir == opened
+        });
         press(&mut h, Key::Z, CMD);
         assert!(path("alice").exists() && path("bob").exists() && !archive.join("bob").exists());
         // Maj+Espace (mode visuel) depuis alice, une ligne plus bas : alice et bob ;
