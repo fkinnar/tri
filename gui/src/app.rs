@@ -11277,6 +11277,13 @@ impl TriApp {
             None => true,
         });
         let mut reread = false;
+        // Des analyses écrites dans le cache hors du planificateur : ce qu'il savait absent
+        // est à revérifier (28/11/2026).
+        if !finished.is_empty()
+            && let Some(engine) = &self.engine
+        {
+            engine.scheduler.forget_missing();
+        }
         for (folder, name, kind, result) in finished {
             // Analyse « à la demande » du dossier ouvert (#564) : relue dans le cache, son
             // outil se dégrise s'il ne manque plus rien.

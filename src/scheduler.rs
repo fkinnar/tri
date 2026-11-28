@@ -573,6 +573,13 @@ struct State {
     known: HashMap<(PathBuf, Level), (u64, u128)>,
     /// [`crate::cache::removals`] quand `known` a été rempli.
     known_removals: u64,
+    /// Ce qu'on sait absent du cache (retour du 28/11/2026) : les analyses seulement lues
+    /// dans le cache (à la demande, mode léger) trouvées absentes, avec le relevé du
+    /// fichier. Un refiltrage les redit aussitôt absentes, sans revérifier (« Toutes les
+    /// photos » avec un NAS en mode léger : chaque filtre revérifiait des milliers de
+    /// photos). Oublié pour une photo calculée depuis par le planificateur, et en entier
+    /// par [`Scheduler::forget_missing`] (calculs faits ailleurs).
+    known_missing: HashMap<(PathBuf, Level), (u64, u128)>,
 }
 
 /// Niveaux dont on retient qu'ils sont dans le cache (#621) : ceux du travail de fond qui
@@ -883,12 +890,59 @@ impl Scheduler {
             }
         }
         s.files = files;
+        // Déjà sues absentes (28/11/2026) : redites absentes tout de suite, sans relire le
+        // cache, tant que l'analyse n'y est que lue (sinon elle est à calculer).
+        let mut absent: Vec<Job> = s
+            .pending
+            .iter()
+            .filter(|job| {
+                s.cache_only(job) && {
+                    let path = &s.files[job.0].path;
+                    s.known_missing
+                        .get(&(path.clone(), job.1))
+                        .is_some_and(|&stamp| crate::cache::known_stamp(path) == Some(Some(stamp)))
+                }
+            })
+            .copied()
+            .collect();
+        absent.sort_by_key(|job| job.0);
+        for &(index, level) in &absent {
+            s.pending.remove(&(index, level));
+            if let Some(i) = tracked_slot(level) {
+                s.progress[i].done += 1;
+            }
+            let path = s.files[index].path.clone();
+            s.outbox.push_back(Event::Missing {
+                generation,
+                index,
+                path,
+                level,
+            });
+        }
+        if !absent.is_empty() {
+            for (i, &level) in TRACKED.iter().enumerate() {
+                if s.progress[i].total > 0 {
+                    let progress = s.progress[i];
+                    s.outbox.push_back(Event::Progress {
+                        generation,
+                        level,
+                        progress,
+                    });
+                }
+            }
+        }
         drop(s);
         self.shared.work.notify_all();
-        if !replayed.is_empty() {
+        if !replayed.is_empty() || !absent.is_empty() {
             deliver(&self.shared);
         }
         generation
+    }
+
+    /// Oublie tout ce qu'on savait absent du cache : des analyses y ont été écrites hors
+    /// du planificateur (calcul d'un dossier lancé à la main, #555).
+    pub fn forget_missing(&self) {
+        self.shared.lock().known_missing.clear();
     }
 
     /// Change les analyses de tout le dossier (réglages appliqués, #564) ; elles valent au
@@ -1351,6 +1405,9 @@ fn deliver(shared: &Shared) {
 /// comme terminée, signalée par [`Event::Missing`].
 fn missing_events(s: &mut State, (index, level): Job, file: MediaFile) -> Vec<Event> {
     let generation = s.generation;
+    if let Some(Some(stamp)) = crate::cache::known_stamp(&file.path) {
+        s.known_missing.insert((file.path.clone(), level), stamp);
+    }
     let mut events = vec![Event::Missing {
         generation,
         index,
@@ -1385,6 +1442,9 @@ fn finish(
         crate::index::note_signature(&file);
     }
     let path = file.path;
+    if result.is_ok() {
+        s.known_missing.remove(&(path.clone(), level));
+    }
     if result.is_ok()
         && rememberable(level)
         && let Some(Some(stamp)) = crate::cache::known_stamp(&path)

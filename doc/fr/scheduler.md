@@ -153,6 +153,15 @@ progression), sans disque. Garde-fous :
 - seulement les niveaux qui ne dépendent que du fichier (`rememberable`) : pas les
   développés ni leurs palettes (sidecar), pas les 1:1 (évincés par taille).
 
+**Et ce qu'on sait absent** (retour du 28/11/2026 : « Toutes les photos » avec un NAS en
+mode léger, chaque filtre revérifiait les analyses absentes de milliers de photos, les
+progressions repartaient) : une analyse seulement lue dans le cache (à la demande, mode
+léger) trouvée absente est retenue avec le relevé du fichier (`State::known_missing`) ; à
+la liste suivante, redite absente aussitôt (`Missing` et progression), tant qu'elle n'est
+que lue (passée en fond, elle est à calculer). Oubliée pour une photo calculée depuis par
+le planificateur, et en entier par `Scheduler::forget_missing`, que l'interface appelle à
+la fin d'un calcul lancé à la main (écrit hors du planificateur).
+
 ## Mesures
 
 Dossier réel : 472 images (236 RAF X-T4 + 236 JPEG du boîtier), Mac Apple Silicon à
