@@ -752,6 +752,12 @@ pub struct SettingsWindow {
     /// Raccourci en cours d'enregistrement : l'action, les combinaisons déjà tapées, et
     /// l'instant de la dernière (fini après le délai des séquences sans nouvelle touche).
     recording: Option<(Action, Vec<Chord>, Instant)>,
+    /// À l'écoute d'un raccourci pour dire à quoi il sert (« Quelle action ? »,
+    /// `core.app.which_key`, 28/11/2026) : les combinaisons tapées et l'instant de la
+    /// dernière ; rien n'est déclenché.
+    probing: Option<(Vec<Chord>, Instant)>,
+    /// Le raccourci écouté, une fois fini : la liste ne montre que ses actions.
+    probed: Option<Vec<Chord>>,
     /// Action venue de l'aide, encadrée dans la page des raccourcis.
     highlight: Option<Action>,
     /// Faire défiler jusqu'à elle au prochain dessin.
@@ -860,6 +866,8 @@ impl SettingsWindow {
             keymap,
             key_warnings,
             recording: None,
+            probing: None,
+            probed: None,
             highlight: None,
             highlight_scroll: false,
             section_moved: false,
@@ -1038,7 +1046,22 @@ impl SettingsWindow {
 
     /// Vrai pendant l'enregistrement d'un raccourci (les touches lui reviennent).
     pub fn is_recording(&self) -> bool {
-        self.recording.is_some()
+        self.recording.is_some() || self.probing.is_some()
+    }
+
+    /// Ouvre la page des raccourcis à l'écoute d'un raccourci (« Quelle action ? ») : la
+    /// touche ou la séquence tapée ne déclenche rien, la liste montre ce qu'elle fait.
+    pub fn start_probe(&mut self) {
+        self.query.clear();
+        self.show_section("keys");
+        self.probed = None;
+        self.probing = Some((Vec::new(), Instant::now()));
+    }
+
+    /// Le raccourci écouté par « Quelle action ? », une fois fini.
+    #[cfg(test)]
+    pub fn probed(&self) -> Option<&[Chord]> {
+        self.probed.as_deref()
     }
 
     /// Réglage sans objet tant qu'aucun logiciel de développement (darktable, RapidRAW,
@@ -1665,6 +1688,9 @@ impl SettingsWindow {
                 .entries
                 .iter()
                 .filter(|e| only.is_none_or(|keys| keys.contains(&e.key.as_str())))
+                // Le leader : avec les raccourcis (retour du 28/11/2026) ; une recherche le
+                // trouve aussi ici.
+                .filter(|e| only.is_some() || !(section.name == "gui" && e.key == "leader"))
                 .filter(|e| !renamed_in_header(&section.name, &e.key))
                 .filter(|e| !self.hidden(&section.name, &e.key))
                 .collect();
@@ -1792,7 +1818,50 @@ impl SettingsWindow {
     /// pour que ni la fenêtre ni l'application ne les voient) ; fini après le délai des
     /// séquences sans nouvelle touche, il est ajouté aux raccourcis de l'action.
     fn record(&mut self, ctx: &egui::Context) -> Option<AppSettings> {
+        // « Quelle action ? » : les touches tapées, gardées une fois la séquence finie.
+        if self.probing.is_some() {
+            // Lues comme le clavier de l'application les lit (chiffres et caractères
+            // compris), pour trouver les mêmes actions.
+            let (events, modifiers) = ctx.input_mut(|i| {
+                let events = i.events.clone();
+                i.events
+                    .retain(|e| !matches!(e, Event::Key { .. } | Event::Text(_)));
+                (events, i.modifiers)
+            });
+            let typed: Vec<Chord> = self
+                .keymap
+                .chords_repeated(&events, modifiers)
+                .into_iter()
+                .filter(|&(_, repeat)| !repeat)
+                .map(|(c, _)| c)
+                .collect();
+            ctx.request_repaint_after(crate::app::poll_interval(ctx));
+            let (chords, last) = self.probing.as_mut()?;
+            if !typed.is_empty() {
+                chords.extend(typed);
+                *last = Instant::now();
+            }
+            if !chords.is_empty() && last.elapsed() >= self.sequence_timeout {
+                self.probed = Some(merge_typed(std::mem::take(chords)));
+                self.probing = None;
+            }
+            return None;
+        }
         let (action, chords, last) = self.recording.as_mut()?;
+        Self::capture(ctx, chords, last);
+        let now = Instant::now();
+        if chords.is_empty() || now.duration_since(*last) < self.sequence_timeout {
+            return None;
+        }
+        let (action, chords) = (*action, std::mem::take(chords));
+        self.recording = None;
+        self.add_key(action, keys_spec(&chords))
+    }
+
+    /// Les combinaisons tapées depuis la dernière image, ajoutées à `chords` (`last` :
+    /// l'instant de la dernière). Les touches et le texte sont retirés des événements, pour
+    /// que ni la fenêtre ni l'application ne les voient.
+    fn capture(ctx: &egui::Context, chords: &mut Vec<Chord>, last: &mut Instant) {
         let events = ctx.input_mut(|i| {
             let events = i.events.clone();
             i.events
@@ -1832,12 +1901,6 @@ impl SettingsWindow {
             }
         }
         ctx.request_repaint_after(crate::app::poll_interval(ctx));
-        if chords.is_empty() || now.duration_since(*last) < self.sequence_timeout {
-            return None;
-        }
-        let (action, chords) = (*action, std::mem::take(chords));
-        self.recording = None;
-        self.add_key(action, keys_spec(&chords))
     }
 
     /// Ajoute `spec` aux raccourcis de `action` (écrits dans `[keys]`).
@@ -1863,35 +1926,191 @@ impl SettingsWindow {
         })
     }
 
+    /// « Quelle action ? » : le bouton qui se met à l'écoute, ce qu'on a tapé jusque-là,
+    /// puis le raccourci écouté et le nombre de ses actions (`found`), « libre » s'il n'en a
+    /// aucune, et de quoi revenir à toute la liste.
+    fn probe_row(&mut self, ui: &mut Ui, found: Option<usize>) {
+        ui.horizontal(|ui| {
+            if let Some((chords, _)) = &self.probing {
+                let so_far = keys_spec(chords);
+                ui.label(
+                    RichText::new(t!("settings-keys-probing", keys = so_far))
+                        .color(ui.visuals().warn_fg_color),
+                );
+                if ui.small_button(t!("cancel")).clicked() {
+                    self.probing = None;
+                }
+                return;
+            }
+            if ui
+                .button(t!("settings-keys-probe"))
+                .on_hover_text(t!("settings-keys-probe-tip"))
+                .clicked()
+            {
+                self.start_probe();
+            }
+            if let (Some(chords), Some(n)) = (&self.probed, found) {
+                let keys = self.keymap.spec_label(&keys_spec(chords));
+                let text = if n == 0 {
+                    t!("settings-keys-probed-free", keys = keys)
+                } else {
+                    t!("settings-keys-probed", keys = keys, n = n)
+                };
+                ui.strong(text);
+                if ui.small_button(t!("settings-keys-probe-all")).clicked() {
+                    self.probed = None;
+                }
+            }
+        });
+    }
+
     /// Volet des raccourcis : problèmes en tête, puis une ligne par action, par thème ;
     /// `only` : les actions trouvées par une recherche.
     fn keys_entries(&mut self, ui: &mut Ui, only: Option<&[Action]>) -> Option<AppSettings> {
+        let mut leader_changed = None;
+        // « Quelle action ? » (28/11/2026) : le raccourci écouté ne montre que ses actions.
+        let probed: Option<Vec<Action>> = self
+            .probed
+            .as_ref()
+            .filter(|_| only.is_none())
+            .map(|chords| self.keymap.actions_starting_with(chords));
         if only.is_none() {
             ui.weak(t!("settings-keys-doc"));
+            ui.add_space(4.0);
+            // Le leader, avec les raccourcis qui l'emploient (retour du 28/11/2026 : seul dans
+            // Interface, vide, il semblait ne rien valoir).
+            if let Some(leader) = schema()
+                .sections
+                .iter()
+                .find(|s| s.name == "gui")
+                .and_then(|s| {
+                    s.groups
+                        .iter()
+                        .flat_map(|g| &g.entries)
+                        .find(|e| e.key == "leader")
+                })
+                .cloned()
+                && let Some(s) = self.entry(ui, "gui", &leader)
+            {
+                leader_changed = Some(s);
+            }
+            ui.add_space(4.0);
+            self.probe_row(ui, probed.as_ref().map(Vec::len));
             ui.add_space(4.0);
             for warning in &self.key_warnings {
                 ui.colored_label(ui.visuals().error_fg_color, warning);
             }
         }
+        let only = only.or(probed.as_deref());
         let actions: Vec<Action> = self.matching_actions(only).collect();
         let mut changed = None;
+        // Les fenêtres et outils d'abord (retours du 28/11/2026 : « Grand histogramme :
+        // bleu seul » parmi l'affichage, puis « les couleurs en grand ne sont pas séparées
+        // du reste ») : un titre, le raccourci qui l'ouvre, ses raccourcis dépliables
+        // dessous ; puis le reste par thème. Une recherche ou « Quelle action ? » déplie
+        // les fenêtres où elles trouvent.
+        let searching = only.is_some();
+        let mut rest: Vec<Action> = actions.clone();
+        let mut heading = false;
+        for family in KEY_FAMILIES {
+            let opener = family.opener.and_then(Action::from_id);
+            let members: Vec<Action> = actions
+                .iter()
+                .copied()
+                .filter(|&a| Some(a) != opener && (family.member)(a))
+                .collect();
+            let opener_shown = opener.filter(|o| actions.contains(o));
+            if members.is_empty() && opener_shown.is_none() {
+                continue;
+            }
+            rest.retain(|a| !members.contains(a) && Some(*a) != opener_shown);
+            if !heading {
+                heading = true;
+                ui.add_space(10.0);
+                ui.heading(t!("settings-keys-windows"));
+            }
+            ui.add_space(4.0);
+            let id = ui.make_persistent_id(("keys_family", family.title));
+            let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
+                ui.ctx(),
+                id,
+                false,
+            );
+            if searching && !members.is_empty() {
+                state.set_open(true);
+            }
+            let title = t!(family.title);
+            let header = state.show_header(ui, |ui| match opener {
+                Some(opener) => self.key_row_titled(ui, opener, &title),
+                None => {
+                    ui.strong(&title);
+                    None
+                }
+            });
+            let (_, header_changed, body) = header.body(|ui| {
+                if family.scoped {
+                    ui.weak(t!("settings-keys-scope-note"));
+                }
+                let mut changed = None;
+                let prefix = dominant_prefix(&members);
+                for &action in &members {
+                    if let Some(s) = self.key_row(ui, action, prefix.as_deref()) {
+                        changed = Some(s);
+                    }
+                }
+                changed
+            });
+            if let Some(s) = header_changed.inner.or(body.and_then(|b| b.inner)) {
+                changed = Some(s);
+            }
+        }
+        if heading && !rest.is_empty() {
+            ui.add_space(12.0);
+            ui.heading(t!("settings-keys-others"));
+        }
         let mut group = None;
-        for action in actions {
+        for action in rest {
             if group != Some(action.group()) {
                 group = Some(action.group());
                 ui.add_space(6.0);
                 ui.strong(action.group().label());
             }
-            if let Some(s) = self.key_row(ui, action) {
+            if let Some(s) = self.key_row(ui, action, None) {
                 changed = Some(s);
             }
         }
-        changed
+        changed.or(leader_changed)
     }
 
     /// Une action : son libellé, ses raccourcis en pastilles (clic : retiré), enregistrer,
     /// taper un raccourci, retour aux raccourcis du profil.
-    fn key_row(&mut self, ui: &mut Ui, action: Action) -> Option<AppSettings> {
+    /// `prefix` : le nom de la fenêtre, retiré du libellé (« Bleu seul »).
+    fn key_row(
+        &mut self,
+        ui: &mut Ui,
+        action: Action,
+        prefix: Option<&str>,
+    ) -> Option<AppSettings> {
+        let full = action.label();
+        let label = match prefix {
+            Some(p) if label_prefix(&full) == Some(p) => short_label(&full),
+            _ => full,
+        };
+        self.key_row_named(ui, action, RichText::new(label))
+    }
+
+    /// La ligne de l'action qui ouvre une fenêtre, en titre de sa famille (`title`, en gras).
+    fn key_row_titled(&mut self, ui: &mut Ui, action: Action, title: &str) -> Option<AppSettings> {
+        self.key_row_named(ui, action, RichText::new(title).strong())
+    }
+
+    /// [`SettingsWindow::key_row`] avec le libellé `name` déjà mis en forme.
+    fn key_row_named(
+        &mut self,
+        ui: &mut Ui,
+        action: Action,
+        name: RichText,
+    ) -> Option<AppSettings> {
         let id = ("keys".to_string(), action.id().to_string());
         let in_file = self.file.get("keys", action.id()).is_some();
         let specs = self.keymap.specs_for(action);
@@ -1899,7 +2118,6 @@ impl SettingsWindow {
         let mut typed = None;
         let mut reset = false;
         let row = ui.horizontal(|ui| {
-            let name = RichText::new(action.label());
             let name = if in_file { name.strong() } else { name };
             ui.allocate_ui_with_layout(
                 vec2(240.0, 18.0),
@@ -1918,7 +2136,10 @@ impl SettingsWindow {
                     egui::Button::new(format!("{}  ×", self.keymap.spec_label(spec))).small();
                 if ui
                     .add(chip)
-                    .on_hover_text(t!("settings-keys-remove", keys = spec.as_str()))
+                    .on_hover_text(t!(
+                        "settings-keys-remove",
+                        keys = self.keymap.spec_label(spec)
+                    ))
                     .clicked()
                 {
                     let mut list = specs.clone();
@@ -2008,6 +2229,13 @@ impl SettingsWindow {
     }
 
     /// Une ligne : nom, champ selon le type, retour à la valeur par défaut.
+    /// Ce que vaut un réglage laissé vide, montré en gris dans son champ : le leader des
+    /// raccourcis par défaut (« Ctrl+b, par défaut »).
+    fn empty_hint(&self, section: &str, key: &str) -> Option<String> {
+        (section == "gui" && key == "leader")
+            .then(|| t!("settings-leader-default", key = self.keymap.leader_label()))
+    }
+
     fn entry(&mut self, ui: &mut Ui, section: &str, entry: &Entry) -> Option<AppSettings> {
         let id = (section.to_string(), entry.key.clone());
         let current = self.current(section, entry);
@@ -2204,6 +2432,7 @@ impl SettingsWindow {
                         Value::Str(s) => s.clone(),
                         v => v.to_string(),
                     };
+                    let hint = self.empty_hint(section, &entry.key);
                     let draft = self.drafts.entry(id.clone()).or_insert(shown.clone());
                     let field = if is_folder_key(&entry.key) {
                         let path = self.paths.entry(id.clone()).or_default();
@@ -2211,7 +2440,13 @@ impl SettingsWindow {
                         ui.vertical(|ui| path.show(ui, field_id, draft, 260.0))
                             .inner
                     } else {
-                        ui.add(egui::TextEdit::singleline(draft).desired_width(260.0))
+                        // Vide = la valeur par défaut, dite en gris (retour du 28/11/2026 :
+                        // le leader vide semblait ne rien valoir).
+                        let mut edit = egui::TextEdit::singleline(draft).desired_width(260.0);
+                        if let Some(hint) = hint {
+                            edit = edit.hint_text(hint);
+                        }
+                        ui.add(edit)
                     };
                     let browsed = self.paths.get_mut(&id).is_some_and(|p| p.take_browsed());
                     let done = (field.lost_focus() || browsed) && *draft != shown;
@@ -3015,6 +3250,153 @@ fn found_targets(schema: &Schema, hits: &[(usize, Found)]) -> Vec<(usize, usize)
     targets
 }
 
+/// Une fenêtre ou un outil de la liste des raccourcis : son titre (clé de traduction),
+/// l'action qui l'ouvre, ses actions, et si ses touches passent avant celles des images
+/// tant qu'elle a le clavier (`Action::scope`).
+struct Family {
+    title: &'static str,
+    opener: Option<&'static str>,
+    member: fn(Action) -> bool,
+    scoped: bool,
+}
+
+/// Les fenêtres et outils, dans l'ordre de la liste (retour du 28/11/2026).
+const KEY_FAMILIES: [Family; 11] = {
+    use crate::actions::Scope;
+    fn id_starts(a: Action, prefixes: &[&str]) -> bool {
+        prefixes.iter().any(|p| a.id().starts_with(p))
+    }
+    [
+        Family {
+            title: "settings-keys-family-colours",
+            opener: Some("core.view.colours"),
+            member: |a| id_starts(a, &["core.colours."]),
+            scoped: false,
+        },
+        Family {
+            title: "settings-keys-family-histogram",
+            opener: Some("core.view.histogram_large"),
+            member: |a| a.scope() == Some(Scope::Histogram),
+            scoped: true,
+        },
+        Family {
+            title: "settings-keys-family-version",
+            opener: Some("core.version.new"),
+            member: |a| a.scope() == Some(Scope::Crop),
+            scoped: true,
+        },
+        Family {
+            title: "settings-keys-family-folders",
+            opener: Some("core.view.folders"),
+            member: |a| a.scope() == Some(Scope::Folders),
+            scoped: true,
+        },
+        Family {
+            title: "settings-keys-family-metadata",
+            opener: Some("core.view.metadata"),
+            member: |a| a.scope() == Some(Scope::Metadata),
+            scoped: true,
+        },
+        Family {
+            title: "settings-keys-family-filters",
+            opener: Some("core.view.filter_bar"),
+            member: |a| id_starts(a, &["core.filter."]),
+            scoped: false,
+        },
+        Family {
+            title: "settings-keys-family-zoom",
+            opener: Some("core.view.zoom"),
+            member: |a| id_starts(a, &["core.view.zoom_", "core.view.pan_"]),
+            scoped: false,
+        },
+        Family {
+            title: "settings-keys-family-render",
+            opener: None,
+            member: |a| id_starts(a, &["core.view.render", "core.grid.render"]),
+            scoped: false,
+        },
+        Family {
+            title: "settings-keys-family-adjust",
+            opener: None,
+            member: |a| id_starts(a, &["core.adjust."]),
+            scoped: false,
+        },
+        Family {
+            title: "settings-keys-family-offload",
+            opener: None,
+            member: |a| a.scope() == Some(Scope::Offload),
+            scoped: true,
+        },
+        Family {
+            title: "settings-keys-family-eyedropper",
+            opener: None,
+            member: |a| a.scope() == Some(Scope::Eyedropper),
+            scoped: true,
+        },
+    ]
+};
+
+/// Le nom de fenêtre en tête d'un libellé (« Grand histogramme » de « Grand histogramme :
+/// bleu seul »), s'il y en a un.
+fn label_prefix(label: &str) -> Option<&str> {
+    label
+        .split_once(" : ")
+        .or_else(|| label.split_once("\u{a0}: "))
+        .or_else(|| label.split_once(": "))
+        .map(|(p, _)| p)
+}
+
+/// Le préfixe le plus courant des libellés de `actions` : seul celui-là est retiré dans la
+/// famille (« Filtre : 3 étoiles » → « 3 étoiles », mais « Filtre d'étoiles : au plus »
+/// garde son nom).
+fn dominant_prefix(actions: &[Action]) -> Option<String> {
+    let labels: Vec<String> = actions.iter().map(|a| a.label()).collect();
+    let mut counts: Vec<(&str, usize)> = Vec::new();
+    for p in labels.iter().filter_map(|l| label_prefix(l)) {
+        match counts.iter_mut().find(|(q, _)| *q == p) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((p, 1)),
+        }
+    }
+    counts
+        .into_iter()
+        .max_by_key(|&(_, n)| n)
+        .map(|(p, _)| p.to_string())
+}
+
+/// Libellé d'une action sans le nom de sa fenêtre, déjà en titre (« Grand histogramme :
+/// bleu seul » → « Bleu seul », « Large histogram: blue only » → « Blue only »).
+fn short_label(label: &str) -> String {
+    let rest = label
+        .split_once(" : ")
+        .or_else(|| label.split_once("\u{a0}: "))
+        .or_else(|| label.split_once(": "))
+        .map_or(label, |(_, rest)| rest)
+        .trim();
+    let mut chars = rest.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => label.to_string(),
+    }
+}
+
+/// Une touche suivie de son propre caractère (`3` : la touche, puis le texte « 3 », arrivé
+/// une image plus tard) ne compte qu'une fois, en caractère, comme les raccourcis des
+/// profils (« f 3 »).
+fn merge_typed(chords: Vec<Chord>) -> Vec<Chord> {
+    let mut out: Vec<Chord> = Vec::with_capacity(chords.len());
+    for chord in chords {
+        if let (Some(prev), crate::actions::Trigger::Char(c)) = (out.last(), chord.trigger)
+            && let crate::actions::Trigger::Key(k) = prev.trigger
+            && k.symbol_or_name().eq_ignore_ascii_case(&c.to_string())
+        {
+            out.pop();
+        }
+        out.push(chord);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
 
@@ -3636,6 +4018,118 @@ mod tests {
                 .unwrap()
                 .contains("\"core.flag.accept\"")
         );
+    }
+
+    #[test]
+    fn a_window_s_shortcuts_drop_its_name_from_their_labels() {
+        // Retour du 28/11/2026 : sous le titre « Grand histogramme », « Bleu seul ».
+        assert_eq!(short_label("Grand histogramme : bleu seul"), "Bleu seul");
+        assert_eq!(short_label("Large histogram: blue only"), "Blue only");
+        assert_eq!(short_label("Sans préfixe"), "Sans préfixe");
+        // Chaque action d'une fenêtre a un libellé « Fenêtre : … » dans les deux langues.
+        for lang in [tri::i18n::Language::Fr, tri::i18n::Language::En] {
+            for action in Action::ALL.into_iter().filter(|a| a.scope().is_some()) {
+                let key = format!("action-{}", action.id().replace('.', "-"));
+                let label = tri::i18n::translate_in(lang, &key, None);
+                assert_ne!(
+                    short_label(&label),
+                    label.trim(),
+                    "{lang:?} {}",
+                    action.id()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_empty_leader_says_its_default() {
+        // Retour du 28/11/2026 : le leader vide semblait ne rien valoir.
+        crate::i18n::ensure();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "").unwrap();
+        let w = SettingsWindow::open(&path).unwrap();
+        let hint = w.empty_hint("gui", "leader").unwrap();
+        assert!(hint.contains("Ctrl+b"), "{hint}");
+        assert!(w.empty_hint("gui", "profile").is_none());
+    }
+
+    #[test]
+    fn every_window_of_the_shortcuts_list_has_its_actions() {
+        // Retour du 28/11/2026 : une fenêtre par titre, l'action qui l'ouvre, ses
+        // raccourcis dessous ; un identifiant renommé ne doit pas la vider en silence.
+        crate::i18n::ensure();
+        for family in &KEY_FAMILIES {
+            if let Some(id) = family.opener {
+                assert!(Action::from_id(id).is_some(), "{id}");
+            }
+            let members = Action::ALL
+                .into_iter()
+                .filter(|&a| (family.member)(a))
+                .count();
+            assert!(members >= 1, "{} : vide", family.title);
+            assert_ne!(t!(family.title), family.title, "traduit");
+        }
+        // Le préfixe le plus courant seulement : « Filtre d'étoiles » garde son nom.
+        let filters: Vec<Action> = Action::ALL
+            .into_iter()
+            .filter(|a| a.id().starts_with("core.filter."))
+            .collect();
+        let prefix = dominant_prefix(&filters).unwrap();
+        let op = Action::from_id("core.filter.stars.op").unwrap();
+        assert_ne!(label_prefix(&op.label()), Some(prefix.as_str()));
+    }
+
+    #[test]
+    fn which_action_listens_to_a_shortcut_without_running_it() {
+        // Idée de l'utilisateur (28/11/2026) : savoir si un raccourci est pris sans passer
+        // la liste en revue. « f 3 » : le filtre des 3 étoiles ; « f » seul : tous les
+        // filtres ; rien n'est écrit dans la configuration.
+        crate::i18n::ensure();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "[gui]\nkey_sequence_timeout_ms = 300\n").unwrap();
+        let mut w = SettingsWindow::open(&path).unwrap();
+        w.start_probe();
+        let mut h = egui_kittest::Harness::builder()
+            .with_accessibility_check(false)
+            .build_ui_state(
+                |ui, w: &mut SettingsWindow| {
+                    w.show(ui.ctx());
+                },
+                w,
+            );
+        h.run_steps(2);
+        assert!(h.state().is_recording(), "les touches lui reviennent");
+        h.key_press(Key::F);
+        h.run_steps(1);
+        // Un chiffre arrive en touche et en texte, comme d'un vrai clavier.
+        h.event(Event::Key {
+            key: Key::Num3,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+        h.event(Event::Text("3".into()));
+        h.run_steps(1);
+        std::thread::sleep(Duration::from_millis(400));
+        h.run_steps(2);
+        assert!(!h.state().is_recording());
+        let typed = h.state().probed().unwrap().to_vec();
+        assert_eq!(typed.len(), 2);
+        let keymap = &h.state().keymap;
+        let three = Action::from_id("core.filter.stars.3").unwrap();
+        assert_eq!(keymap.actions_starting_with(&typed), vec![three]);
+        let filters = keymap.actions_starting_with(&typed[..1]);
+        assert!(filters.contains(&three) && filters.len() > 5, "{filters:?}");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[gui]\nkey_sequence_timeout_ms = 300\n"
+        );
+        // Le résultat dit, et la liste réduite à lui.
+        use egui_kittest::kittest::Queryable;
+        h.get_by_label(&t!("settings-keys-probe-all"));
     }
 
     #[test]

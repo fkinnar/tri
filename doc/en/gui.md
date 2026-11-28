@@ -735,6 +735,27 @@ system one ("cold" measurements, experiments).
   written shortcut ("g g"); "default" goes back to the profile. Conflicts are shown at the
   top and under the action. `Keymap::specs_for` / `keys_spec` write shortcuts the way
   `[keys]` reads them (a test checks the round trip of all the profiles' shortcuts).
+  At the top of the section, the **leader** (`[gui] leader`, moved from Interface on
+  2026-11-28: alone and empty, it seemed to be worth nothing; a search still finds it
+  there), empty by default, the value it then takes said in grey ("Ctrl+b, by default",
+  `empty_hint`).
+  **"Which action?"** (user's idea, 2026-11-28: knowing whether a shortcut is taken
+  without going through the list or opening the file): a button at the top of the
+  section, or `g k` from the images (`core.app.which_key`), starts listening; the key or
+  sequence typed runs nothing, read like the application's keyboard
+  (`Keymap::chords_repeated`, a key followed by its character counted once), and the list
+  shows only the actions that use it or start with it (`c`: every `c …`, all panels,
+  `Keymap::actions_starting_with`); "free" if none; "Show all" goes back to the whole
+  list. At the top of the list,
+  **"Windows and tools"** (feedback of 2026-11-28: "Large histogram: blue only" among the
+  display keys, the colours in large mixed with the rest; for discoverability): one title
+  per window (colours in large, large histogram, version, folders and right panels,
+  filters, zoom, shown render, viewing adjustments, offload gallery, armed eyedropper;
+  `KEY_FAMILIES`), with on its line the shortcut that opens it, and its shortcuts
+  **folded** below, labelled without the window's name ("Blue only"; only the family's most
+  common prefix is removed, `dominant_prefix`); a note for those whose keys come before the
+  images'. Folded by default, unfolded by a search or "Which action?" that finds something
+  there. Then the other shortcuts, by theme.
 - **Development software settings hidden without it** (2026-11-04: most users have
   none): without darktable, RapidRAW, RawTherapee or ART, the settings window hides
   `[develop] default`, `[gui.grid] develop` and `develop_toast_ms`, `[gui.view]
