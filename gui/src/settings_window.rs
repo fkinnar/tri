@@ -1688,6 +1688,9 @@ impl SettingsWindow {
                 .entries
                 .iter()
                 .filter(|e| only.is_none_or(|keys| keys.contains(&e.key.as_str())))
+                // Le leader : avec les raccourcis (retour du 28/11/2026) ; une recherche le
+                // trouve aussi ici.
+                .filter(|e| only.is_some() || !(section.name == "gui" && e.key == "leader"))
                 .filter(|e| !renamed_in_header(&section.name, &e.key))
                 .filter(|e| !self.hidden(&section.name, &e.key))
                 .collect();
@@ -1964,6 +1967,7 @@ impl SettingsWindow {
     /// Volet des raccourcis : problèmes en tête, puis une ligne par action, par thème ;
     /// `only` : les actions trouvées par une recherche.
     fn keys_entries(&mut self, ui: &mut Ui, only: Option<&[Action]>) -> Option<AppSettings> {
+        let mut leader_changed = None;
         // « Quelle action ? » (28/11/2026) : le raccourci écouté ne montre que ses actions.
         let probed: Option<Vec<Action>> = self
             .probed
@@ -1972,6 +1976,24 @@ impl SettingsWindow {
             .map(|chords| self.keymap.actions_starting_with(chords));
         if only.is_none() {
             ui.weak(t!("settings-keys-doc"));
+            ui.add_space(4.0);
+            // Le leader, avec les raccourcis qui l'emploient (retour du 28/11/2026 : seul dans
+            // Interface, vide, il semblait ne rien valoir).
+            if let Some(leader) = schema()
+                .sections
+                .iter()
+                .find(|s| s.name == "gui")
+                .and_then(|s| {
+                    s.groups
+                        .iter()
+                        .flat_map(|g| &g.entries)
+                        .find(|e| e.key == "leader")
+                })
+                .cloned()
+                && let Some(s) = self.entry(ui, "gui", &leader)
+            {
+                leader_changed = Some(s);
+            }
             ui.add_space(4.0);
             self.probe_row(ui, probed.as_ref().map(Vec::len));
             ui.add_space(4.0);
@@ -2057,7 +2079,7 @@ impl SettingsWindow {
                 changed = Some(s);
             }
         }
-        changed
+        changed.or(leader_changed)
     }
 
     /// Une action : son libellé, ses raccourcis en pastilles (clic : retiré), enregistrer,
@@ -2207,6 +2229,13 @@ impl SettingsWindow {
     }
 
     /// Une ligne : nom, champ selon le type, retour à la valeur par défaut.
+    /// Ce que vaut un réglage laissé vide, montré en gris dans son champ : le leader des
+    /// raccourcis par défaut (« Ctrl+b, par défaut »).
+    fn empty_hint(&self, section: &str, key: &str) -> Option<String> {
+        (section == "gui" && key == "leader")
+            .then(|| t!("settings-leader-default", key = self.keymap.leader_label()))
+    }
+
     fn entry(&mut self, ui: &mut Ui, section: &str, entry: &Entry) -> Option<AppSettings> {
         let id = (section.to_string(), entry.key.clone());
         let current = self.current(section, entry);
@@ -2403,6 +2432,7 @@ impl SettingsWindow {
                         Value::Str(s) => s.clone(),
                         v => v.to_string(),
                     };
+                    let hint = self.empty_hint(section, &entry.key);
                     let draft = self.drafts.entry(id.clone()).or_insert(shown.clone());
                     let field = if is_folder_key(&entry.key) {
                         let path = self.paths.entry(id.clone()).or_default();
@@ -2410,7 +2440,13 @@ impl SettingsWindow {
                         ui.vertical(|ui| path.show(ui, field_id, draft, 260.0))
                             .inner
                     } else {
-                        ui.add(egui::TextEdit::singleline(draft).desired_width(260.0))
+                        // Vide = la valeur par défaut, dite en gris (retour du 28/11/2026 :
+                        // le leader vide semblait ne rien valoir).
+                        let mut edit = egui::TextEdit::singleline(draft).desired_width(260.0);
+                        if let Some(hint) = hint {
+                            edit = edit.hint_text(hint);
+                        }
+                        ui.add(edit)
                     };
                     let browsed = self.paths.get_mut(&id).is_some_and(|p| p.take_browsed());
                     let done = (field.lost_focus() || browsed) && *draft != shown;
@@ -4003,6 +4039,19 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn an_empty_leader_says_its_default() {
+        // Retour du 28/11/2026 : le leader vide semblait ne rien valoir.
+        crate::i18n::ensure();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "").unwrap();
+        let w = SettingsWindow::open(&path).unwrap();
+        let hint = w.empty_hint("gui", "leader").unwrap();
+        assert!(hint.contains("Ctrl+b"), "{hint}");
+        assert!(w.empty_hint("gui", "profile").is_none());
     }
 
     #[test]

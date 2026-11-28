@@ -1223,6 +1223,7 @@ settings-keys-probed = { $keys }: { $n ->
 }
 settings-keys-probed-free = { $keys }: free, no action
 settings-keys-probe-all = Show all
+settings-leader-default = { $key }, by default
 settings-keys-scope-note = While this window has the keyboard, its keys come before those of the images.
 settings-keys-windows = Windows and tools
 settings-keys-others = Other shortcuts, by theme

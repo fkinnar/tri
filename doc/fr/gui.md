@@ -762,6 +762,10 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   « défaut » revient au profil. Les conflits s'affichent en tête et sous l'action.
   `Keymap::specs_for` / `keys_spec` écrivent les raccourcis comme `[keys]` les lit (un
   test vérifie l'aller-retour de tous les raccourcis des profils).
+  En tête de la section, le **leader** (`[gui] leader`, déplacé d'Interface le 28/11/2026 :
+  seul et vide, il semblait ne rien valoir ; une recherche le trouve aussi là-bas), vide
+  par défaut, la valeur qu'il prend alors dite en gris (« Ctrl+b, par défaut »,
+  `empty_hint`).
   **« Quelle action ? »** (idée de l'utilisateur, 28/11/2026 : savoir si un raccourci est
   pris sans passer la liste en revue ni ouvrir le fichier) : un bouton en tête de la
   section, ou `g k` depuis les images (`core.app.which_key`), se met à l'écoute ; la touche

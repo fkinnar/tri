@@ -734,6 +734,10 @@ system one ("cold" measurements, experiments).
   written shortcut ("g g"); "default" goes back to the profile. Conflicts are shown at the
   top and under the action. `Keymap::specs_for` / `keys_spec` write shortcuts the way
   `[keys]` reads them (a test checks the round trip of all the profiles' shortcuts).
+  At the top of the section, the **leader** (`[gui] leader`, moved from Interface on
+  2026-11-28: alone and empty, it seemed to be worth nothing; a search still finds it
+  there), empty by default, the value it then takes said in grey ("Ctrl+b, by default",
+  `empty_hint`).
   **"Which action?"** (user's idea, 2026-11-28: knowing whether a shortcut is taken
   without going through the list or opening the file): a button at the top of the
   section, or `g k` from the images (`core.app.which_key`), starts listening; the key or

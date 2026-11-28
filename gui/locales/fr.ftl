@@ -1248,6 +1248,7 @@ settings-keys-probed = { $keys } : { $n ->
 }
 settings-keys-probed-free = { $keys } : libre, aucune action
 settings-keys-probe-all = Tout afficher
+settings-leader-default = { $key }, par défaut
 settings-keys-scope-note = Tant que cette fenêtre a le clavier, ses touches passent avant celles des images.
 settings-keys-windows = Fenêtres et outils
 settings-keys-others = Autres raccourcis, par thème
