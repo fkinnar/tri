@@ -3070,6 +3070,17 @@ pub fn key_named(name: &str) -> Option<Key> {
                 .any(|&l| key_label_in(l, k).to_lowercase() == lower)
         })
         .or_else(|| Key::from_name(name))
+        // Les flèches en symbole, telles que l'interface les montre (← → ↑ ↓) : un
+        // raccourci écrit ainsi se relit.
+        .or_else(|| {
+            let mut chars = name.chars();
+            let c = chars.next()?;
+            chars.next().is_none().then_some(())?;
+            Key::ALL
+                .iter()
+                .copied()
+                .find(|&k| k != Key::Enter && crate::fonts::arrow(k) == Some(c))
+        })
         .or_else(|| {
             Key::ALL
                 .iter()
@@ -3186,13 +3197,16 @@ pub fn parse_keys(text: &str) -> Result<Vec<Chord>, String> {
 /// Une séquence telle qu'on l'écrit dans `[keys]` : ses combinaisons séparées par des
 /// espaces (« g g », « Ctrl+b h »).
 pub fn keys_spec(keys: &[Chord]) -> String {
-    // Comme le libellé, mais Maj toujours écrit (« Maj+? » : le libellé l'omet).
+    // Comme le libellé, mais Maj toujours écrit (« Maj+? » : le libellé l'omet), et les
+    // noms en toutes lettres, jamais en symbole (retour du 28/11/2026 : « Maj+← », écrit
+    // dans `[keys]` sous Linux où la police a les flèches, ne se relisait pas).
+    let written = |k: Key| key_label_in(tri::i18n::language(), k);
     let spec = |c: &Chord| match c.trigger {
         Trigger::Key(Key::Questionmark) if c.shift => {
             let unshifted = Chord { shift: false, ..*c };
-            t!("key-shift-prefix") + &chord_label(&unshifted)
+            t!("key-shift-prefix") + &chord_named(&unshifted, written)
         }
-        _ => chord_label(c),
+        _ => chord_named(c, written),
     };
     keys.iter().map(spec).collect::<Vec<_>>().join(" ")
 }
@@ -3219,8 +3233,13 @@ pub fn digit(chord: Chord) -> Option<char> {
 
 /// Nom lisible d'une combinaison (« Maj+Flèche gauche », « Ctrl+u », « g », « ° »).
 pub(crate) fn chord_label(c: &Chord) -> String {
+    chord_named(c, key_label)
+}
+
+/// [`chord_label`] avec le nom de touche que donne `name` (affiché, ou écrit).
+fn chord_named(c: &Chord, name: impl Fn(Key) -> String) -> String {
     let name = match c.trigger {
-        Trigger::Key(key) => key_label(key),
+        Trigger::Key(key) => name(key),
         Trigger::Char(ch) => ch.to_string(),
     };
     let mut label = String::new();
@@ -3491,6 +3510,23 @@ pub fn key_refs(text: &str) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrows_written_as_symbols_are_read_back() {
+        // Retour du 28/11/2026 : sous Linux (police avec les flèches), « Ctrl+b Maj+← »
+        // écrit par la fenêtre de réglages ne se relisait pas ; la pastille montrait
+        // « Ctrl+b » au lieu de « <leader> ».
+        crate::i18n::ensure();
+        let keys = parse_keys("Ctrl+b Maj+←").unwrap();
+        assert_eq!(keys[1].trigger, Trigger::Key(Key::ArrowLeft));
+        assert!(keys[1].shift);
+        let km = Keymap::default().with_leader("Ctrl+b").unwrap();
+        assert!(km.spec_label("Ctrl+b Maj+←").starts_with(&t!("key-leader")));
+        // Écrit en toutes lettres, relu à l'identique.
+        let spec = keys_spec(&keys);
+        assert!(!spec.contains('←'), "{spec}");
+        assert_eq!(parse_keys(&spec).unwrap(), keys);
+    }
 
     /// Le profil vim (le profil par défaut, [`Keymap::default`], est le classique).
     fn vim() -> Keymap {

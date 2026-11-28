@@ -2114,7 +2114,10 @@ impl SettingsWindow {
                     egui::Button::new(format!("{}  ×", self.keymap.spec_label(spec))).small();
                 if ui
                     .add(chip)
-                    .on_hover_text(t!("settings-keys-remove", keys = spec.as_str()))
+                    .on_hover_text(t!(
+                        "settings-keys-remove",
+                        keys = self.keymap.spec_label(spec)
+                    ))
                     .clicked()
                 {
                     let mut list = specs.clone();
