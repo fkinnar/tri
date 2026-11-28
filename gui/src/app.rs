@@ -46092,6 +46092,8 @@ mod tests {
             app.opening.is_none() && tri::folder::is_chosen(&app.folder.dir)
         });
         assert_eq!(h.state().folder.files.len(), 5, "alice et carol");
+        // Plusieurs dossiers : « les mieux notées de chaque dossier » est proposé (#637).
+        assert!(h.state().photos_from_several_folders());
         // bob en plus (Cmd/Ctrl+clic) : 6.
         h.get_by_label("bob").click_modifiers(CMD);
         run_until(&mut h, |app| {
