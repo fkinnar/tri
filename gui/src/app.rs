@@ -6562,17 +6562,45 @@ impl TriApp {
     /// au plus lointain (inversé : l'inverse), ceux pas encore calculés à la fin
     /// ([`tri::palette::rank_similar_by`]) ; sous un autre tri, gardés dans son ordre
     /// ([`tri::palette::keep_similar`] ; #492, 23/11/2026 : le filtre filtre, le tri trie).
+    /// Une paire regroupée (#392) est une photo : jugée et rangée d'un bloc, sur la
+    /// distance de son RAW (vidéo du 29/11/2026 : sous une recherche par couleur, le RAW
+    /// et le JPEG, aux palettes un peu différentes, se retrouvaient séparés).
     fn rank_or_keep(
         &self,
         files: Vec<MediaFile>,
         distance: impl Fn(&MediaFile) -> Option<Option<f32>>,
         threshold: f32,
     ) -> Vec<MediaFile> {
-        if self.order.key == tri::sort::SortKey::Proximity {
-            tri::palette::rank_similar_by(files, distance, threshold, self.order.descending)
-        } else {
-            tri::palette::keep_similar(files, distance, threshold)
+        let mut units: Vec<Vec<MediaFile>> = Vec::new();
+        let mut unit_of: HashMap<PathBuf, usize> = HashMap::new();
+        for file in files {
+            let photo = self
+                .camera_raw
+                .get(&file.path)
+                .unwrap_or(&file.path)
+                .clone();
+            match unit_of.get(&photo) {
+                Some(&i) => units[i].push(file),
+                None => {
+                    unit_of.insert(photo, units.len());
+                    units.push(vec![file]);
+                }
+            }
         }
+        // Le RAW de la paire décide (le premier fichier sinon).
+        let distance = |unit: &Vec<MediaFile>| {
+            let lead = unit
+                .iter()
+                .find(|f| !self.camera_raw.contains_key(&f.path))
+                .unwrap_or(&unit[0]);
+            distance(lead)
+        };
+        let units = if self.order.key == tri::sort::SortKey::Proximity {
+            tri::palette::rank_similar_by(units, distance, threshold, self.order.descending)
+        } else {
+            tri::palette::keep_similar(units, distance, threshold)
+        };
+        units.into_iter().flatten().collect()
     }
 
     /// Une recherche commence : le tri passe à « Proximité » (l'ordre d'avant retenu) ;
@@ -35886,6 +35914,75 @@ mod tests {
         h.state_mut().refilter(Reveal::Minimal);
         h.run_steps(3);
         assert_eq!(names(&h), ["img0.jpg"]);
+    }
+
+    #[test]
+    fn a_grouped_pair_stays_together_under_a_colour_search() {
+        // Vidéo du 29/11/2026 : sous une recherche par couleur (tri « Proximité »), le RAW
+        // et le JPEG d'une paire regroupée, aux palettes un peu différentes, étaient rangés
+        // chacun à sa place, et la paire se séparait. La paire suit son RAW.
+        use tri::palette::{Source, SourceKind};
+        let images = vec![
+            (
+                "img0.jpg",
+                image::RgbImage::from_pixel(64, 48, image::Rgb([200, 30, 30])),
+            ),
+            (
+                "img1.jpg",
+                image::RgbImage::from_pixel(64, 48, image::Rgb([210, 110, 30])),
+            ),
+            (
+                "img2.jpg",
+                image::RgbImage::from_pixel(64, 48, image::Rgb([190, 60, 30])),
+            ),
+        ];
+        let (mut h, _dir) = harness_tuned(images, |s, dir| {
+            std::fs::write(dir.join("photos").join("img0.RAF"), b"raw").unwrap();
+            s.files.group_pairs = tri::pairs::Grouping::Grouped;
+        });
+        h.run_steps(3);
+        choose_palette(&mut h, Some(SourceKind::Camera));
+        let photos = h.state().folder.dir.clone();
+        let (raw, jpeg) = (photos.join("img0.RAF"), photos.join("img0.jpg"));
+        run_until(&mut h, |app| {
+            app.files
+                .iter()
+                .filter(|f| f.path != raw)
+                .all(|f| app.palettes.contains_key(&(f.path.clone(), Source::Camera)))
+        });
+        assert!(h.state().camera_raw.contains_key(&jpeg), "paire regroupée");
+        // Le RAW a la palette de l'orange (img1), son JPEG reste rouge.
+        let orange = h.state().palettes[&(photos.join("img1.jpg"), Source::Camera)].clone();
+        h.state_mut()
+            .palettes
+            .insert((raw.clone(), Source::Camera), orange);
+        let names = |h: &Harness<'static, TriApp>| -> Vec<String> {
+            h.state()
+                .files
+                .iter()
+                .map(|f| f.path.file_name().unwrap().to_string_lossy().into_owned())
+                .collect()
+        };
+        // Palettes proches de l'orange, seuil au bout, tri « Proximité ».
+        let index = names(&h).iter().position(|n| n == "img1.jpg").unwrap();
+        h.state_mut().selected = index;
+        act(&mut h, Action::FilterPalette);
+        let max = h.state().settings.palette.similar_max;
+        if let Some(like) = &mut h.state_mut().palette_like {
+            like.threshold = max;
+        }
+        h.state_mut().refilter(Reveal::Minimal);
+        h.run_steps(3);
+        assert_eq!(h.state().order.key, tri::sort::SortKey::Proximity);
+        let got = names(&h);
+        let at = |name: &str| got.iter().position(|n| n == name).unwrap();
+        assert_eq!(
+            at("img0.jpg"),
+            at("img0.RAF") + 1,
+            "paire ensemble : {got:?}"
+        );
+        // Plus loin que la paire (rangée sur son RAW, orange) : img2, rouge.
+        assert!(at("img2.jpg") > at("img0.jpg"), "{got:?}");
     }
 
     #[test]
