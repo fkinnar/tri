@@ -98,7 +98,13 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   refiltrée qu'une fois tout le dossier regardé (vidéo du 27/11/2026 : refiltrer toutes
   les 5 s relançait le moteur sur chaque liste, vignettes revenues une à une, barre d'état
   vide) ; en attendant, le libellé dit où on en est (« Analysées (1 200 / 7 880
-  regardées) »). Les analyses qui comptent
+  regardées) »). Allumé sous un filtre d'analyse (floues, bien exposées, couleurs,
+  palettes proches, semblables), il ne s'éteint pas tant que ce filtre l'est (case
+  grisée, `analysed_locked`, retour du 29/11/2026 : éteint, les photos jamais analysées
+  revenaient dans le résultat de la recherche par couleur). Un filtre d'analyse sur un
+  dossier en mode léger, même en partie (« Toutes les photos »), l'allume de lui-même
+  (`follow_analysed`, à chaque refiltrage : une recherche de palette lancée ailleurs, puis
+  « Toutes les photos »). Les analyses qui comptent
   sont celles « à la demande » pour la photo (réglages, ou mode léger de son dossier) ;
   `Missing` et `Ready` du moteur tiennent aussi `unanalysed` à jour, quelle que soit la
   liste. Une photo indisponible (dossier introuvable, iCloud non monté, disque

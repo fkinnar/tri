@@ -5836,7 +5836,13 @@ impl TriApp {
         // Analysées : même forme, et seulement quand une photo attend ses analyses (ou qu'il
         // est allumé).
         if self.analysed_only || !self.unanalysed.is_empty() || self.any_light() {
-            let tip = t!("filter-analysed-tip");
+            // Allumée sous un filtre d'analyse : elle ne s'éteint pas (grisée, inerte).
+            let locked = self.analysed_locked();
+            let tip = if locked {
+                t!("filter-analysed-locked")
+            } else {
+                t!("filter-analysed-tip")
+            };
             // Allumé, tant que le cache n'est pas regardé pour tout le dossier : où on en est.
             let checking = if self.analysed_only {
                 self.analysed_progress()
@@ -5867,18 +5873,26 @@ impl TriApp {
                     ui.set_width(left);
                     ui.horizontal(|ui| {
                         let mut checked = self.analysed_only;
-                        let check = ui.checkbox(&mut checked, "").on_hover_text(&tip);
-                        let (rect, icon) = marks::clickable(ui, size, &tip);
+                        let check = ui
+                            .add_enabled(!locked, egui::Checkbox::without_text(&mut checked))
+                            .on_hover_text(&tip)
+                            .on_disabled_hover_text(&tip);
+                        let (rect, icon) = marks::clickable_if(ui, size, "", &tip, !locked);
                         let color = if self.analysed_only {
                             marks::accent_mark(ui.ctx())
                         } else {
                             ui.visuals().weak_text_color()
                         };
                         marks::analysed(ui.painter(), rect.shrink(size * 0.12), color);
+                        let sense = if locked {
+                            Sense::hover()
+                        } else {
+                            Sense::click()
+                        };
                         let label = ui
-                            .add(egui::Label::new(name).sense(Sense::click()))
+                            .add(egui::Label::new(name).sense(sense))
                             .on_hover_text(&tip);
-                        check.changed() || icon.clicked() || label.clicked()
+                        !locked && (check.changed() || icon.clicked() || label.clicked())
                     })
                     .inner
                 });
@@ -12338,6 +12352,7 @@ impl TriApp {
     /// place dans la liste (l'image suivante : on vient de rejeter une photo avec « masquer
     /// les rejetées », on passe à la suite).
     fn refilter(&mut self, reveal: Reveal) {
+        self.follow_analysed();
         // Filtre « analysées » : les photos arrivées depuis (surveillance, chargement) aussi.
         self.analysed_checks_due |= self.analysed_only;
         self.follow_search_sort();
@@ -12912,6 +12927,34 @@ impl TriApp {
 
     /// Un filtre sur le contenu est actif (notes, netteté, exposition) : ce que
     /// l'inversion retourne.
+    /// « Analysées » allumée sous un filtre d'analyse (floues, bien exposées, couleurs,
+    /// palettes proches, semblables) : elle ne s'éteint pas tant qu'il l'est (retour du
+    /// 29/11/2026 : éteinte, les photos jamais analysées, au bout de la liste, revenaient
+    /// dans le résultat du filtre).
+    fn analysed_locked(&self) -> bool {
+        self.analysed_only && self.analysis_filtered()
+    }
+
+    /// Un filtre d'analyse actif : floues, bien exposées, couleurs, palettes proches,
+    /// semblables.
+    fn analysis_filtered(&self) -> bool {
+        self.blur_rule.is_some() || self.well_exposed || self.palette_searching()
+    }
+
+    /// Un filtre d'analyse sur un dossier en mode léger (même une partie, « Toutes les
+    /// photos ») : « Analysées » s'allume d'elle-même (retour du 29/11/2026 : une recherche
+    /// de palette, puis « Toutes les photos », mêlait au résultat les photos jamais
+    /// analysées).
+    fn follow_analysed(&mut self) {
+        if self.analysed_only || !self.analysis_filtered() {
+            return;
+        }
+        let (root, under) = self.light_state();
+        if root.is_some() || !under.is_empty() {
+            self.analysed_only = true;
+        }
+    }
+
     fn content_filtered(&self) -> bool {
         !self.notes_rule.is_empty()
             || self.blur_rule.is_some()
@@ -16946,6 +16989,11 @@ impl TriApp {
             Action::FilterUnreadable => {
                 self.unreadable_only = !self.unreadable_only;
                 self.apply_filter();
+            }
+            // Allumée sous un filtre d'analyse : refusée (29/11/2026, sinon les photos
+            // jamais analysées revenaient en vrac dans son résultat).
+            Action::FilterAnalysed if self.analysed_locked() => {
+                self.notice = Some((t!("filter-analysed-locked"), false));
             }
             Action::FilterAnalysed => {
                 self.analysed_only = !self.analysed_only;
@@ -52855,6 +52903,73 @@ mod tests {
         }
         run_until(&mut h, |app| app.files.is_empty());
         assert_eq!(h.state().unanalysed.len(), 6);
+    }
+
+    #[test]
+    fn the_analysed_filter_stays_on_under_an_analysis_filter() {
+        // Retour du 29/11/2026 : « Analysées », puis une recherche par couleur, puis
+        // « Analysées » éteinte : les photos jamais analysées revenaient dans le résultat.
+        // Tant qu'un filtre d'analyse est actif, elle ne s'éteint pas (case grisée).
+        let images = vec![(
+            "a.jpg",
+            image::RgbImage::from_pixel(32, 24, image::Rgb([200, 30, 30])),
+        )];
+        let (mut h, _dir) = harness_images(images);
+        h.run_steps(3);
+        let ctx = h.ctx.clone();
+        h.state_mut().perform(&ctx, Action::FilterAnalysed);
+        assert!(h.state().analysed_only);
+        h.state_mut().well_exposed = true;
+        h.state_mut().apply_filter();
+        h.state_mut().perform(&ctx, Action::FilterAnalysed);
+        assert!(h.state().analysed_only, "gardée sous « bien exposées »");
+        h.run_steps(3);
+        let check = h
+            .get_all_by_label(&t!("filter-analysed-locked"))
+            .next()
+            .is_some();
+        assert!(check, "le refus expliqué");
+        // Le filtre d'analyse éteint : elle s'éteint.
+        h.state_mut().well_exposed = false;
+        h.state_mut().apply_filter();
+        h.state_mut().perform(&ctx, Action::FilterAnalysed);
+        assert!(!h.state().analysed_only);
+        // Une recherche par couleur la retient aussi.
+        h.state_mut().perform(&ctx, Action::FilterAnalysed);
+        h.state_mut().set_palette_colour(Some([0.6, 0.2, 0.1]));
+        h.state_mut().perform(&ctx, Action::FilterAnalysed);
+        assert!(
+            h.state().analysed_only,
+            "gardée sous une recherche par couleur"
+        );
+    }
+
+    #[test]
+    fn an_analysis_filter_turns_analysed_on_in_a_light_folder() {
+        // Retour du 29/11/2026 : une recherche de palette (jumelles), puis « Toutes les
+        // photos » (un NAS en mode léger) : les photos jamais analysées se mêlaient au
+        // résultat. Dans un dossier en mode léger, un filtre d'analyse allume « Analysées ».
+        let red = image::RgbImage::from_pixel(32, 24, image::Rgb([200, 30, 30]));
+        let (mut h, dir) = harness_tuned(vec![("a.jpg", red.clone())], |s, d| {
+            let light = d.join("light");
+            std::fs::create_dir(&light).unwrap();
+            red.save(light.join("b.jpg")).unwrap();
+            s.light.folders = vec![light.to_string_lossy().into_owned()];
+        });
+        h.run_steps(3);
+        h.state_mut().set_palette_colour(Some([0.6, 0.2, 0.1]));
+        assert!(
+            !h.state().analysed_only,
+            "dossier ordinaire : rien ne change"
+        );
+        let light = dir.path().join("light");
+        h.state_mut().open_folder(&light);
+        run_until(&mut h, |app| {
+            app.folder.dir == light && app.loading.is_none()
+        });
+        assert!(h.state().palette_searching(), "la recherche continue");
+        assert!(h.state().analysed_only, "allumée d'elle-même");
+        assert!(h.state().analysed_locked());
     }
 
     #[test]

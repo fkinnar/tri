@@ -1673,6 +1673,7 @@ filter-analysed-compute-tip = { $n ->
 }
 filter-analysed-checking = Analysées ({ $done } / { $total } regardées)
 filter-analysed-tip = Seulement les photos dont les analyses sont dans le cache : les filtres d'analyse (floues, exposition, piles, couleurs) s'y appliquent sans attendre les autres (photos d'un NAS en mode léger, par exemple)
+filter-analysed-locked = Gardée tant qu'un filtre d'analyse (floues, bien exposées, couleurs, semblables) est actif : sans elle, les photos pas analysées s'y mêleraient
 filter-conflicts-tip = Les images dont les notes se contredisent d'un logiciel à l'autre, à trancher
 conflict-badge = Notes en désaccord entre leurs sources : cliquer pour trancher
 conflict-title = Notes en désaccord — { $name }
