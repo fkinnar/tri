@@ -97,7 +97,10 @@ system one ("cold" measurements, experiments).
   is ("Analysed (1,200 / 7,880 checked)"). On under an analysis filter (blurry, well
   exposed, colours, similar palettes, similar), it cannot be turned off while that filter
   is on (greyed box, `analysed_locked`, feedback of 2026-11-29: turned off, the photos
-  never analysed came back into the result of the colour search). The analyses that count are those "on demand" for the photo (settings, or
+  never analysed came back into the result of the colour search). An analysis filter on a
+  folder in light mode, even partly (All photos), turns it on by itself
+  (`follow_analysed`, at each refilter: a palette search started elsewhere, then All
+  photos). The analyses that count are those "on demand" for the photo (settings, or
   light mode of its folder); the engine's `Missing` and `Ready` keep `unanalysed` up to
   date too, whatever the list. An unavailable photo (folder not found, iCloud not
   mounted, unplugged disk) is not analysed: left out, and not for the Analyse button. Applied before the analysis filters,

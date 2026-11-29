@@ -12324,6 +12324,7 @@ impl TriApp {
     /// place dans la liste (l'image suivante : on vient de rejeter une photo avec « masquer
     /// les rejetées », on passe à la suite).
     fn refilter(&mut self, reveal: Reveal) {
+        self.follow_analysed();
         // Filtre « analysées » : les photos arrivées depuis (surveillance, chargement) aussi.
         self.analysed_checks_due |= self.analysed_only;
         self.follow_search_sort();
@@ -12903,8 +12904,27 @@ impl TriApp {
     /// 29/11/2026 : éteinte, les photos jamais analysées, au bout de la liste, revenaient
     /// dans le résultat du filtre).
     fn analysed_locked(&self) -> bool {
-        self.analysed_only
-            && (self.blur_rule.is_some() || self.well_exposed || self.palette_searching())
+        self.analysed_only && self.analysis_filtered()
+    }
+
+    /// Un filtre d'analyse actif : floues, bien exposées, couleurs, palettes proches,
+    /// semblables.
+    fn analysis_filtered(&self) -> bool {
+        self.blur_rule.is_some() || self.well_exposed || self.palette_searching()
+    }
+
+    /// Un filtre d'analyse sur un dossier en mode léger (même une partie, « Toutes les
+    /// photos ») : « Analysées » s'allume d'elle-même (retour du 29/11/2026 : une recherche
+    /// de palette, puis « Toutes les photos », mêlait au résultat les photos jamais
+    /// analysées).
+    fn follow_analysed(&mut self) {
+        if self.analysed_only || !self.analysis_filtered() {
+            return;
+        }
+        let (root, under) = self.light_state();
+        if root.is_some() || !under.is_empty() {
+            self.analysed_only = true;
+        }
     }
 
     fn content_filtered(&self) -> bool {
@@ -52825,6 +52845,34 @@ mod tests {
             h.state().analysed_only,
             "gardée sous une recherche par couleur"
         );
+    }
+
+    #[test]
+    fn an_analysis_filter_turns_analysed_on_in_a_light_folder() {
+        // Retour du 29/11/2026 : une recherche de palette (jumelles), puis « Toutes les
+        // photos » (un NAS en mode léger) : les photos jamais analysées se mêlaient au
+        // résultat. Dans un dossier en mode léger, un filtre d'analyse allume « Analysées ».
+        let red = image::RgbImage::from_pixel(32, 24, image::Rgb([200, 30, 30]));
+        let (mut h, dir) = harness_tuned(vec![("a.jpg", red.clone())], |s, d| {
+            let light = d.join("light");
+            std::fs::create_dir(&light).unwrap();
+            red.save(light.join("b.jpg")).unwrap();
+            s.light.folders = vec![light.to_string_lossy().into_owned()];
+        });
+        h.run_steps(3);
+        h.state_mut().set_palette_colour(Some([0.6, 0.2, 0.1]));
+        assert!(
+            !h.state().analysed_only,
+            "dossier ordinaire : rien ne change"
+        );
+        let light = dir.path().join("light");
+        h.state_mut().open_folder(&light);
+        run_until(&mut h, |app| {
+            app.folder.dir == light && app.loading.is_none()
+        });
+        assert!(h.state().palette_searching(), "la recherche continue");
+        assert!(h.state().analysed_only, "allumée d'elle-même");
+        assert!(h.state().analysed_locked());
     }
 
     #[test]
