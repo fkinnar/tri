@@ -77,3 +77,8 @@ recherche qui commence passe le tri à Proximité, et l'ordre d'avant revient qu
 s'arrête, sauf si l'on a choisi un autre tri entre deux ; sans recherche, Proximité est
 grisée dans la liste, sautée par le tri suivant, et jamais retenue (dossier ou session :
 l'ordre d'avant).
+
+Une paire RAW+JPEG regroupée est une seule photo : gardée ou écartée, et rangée, d'un
+bloc, sur la distance de son RAW (vidéo du 29/11/2026 : l'aperçu boîtier du RAW et le
+JPEG ont des palettes à peine différentes, assez pour qu'une série de portraits presque
+identiques les intercale et sépare la paire).

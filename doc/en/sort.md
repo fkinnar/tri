@@ -75,3 +75,8 @@ which keeps the order). In the interface: a search that starts switches the sort
 Proximity, and the previous order comes back when it stops, unless another sort was chosen
 in between; without a search, Proximity is greyed in the list, skipped by the next sort,
 and never remembered (folder or session: the previous order).
+
+A grouped RAW+JPEG pair is one photo: kept or left out, and ranked, as a block, on the
+distance of its RAW (video of 2026-11-29: the RAW's camera preview and the JPEG have
+barely different palettes, enough for a series of near-identical portraits to interleave
+them and split the pair).
