@@ -92,6 +92,10 @@ image): its startup (~6 s) is paid only once. Measured on 2026-10-19 on two X-T4
 | Editing (`edit`) | 16-bit TIFF | linear ProPhoto | full | — | everything |
 | JPEG as is (`asis`) | JPEG | original (`""`) | full | yes | developed images |
 | Web (`web`) | JPEG 90 | sRGB | 2048 px | yes | everything |
+| Sharing (`share`) | JPEG 95 | sRGB | full | yes | everything |
+
+"Sharing" (2026-11-30) is used for sendings (`[export] share_profile`, see `send.md`):
+a RAW, a development or a version goes out as a full-size sRGB JPEG.
 
 "JPEG as is" (requested on 2026-10-19): a JPEG is copied without touching anything
 (size, space: an Adobe RGB JPEG stays so; no quality shown, it is that of the original

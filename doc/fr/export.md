@@ -93,6 +93,10 @@ X-T4, en JPEG 2048 px : 13,5 s en tout.
 | Retouche (`edit`) | TIFF 16 bits | ProPhoto linéaire | pleine | — | tout |
 | JPEG tel quel (`asis`) | JPEG | d'origine (`""`) | pleine | oui | images développées |
 | Web (`web`) | JPEG 90 | sRGB | 2048 px | oui | tout |
+| Partage (`share`) | JPEG 95 | sRGB | pleine | oui | tout |
+
+« Partage » (30/11/2026) sert aux envois (`[export] share_profile`, voir `send.md`) :
+un RAW, un développement ou une version y part en JPEG sRGB pleine taille.
 
 « JPEG tel quel » (demandé le 19/10/2026) : un JPEG est copié sans rien toucher (taille,
 espace : un JPEG Adobe RGB le reste ; pas de qualité affichée, c'est celle du fichier
