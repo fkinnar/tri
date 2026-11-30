@@ -37,6 +37,10 @@ A RAW sent as it is could not be read on arrival (a phone does not read a RAF). 
   otherwise the grid's render).
 
 The export goes to `<cache>/send/<timestamp>/`; when it ends (`poll_export`, main
-thread), the written files go to the plugin. No export report, no end bubble. Since
+thread), the written files go to the plugin. No export report, no end bubble, but a **dialog**
+while preparing (feedback of 2026-11-30: the background task told nothing to someone who
+does not know it): the system window will open when ready, a progress bar, "Move to
+background" (Escape too; the sending goes on, the AirDrop window still opens at the end)
+and "Cancel" (nothing is sent). Since
 AirDrop reads the files in the background after control is returned, they stay
 `[export] share_keep_hours` hours (24 by default), removed at the next sending.

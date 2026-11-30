@@ -266,6 +266,12 @@ stack-actions-need-stacks = Pas de pile ici (piles : { $keys }) : cette action v
 stack-nothing-to-open = Rien à ouvrir ici
 stack-nothing-to-close = Rien à fermer ici
 action-plugin-airdrop-send = Envoyer par AirDrop
+send-dialog-title = Envoi par { $name }
+send-dialog-text = Préparation des images à envoyer : la fenêtre { $name } s'ouvrira dès qu'elles sont prêtes.
+send-dialog-progress = { $done } / { $total }
+send-dialog-waiting = En attente de la fin de l'export en cours…
+send-background = Mettre en arrière-plan
+send-cancelled = Envoi annulé
 send-preparing = Envoi : préparation de { $n ->
     [one] l'image
    *[other] { $n } images

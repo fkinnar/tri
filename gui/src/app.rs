@@ -1688,6 +1688,10 @@ pub struct TriApp {
     send_pending: Option<SendOrder>,
     /// Plugin d'envoi du prochain export lancé ([`crate::export::Order::send`]).
     export_send: Option<&'static str>,
+    /// Boîte « Envoi par AirDrop » montrée pendant l'export d'un envoi (retour du
+    /// 30/11/2026 : la tâche de fond seule ne disait rien à qui ne la connaît pas) ;
+    /// fermée en la mettant en arrière-plan.
+    send_dialog: bool,
     /// Lot lancé de lui-même pour la grille (`[gui.grid] develop = "auto"`) : pas de
     /// bilan s'il n'y avait rien à rendre.
     develop_batch_auto: bool,
@@ -3060,6 +3064,7 @@ impl TriApp {
             compute_pending: Vec::new(),
             send_pending: None,
             export_send: None,
+            send_dialog: false,
             develop_batch_auto: false,
             any_developed: false,
             developed_reads: None,
@@ -24990,6 +24995,83 @@ impl TriApp {
         };
         self.notice = Some((t!("send-preparing", n = order.images.len()), false));
         self.send_pending = Some(order);
+        self.send_dialog = true;
+    }
+
+    /// Le plugin de l'envoi en préparation (en attente, en cours ou en file), s'il y en a
+    /// un.
+    fn send_preparing(&self) -> Option<&'static str> {
+        self.send_pending
+            .as_ref()
+            .map(|o| o.sender)
+            .or_else(|| self.export_job.as_ref().and_then(|j| j.send))
+            .or_else(|| self.export_queue.iter().find_map(|q| q.order.send))
+    }
+
+    /// Boîte de l'envoi en préparation : où on en est, « Mettre en arrière-plan »
+    /// (Échap aussi : l'envoi continue, la fenêtre du système s'ouvrira quand même),
+    /// « Annuler ».
+    fn send_dialog(&mut self, ctx: &egui::Context) {
+        if !self.send_dialog {
+            return;
+        }
+        let Some(id) = self.send_preparing() else {
+            self.send_dialog = false;
+            return;
+        };
+        let name = Action::Send(id)
+            .sender()
+            .map(|s| s.name())
+            .unwrap_or_default();
+        let running = self
+            .export_job
+            .as_ref()
+            .filter(|j| j.send.is_some())
+            .map(|j| (j.done.load(std::sync::atomic::Ordering::Relaxed), j.total));
+        let (mut background, mut cancel) = (false, false);
+        let modal = modal_at("send_dialog", CENTRED)
+            .title(t!("send-dialog-title", name = name.as_str()))
+            .show(ctx, |ui| {
+                ui.label(t!("send-dialog-text", name = name.as_str()));
+                ui.add_space(6.0);
+                match running {
+                    Some((done, total)) => {
+                        let fraction = done as f32 / total.max(1) as f32;
+                        ui.add(egui::ProgressBar::new(fraction).text(t!(
+                            "send-dialog-progress",
+                            done = done,
+                            total = total
+                        )));
+                    }
+                    None => {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.weak(t!("send-dialog-waiting"));
+                        });
+                    }
+                }
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    background = ui.button(t!("send-background")).clicked();
+                    cancel = ui.button(t!("cancel")).clicked();
+                });
+            });
+        ctx.request_repaint_after(Duration::from_millis(200));
+        if cancel {
+            self.cancel_send();
+        } else if background || modal.should_close() {
+            self.send_dialog = false;
+        }
+    }
+
+    /// Annule l'envoi en préparation : rien ne part.
+    fn cancel_send(&mut self) {
+        self.send_dialog = false;
+        self.send_pending = None;
+        self.export_queue.retain(|q| q.order.send.is_none());
+        if let Some(job) = self.export_job.as_ref().filter(|j| j.send.is_some()) {
+            job.cancel();
+        }
     }
 
     /// Export d'un envoi fini : ses fichiers partent par le plugin `id`.
@@ -25013,7 +25095,7 @@ impl TriApp {
                 Err(e) => self.file_error = Some(format!("{} : {e}", sender.name())),
             },
             Err(tri::develop::DevelopError::Cancelled) => {
-                self.notice = Some((t!("export-cancelled"), false));
+                self.notice = Some((t!("send-cancelled"), false));
             }
             Err(e) => self.file_error = Some(format!("{} : {e}", sender.name())),
         }
@@ -30668,18 +30750,6 @@ impl eframe::App for TriApp {
         for (action, target) in std::mem::take(&mut self.compute_pending) {
             self.compute_action(&ctx, action, target);
         }
-        if let Some(order) = self.send_pending.take() {
-            self.export_send = Some(order.sender);
-            self.start_export(
-                &ctx,
-                order.images,
-                order.profile,
-                order.folder,
-                order.render,
-                order.cut,
-            );
-            self.export_send = None;
-        }
         self.poll_compute_tasks();
         self.request_light();
         self.auto_develop(&ctx);
@@ -31053,6 +31123,20 @@ impl eframe::App for TriApp {
         self.version_delete_dialog(&ctx);
         self.reset_dialog(&ctx);
         self.pairs_dialog(&ctx);
+        self.send_dialog(&ctx);
+        // Après la boîte : elle se montre dès l'image de la demande.
+        if let Some(order) = self.send_pending.take() {
+            self.export_send = Some(order.sender);
+            self.start_export(
+                &ctx,
+                order.images,
+                order.profile,
+                order.folder,
+                order.render,
+                order.cut,
+            );
+            self.export_send = None;
+        }
         self.dates_dialog(&ctx);
         self.locate_dialog(&ctx);
         self.iptc_dialog(&ctx);
@@ -39587,7 +39671,7 @@ mod tests {
         // quel, illisible à l'arrivée. Un JPEG part tel quel ; le reste est d'abord exporté
         // avec `[export] share_profile` (« Partage » : JPEG sRGB pleine taille) dans le
         // cache, puis envoyé. Depuis un fil de test, l'envoi est refusé (rien d'ouvert).
-        let (mut h, dir) = harness_files(&["img0.png", "img1.jpg"], 64, 48);
+        let (mut h, dir) = harness_files(&["img0.png", "img1.jpg"], 2400, 1600);
         h.run_steps(3);
         let sent = dir.path().join("cache").join("send");
         let ctx = h.ctx.clone();
@@ -39607,10 +39691,24 @@ mod tests {
         let error = h.state_mut().file_error.take().unwrap_or_default();
         assert!(error.starts_with("AirDrop"), "{error}");
         assert!(!sent.exists());
-        // Le PNG : exporté d'abord, en JPEG, puis envoyé.
+        // Le PNG, annulé avant de partir : rien d'exporté.
         h.state_mut().selected = index(&h, "img0.png");
         h.state_mut().perform(&ctx, airdrop);
+        assert!(h.state().send_dialog, "la boîte de l'envoi");
+        h.state_mut().cancel_send();
+        assert!(h.state().send_pending.is_none() && !h.state().send_dialog);
+        h.run_steps(2);
+        assert!(h.state().export_job.is_none() && !sent.exists());
+        // Le PNG : exporté d'abord, en JPEG, puis envoyé. Une boîte le dit (retour du
+        // 30/11/2026), qu'on peut mettre en arrière-plan : l'envoi continue.
+        h.state_mut().perform(&ctx, airdrop);
         assert!(h.state().send_pending.is_some(), "export d'abord");
+        // Une image pour placer la boîte au centre, une pour la montrer.
+        h.run_steps(2);
+        h.get_by_label("Envoi par AirDrop");
+        h.get_by_label("Mettre en arrière-plan").click();
+        h.run_steps(1);
+        assert!(!h.state().send_dialog, "en arrière-plan");
         run_until(&mut h, |app| {
             app.send_pending.is_none() && app.export_job.is_none() && app.file_error.is_some()
         });
