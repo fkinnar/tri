@@ -25035,13 +25035,19 @@ impl TriApp {
                 ui.label(t!("send-dialog-text", name = name.as_str()));
                 ui.add_space(6.0);
                 match running {
+                    // Une roue qui tourne en plus de la barre (retour du 30/11/2026 : pour
+                    // une ou deux photos, la barre ne bouge presque pas ; on doit voir que
+                    // ça travaille).
                     Some((done, total)) => {
                         let fraction = done as f32 / total.max(1) as f32;
-                        ui.add(egui::ProgressBar::new(fraction).text(t!(
-                            "send-dialog-progress",
-                            done = done,
-                            total = total
-                        )));
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.add(egui::ProgressBar::new(fraction).animate(true).text(t!(
+                                "send-dialog-progress",
+                                done = done,
+                                total = total
+                            )));
+                        });
                     }
                     None => {
                         ui.horizontal(|ui| {

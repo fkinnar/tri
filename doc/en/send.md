@@ -39,7 +39,9 @@ A RAW sent as it is could not be read on arrival (a phone does not read a RAF). 
 The export goes to `<cache>/send/<timestamp>/`; when it ends (`poll_export`, main
 thread), the written files go to the plugin. No export report, no end bubble, but a **dialog**
 while preparing (feedback of 2026-11-30: the background task told nothing to someone who
-does not know it): the system window will open when ready, a progress bar, "Move to
+does not know it): the system window will open when ready, a spinning wheel
+and a progress bar (one or two photos: the bar hardly moves, the wheel shows work is
+going on), "Move to
 background" (Escape too; the sending goes on, the AirDrop window still opens at the end)
 and "Cancel" (nothing is sent). Since
 AirDrop reads the files in the background after control is returned, they stay
