@@ -36906,9 +36906,11 @@ mod tests {
                 .iter()
                 .all(|f| app.palettes.contains_key(&(f.path.clone(), Source::Camera)))
         });
-        // Un cran et les couleurs perçues au clavier (`<leader> c 3`, `<leader> c p`) :
-        // la palette du panneau suit, sans ouvrir la boîte.
-        for key in [Key::C, Key::Num3] {
+        // Un cran et les couleurs perçues au clavier (`<leader> c 2`, `<leader> c p`) :
+        // la palette du panneau suit, sans ouvrir la boîte. Deux couleurs, celles de
+        // l'image : le décodeur JPEG pur Rust (`--no-default-features`) n'ajoute pas les
+        // teintes intermédiaires de libjpeg-turbo, et un cran de 3 n'en trouvait que 2.
+        for key in [Key::C, Key::Num2] {
             if key == Key::C {
                 press(&mut h, Key::B, Modifiers::CTRL);
             }
@@ -36916,22 +36918,22 @@ mod tests {
         }
         h.run_steps(2);
         assert!(!h.state().palette_view);
-        assert_eq!(h.state().palette_view_k, 3);
+        assert_eq!(h.state().palette_view_k, 2);
         run_until(&mut h, |app| {
             app.palette_view_shown
                 .as_ref()
-                .is_some_and(|s| s.key.2 == 3 && s.swatches.len() == 3)
+                .is_some_and(|s| s.key.2 == 2 && s.swatches.len() == 2)
         });
         h.run_steps(2);
-        // Le panneau montre ces trois couleurs (ses pastilles, une par couleur).
-        let three = h
+        // Le panneau montre ces deux couleurs (ses pastilles, une par couleur).
+        let two = h
             .state()
             .palette_view_shown
             .as_ref()
             .unwrap()
             .swatches
             .clone();
-        for s in &three {
+        for s in &two {
             let label = t!("palette-dot", hex = crate::palette_view::hex(s));
             assert!(h.query_by_label(&label).is_some(), "{label}");
         }
