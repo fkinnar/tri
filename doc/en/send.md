@@ -24,5 +24,25 @@ elsewhere, `send` refuses cleanly (checked by a test, since tests run in separat
 threads). Checked by hand on 2026-10-19: the sheet opens, macOS accepts the files.
 Outside macOS: unavailable.
 
-Files are sent as they are (the RAW for a RAW). Later, with the output profiles of the
-"after-development" work: send a version (resized JPEG…).
+## What is sent (feedback of 2026-11-30)
+
+A RAW sent as it is could not be read on arrival (a phone does not read a RAF). Only
+**real JPEG files** are sent as they are (`sendable_as_is` in the interface). The rest
+(RAW, development, TIFF, PNG, shown version) is first **exported**, then sent:
+
+- a shown **version**: its crop, with its export preset if it has one;
+- otherwise the sending preset, `[export] share_profile` (default: "Sharing", `share`,
+  full-size sRGB JPEG, what any phone reads);
+- rendered as it is looked at, as for an export (the source shown in full screen,
+  otherwise the grid's render).
+
+The export goes to `<cache>/send/<timestamp>/`; when it ends (`poll_export`, main
+thread), the written files go to the plugin. No export report, no end bubble, but a **dialog**
+while preparing (feedback of 2026-11-30: the background task told nothing to someone who
+does not know it): the system window will open when ready, a spinning wheel
+and a progress bar (one or two photos: the bar hardly moves, the wheel shows work is
+going on), "Move to
+background" (Escape too; the sending goes on, the AirDrop window still opens at the end)
+and "Cancel" (nothing is sent). Since
+AirDrop reads the files in the background after control is returned, they stay
+`[export] share_keep_hours` hours (24 by default), removed at the next sending.

@@ -4256,7 +4256,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             names[at - 1],
-            "export.profiles.web",
+            "export.profiles.share",
             "à la suite des profils"
         );
         assert_eq!(w.section, at, "montré");

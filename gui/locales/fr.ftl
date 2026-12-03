@@ -266,6 +266,16 @@ stack-actions-need-stacks = Pas de pile ici (piles : { $keys }) : cette action v
 stack-nothing-to-open = Rien à ouvrir ici
 stack-nothing-to-close = Rien à fermer ici
 action-plugin-airdrop-send = Envoyer par AirDrop
+send-dialog-title = Envoi par { $name }
+send-dialog-text = Préparation des images à envoyer : la fenêtre { $name } s'ouvrira dès qu'elles sont prêtes.
+send-dialog-progress = { $done } / { $total }
+send-dialog-waiting = En attente de la fin de l'export en cours…
+send-background = Mettre en arrière-plan
+send-cancelled = Envoi annulé
+send-preparing = Envoi : préparation de { $n ->
+    [one] l'image
+   *[other] { $n } images
+}…
 send-started = { $name } : { $n ->
     [one] { $n } image à envoyer
    *[other] { $n } images à envoyer
@@ -1070,6 +1080,7 @@ export-button = Exporter
 export-profile-edit = Retouche
 export-profile-asis = JPEG tel quel
 export-profile-web = Web
+export-profile-share = Partage
 export-format-jpeg = JPEG { $quality } %
 export-format-tiff = TIFF { $bits } bits
 export-format-png = PNG { $bits } bits
@@ -1392,6 +1403,7 @@ settings-section-export-sharpening = Accentuation de sortie
 settings-section-export-profiles-edit = Préréglage d'export « Retouche »
 settings-section-export-profiles-asis = Préréglage d'export « JPEG tel quel »
 settings-section-export-profiles-web = Préréglage d'export « Web »
+settings-section-export-profiles-share = Préréglage d'export « Partage »
 settings-section-watch = Surveillance du dossier
 settings-section-light = Mode léger
 settings-section-sort = Tri

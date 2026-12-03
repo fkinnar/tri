@@ -80,6 +80,45 @@ struct Sight {
 }
 
 /// Rendu d'affichage d'une version : celui sur lequel elle a été cadrée.
+/// Un envoi à exporter d'abord ([`TriApp::send_by_export`]).
+struct SendOrder {
+    sender: &'static str,
+    images: Vec<PathBuf>,
+    profile: tri::export::Profile,
+    folder: String,
+    render: crate::export::Render,
+    cut: Option<tri::export::Cut>,
+}
+
+/// Vrai si `path` part tel quel à l'envoi : un vrai fichier JPEG (pas un développement,
+/// pas un RAW, ni un TIFF ou un PNG que le destinataire lirait mal).
+fn sendable_as_is(path: &Path) -> bool {
+    !tri::media::is_development(path)
+        && path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"))
+}
+
+/// Retire de `root` les dossiers d'envoi plus vieux que `keep` (le système a fini de les
+/// lire : AirDrop copie en fond, après la main rendue).
+fn clean_sent(root: &Path, keep: Duration) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > keep);
+        if old && entry.path().is_dir() {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 fn version_source(source: tri::versions::Source) -> Source {
     match source {
         tri::versions::Source::Embedded => Source::Embedded,
@@ -1644,6 +1683,15 @@ pub struct TriApp {
     compute_next: u64,
     /// Calculs demandés sur des images, lancés à l'image suivante.
     compute_pending: Vec<(Action, crate::compute_tasks::Target)>,
+    /// Envoi à exporter d'abord (AirDrop d'un RAW, d'une version…), lancé à l'image
+    /// suivante, où le contexte d'affichage est là.
+    send_pending: Option<SendOrder>,
+    /// Plugin d'envoi du prochain export lancé ([`crate::export::Order::send`]).
+    export_send: Option<&'static str>,
+    /// Boîte « Envoi par AirDrop » montrée pendant l'export d'un envoi (retour du
+    /// 30/11/2026 : la tâche de fond seule ne disait rien à qui ne la connaît pas) ;
+    /// fermée en la mettant en arrière-plan.
+    send_dialog: bool,
     /// Lot lancé de lui-même pour la grille (`[gui.grid] develop = "auto"`) : pas de
     /// bilan s'il n'y avait rien à rendre.
     develop_batch_auto: bool,
@@ -3014,6 +3062,9 @@ impl TriApp {
             compute_tasks: Vec::new(),
             compute_next: 0,
             compute_pending: Vec::new(),
+            send_pending: None,
+            export_send: None,
+            send_dialog: false,
             develop_batch_auto: false,
             any_developed: false,
             developed_reads: None,
@@ -24474,10 +24525,19 @@ impl TriApp {
                 self.compute_pending.push((action, target));
                 Ok(())
             }
-            Action::Send(_) => {
+            Action::Send(id) => {
                 let Some(sender) = action.sender() else {
                     return;
                 };
+                // Retour du 30/11/2026 : un RAW partait tel quel (illisible à l'arrivée),
+                // une version sans son recadrage. Seuls des JPEG déjà développés partent
+                // tels quels ; le reste est d'abord exporté (`[export] share_profile`).
+                let as_is =
+                    self.shown_version().is_none() && paths.iter().all(|p| sendable_as_is(p));
+                if !as_is {
+                    self.send_by_export(id, paths.clone());
+                    return;
+                }
                 let n = paths.len();
                 match sender.send(&paths) {
                     Ok(()) => {
@@ -24865,6 +24925,188 @@ impl TriApp {
     /// Lance l'export en fond (darktable) ; un seul à la fois : pendant un autre, il
     /// attend son tour dans la file (#400), avec tout ce qu'il exporte déjà décidé
     /// (images, préréglage, dossier, rendu).
+    /// Envoi de `paths` par le plugin `id` en passant par un export (retour du 30/11/2026) :
+    /// la version montrée avec son préréglage (sinon celui des envois), le reste avec
+    /// `[export] share_profile`, rendu comme on le regarde ; dans un dossier temporaire du
+    /// cache, envoyé à la fin ([`Self::finish_send`]).
+    fn send_by_export(&mut self, id: &'static str, paths: Vec<PathBuf>) {
+        let Some(engine) = &self.engine else { return };
+        let root = engine.cache.root().join("send");
+        // Les envois d'avant : le système les a lus depuis (AirDrop copie en fond).
+        clean_sent(
+            &root,
+            Duration::from_secs(u64::from(self.settings.export.share_keep_hours) * 3600),
+        );
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or_default();
+        let folder = root.join(stamp.to_string()).to_string_lossy().into_owned();
+        let settings = &self.settings.export;
+        let order = if let Some((path, version)) = self.shown_version() {
+            let source = version_source(version.source);
+            if source == Source::Developed && self.export_engine(&path).is_none() {
+                self.file_error = Some(t!(
+                    "versions-render-unavailable-export",
+                    name = version.name.as_str()
+                ));
+                return;
+            }
+            let profile = version
+                .profile
+                .as_deref()
+                .and_then(|p| settings.profiles.get(p))
+                .cloned()
+                .unwrap_or_else(|| settings.share_profile());
+            SendOrder {
+                sender: id,
+                render: crate::export::Render::of(Some(source), self.export_engine(&path)),
+                images: vec![path],
+                profile,
+                folder,
+                cut: Some(tri::export::Cut {
+                    crop: version.crop,
+                    name: version.name.clone(),
+                    tiles: version.tiles,
+                }),
+            }
+        } else {
+            // On envoie ce qu'on regarde, comme à l'export.
+            let shown = self
+                .files
+                .get(self.selected)
+                .filter(|_| self.mode != Mode::Grid);
+            let engine = shown
+                .map(|f| f.path.as_path())
+                .or(paths.first().map(PathBuf::as_path))
+                .and_then(|p| self.export_engine(p));
+            let render = match shown {
+                Some(f) => crate::export::Render::of(Some(self.source_for(f)), engine),
+                None => self.grid_export_render(),
+            };
+            SendOrder {
+                sender: id,
+                render,
+                images: paths,
+                profile: settings.share_profile(),
+                folder,
+                cut: None,
+            }
+        };
+        self.notice = Some((t!("send-preparing", n = order.images.len()), false));
+        self.send_pending = Some(order);
+        self.send_dialog = true;
+    }
+
+    /// Le plugin de l'envoi en préparation (en attente, en cours ou en file), s'il y en a
+    /// un.
+    fn send_preparing(&self) -> Option<&'static str> {
+        self.send_pending
+            .as_ref()
+            .map(|o| o.sender)
+            .or_else(|| self.export_job.as_ref().and_then(|j| j.send))
+            .or_else(|| self.export_queue.iter().find_map(|q| q.order.send))
+    }
+
+    /// Boîte de l'envoi en préparation : où on en est, « Mettre en arrière-plan »
+    /// (Échap aussi : l'envoi continue, la fenêtre du système s'ouvrira quand même),
+    /// « Annuler ».
+    fn send_dialog(&mut self, ctx: &egui::Context) {
+        if !self.send_dialog {
+            return;
+        }
+        let Some(id) = self.send_preparing() else {
+            self.send_dialog = false;
+            return;
+        };
+        let name = Action::Send(id)
+            .sender()
+            .map(|s| s.name())
+            .unwrap_or_default();
+        let running = self
+            .export_job
+            .as_ref()
+            .filter(|j| j.send.is_some())
+            .map(|j| (j.done.load(std::sync::atomic::Ordering::Relaxed), j.total));
+        let (mut background, mut cancel) = (false, false);
+        let modal = modal_at("send_dialog", CENTRED)
+            .title(t!("send-dialog-title", name = name.as_str()))
+            .show(ctx, |ui| {
+                ui.label(t!("send-dialog-text", name = name.as_str()));
+                ui.add_space(6.0);
+                match running {
+                    // Une roue qui tourne en plus de la barre (retour du 30/11/2026 : pour
+                    // une ou deux photos, la barre ne bouge presque pas ; on doit voir que
+                    // ça travaille).
+                    Some((done, total)) => {
+                        let fraction = done as f32 / total.max(1) as f32;
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.add(egui::ProgressBar::new(fraction).animate(true).text(t!(
+                                "send-dialog-progress",
+                                done = done,
+                                total = total
+                            )));
+                        });
+                    }
+                    None => {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.weak(t!("send-dialog-waiting"));
+                        });
+                    }
+                }
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    background = ui.button(t!("send-background")).clicked();
+                    cancel = ui.button(t!("cancel")).clicked();
+                });
+            });
+        ctx.request_repaint_after(Duration::from_millis(200));
+        if cancel {
+            self.cancel_send();
+        } else if background || modal.should_close() {
+            self.send_dialog = false;
+        }
+    }
+
+    /// Annule l'envoi en préparation : rien ne part.
+    fn cancel_send(&mut self) {
+        self.send_dialog = false;
+        self.send_pending = None;
+        self.export_queue.retain(|q| q.order.send.is_none());
+        if let Some(job) = self.export_job.as_ref().filter(|j| j.send.is_some()) {
+            job.cancel();
+        }
+    }
+
+    /// Export d'un envoi fini : ses fichiers partent par le plugin `id`.
+    fn finish_send(
+        &mut self,
+        id: &'static str,
+        result: Result<tri::export::Report, tri::develop::DevelopError>,
+    ) {
+        let Some(sender) = Action::Send(id).sender() else {
+            return;
+        };
+        match result {
+            Ok(report) if report.written.is_empty() => {
+                self.file_error = Some(format!("{} : {}", sender.name(), t!("send-nothing")));
+            }
+            Ok(report) => match sender.send(&report.written) {
+                Ok(()) => {
+                    let n = report.written.len();
+                    self.notice = Some((t!("send-started", name = sender.name(), n = n), false));
+                }
+                Err(e) => self.file_error = Some(format!("{} : {e}", sender.name())),
+            },
+            Err(tri::develop::DevelopError::Cancelled) => {
+                self.notice = Some((t!("send-cancelled"), false));
+            }
+            Err(e) => self.file_error = Some(format!("{} : {e}", sender.name())),
+        }
+    }
+
     fn start_export(
         &mut self,
         ctx: &egui::Context,
@@ -24940,6 +25182,7 @@ impl TriApp {
             render: self.settings.render.options(),
             pair_suffix: self.settings.export.camera_suffix.clone(),
             iptc,
+            send: self.export_send,
         };
         if self.export_job.is_none() {
             self.export_job = Some(crate::export::Job::start(tools, order, ctx));
@@ -25021,6 +25264,14 @@ impl TriApp {
         let Some(result) = job.finished() else {
             return;
         };
+        // Export d'un envoi : les fichiers écrits partent, sans rapport ni bulle.
+        if let Some(id) = job.send {
+            self.finish_send(id, result);
+            self.export_job = None;
+            self.export_running_batch = None;
+            self.start_next_export();
+            return;
+        }
         let dest = crate::files::tilde(&job.dest);
         // Fichiers écrits, pour la bulle de fin (#381) ; aucune bulle pour un export
         // arrêté.
@@ -30878,6 +31129,20 @@ impl eframe::App for TriApp {
         self.version_delete_dialog(&ctx);
         self.reset_dialog(&ctx);
         self.pairs_dialog(&ctx);
+        self.send_dialog(&ctx);
+        // Après la boîte : elle se montre dès l'image de la demande.
+        if let Some(order) = self.send_pending.take() {
+            self.export_send = Some(order.sender);
+            self.start_export(
+                &ctx,
+                order.images,
+                order.profile,
+                order.folder,
+                order.render,
+                order.cut,
+            );
+            self.export_send = None;
+        }
         self.dates_dialog(&ctx);
         self.locate_dialog(&ctx);
         self.iptc_dialog(&ctx);
@@ -39404,6 +39669,67 @@ mod tests {
         press(&mut h, Key::F6, Modifiers::NONE);
         let error = h.state().file_error.clone().unwrap_or_default();
         assert!(error.starts_with("AirDrop"), "{error}");
+    }
+
+    #[test]
+    fn airdrop_sends_jpegs_as_is_and_exports_the_rest_first() {
+        // Retour du 30/11/2026 : un RAW (ou une image qui n'est pas un JPEG) partait tel
+        // quel, illisible à l'arrivée. Un JPEG part tel quel ; le reste est d'abord exporté
+        // avec `[export] share_profile` (« Partage » : JPEG sRGB pleine taille) dans le
+        // cache, puis envoyé. Depuis un fil de test, l'envoi est refusé (rien d'ouvert).
+        let (mut h, dir) = harness_files(&["img0.png", "img1.jpg"], 2400, 1600);
+        h.run_steps(3);
+        let sent = dir.path().join("cache").join("send");
+        let ctx = h.ctx.clone();
+        let airdrop = Action::Send("plugin.airdrop.send");
+        let index = |h: &Harness<'static, TriApp>, name: &str| {
+            h.state()
+                .files
+                .iter()
+                .position(|f| f.path.file_name().is_some_and(|n| n == name))
+                .unwrap()
+        };
+        // Le JPEG : tel quel, sans export.
+        h.state_mut().selected = index(&h, "img1.jpg");
+        h.state_mut().perform(&ctx, airdrop);
+        assert!(h.state().send_pending.is_none(), "pas d'export");
+        assert!(h.state().export_job.is_none());
+        let error = h.state_mut().file_error.take().unwrap_or_default();
+        assert!(error.starts_with("AirDrop"), "{error}");
+        assert!(!sent.exists());
+        // Le PNG, annulé avant de partir : rien d'exporté.
+        h.state_mut().selected = index(&h, "img0.png");
+        h.state_mut().perform(&ctx, airdrop);
+        assert!(h.state().send_dialog, "la boîte de l'envoi");
+        h.state_mut().cancel_send();
+        assert!(h.state().send_pending.is_none() && !h.state().send_dialog);
+        h.run_steps(2);
+        assert!(h.state().export_job.is_none() && !sent.exists());
+        // Le PNG : exporté d'abord, en JPEG, puis envoyé. Une boîte le dit (retour du
+        // 30/11/2026), qu'on peut mettre en arrière-plan : l'envoi continue.
+        h.state_mut().perform(&ctx, airdrop);
+        assert!(h.state().send_pending.is_some(), "export d'abord");
+        // Une image pour placer la boîte au centre, une pour la montrer.
+        h.run_steps(2);
+        h.get_by_label("Envoi par AirDrop");
+        h.get_by_label("Mettre en arrière-plan").click();
+        h.run_steps(1);
+        assert!(!h.state().send_dialog, "en arrière-plan");
+        run_until(&mut h, |app| {
+            app.send_pending.is_none() && app.export_job.is_none() && app.file_error.is_some()
+        });
+        let error = h.state().file_error.clone().unwrap_or_default();
+        assert!(error.starts_with("AirDrop"), "{error}");
+        let written: Vec<PathBuf> = std::fs::read_dir(&sent)
+            .unwrap()
+            .flatten()
+            .flat_map(|d| std::fs::read_dir(d.path()).unwrap().flatten())
+            .map(|f| f.path())
+            .collect();
+        assert_eq!(written.len(), 1, "{written:?}");
+        assert_eq!(written[0].file_name().unwrap(), "img0.jpg");
+        // Pas au rapport d'export : ce n'est pas un export de l'utilisateur.
+        assert!(h.state().export_log.is_empty());
     }
 
     #[test]
@@ -50865,8 +51191,7 @@ mod tests {
             panic!("boîte d'export attendue");
         };
         assert_eq!(dialog.choice(), 1);
-        // ↓ ↓ (sans ouvrir la liste) : profil Web ; Entrée : export en fond, puis bilan.
-        press(&mut h, Key::ArrowDown, Modifiers::NONE);
+        // ↓ (sans ouvrir la liste) : profil Web ; Entrée : export en fond, puis bilan.
         press(&mut h, Key::ArrowDown, Modifiers::NONE);
         let Some(crate::files::FileDialog::Export(dialog)) = &h.state().file_dialog else {
             panic!("boîte d'export attendue");

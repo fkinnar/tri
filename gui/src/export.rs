@@ -193,6 +193,7 @@ pub fn profile_name(p: &Profile) -> String {
         "edit" => t!("export-profile-edit"),
         "asis" => t!("export-profile-asis"),
         "web" => t!("export-profile-web"),
+        "share" => t!("export-profile-share"),
         id => id.to_string(),
     }
 }
@@ -807,6 +808,8 @@ pub struct Order {
     pub pair_suffix: String,
     /// Métadonnées de création (jeu de la clé `iptc` du profil, #277).
     pub iptc: Option<tri::iptc::IptcSet>,
+    /// Export d'un envoi : le plugin (`airdrop`) qui reçoit les fichiers écrits.
+    pub send: Option<&'static str>,
 }
 
 /// Export en cours, dans un fil à part (darktable : plusieurs secondes par image).
@@ -817,6 +820,8 @@ pub struct Job {
     pub profile: String,
     /// Version exportée (recadrage), sinon l'image entière.
     pub version: Option<String>,
+    /// Export d'un envoi : le plugin qui reçoit les fichiers écrits ([`Order::send`]).
+    pub send: Option<&'static str>,
     cancel: Arc<AtomicBool>,
     handle: Option<JoinHandle<Result<Report, DevelopError>>>,
 }
@@ -846,6 +851,7 @@ impl Job {
             render,
             pair_suffix,
             iptc,
+            send,
         } = order;
         // Dossier montré : celui de la première image (relatif : un par dossier d'images).
         let dest = images
@@ -907,6 +913,7 @@ impl Job {
             dest,
             profile: name,
             version,
+            send,
             cancel,
             handle: Some(handle),
         }

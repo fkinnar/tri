@@ -332,6 +332,13 @@ impl Profile {
                 sharpen: Sharpen::Screen,
                 ..Profile::base("web")
             },
+            // Partage (AirDrop, retour du 30/11/2026 : un RAW partait tel quel, illisible
+            // à l'arrivée) : JPEG sRGB pleine taille, ce que lit tout téléphone ; un JPEG
+            // déjà en sRGB part sans recompression.
+            Profile {
+                quality: 95,
+                ..Profile::base("share")
+            },
         ]
     }
 
@@ -616,6 +623,12 @@ pub struct ExportSettings {
     /// Exports gardés dans le rapport d'export (les plus récents ; 0 : sans limite), voir
     /// [`crate::export_log`].
     pub report_max: usize,
+    /// Profil des envois (AirDrop, [`crate::send`]) : ce qui n'est pas un JPEG à envoyer
+    /// tel quel est d'abord exporté avec lui (identifiant).
+    pub share_profile: String,
+    /// Heures pendant lesquelles les fichiers d'un envoi restent dans le cache (le
+    /// système les lit après coup : AirDrop copie en fond).
+    pub share_keep_hours: u32,
 }
 
 impl Default for ExportSettings {
@@ -627,6 +640,8 @@ impl Default for ExportSettings {
             sharpening: Sharpening::default(),
             profiles: Profiles::default(),
             report_max: 500,
+            share_profile: "share".into(),
+            share_keep_hours: 24,
         }
     }
 }
@@ -640,6 +655,16 @@ impl ExportSettings {
             .iter()
             .filter(|p| p.applies_to.allows(flat))
             .collect()
+    }
+
+    /// Le profil des envois (`share_profile`) ; inconnu : le profil fourni « Partage »
+    /// (`share`), sinon un JPEG sRGB pleine taille.
+    pub fn share_profile(&self) -> Profile {
+        self.profiles
+            .get(&self.share_profile)
+            .or_else(|| self.profiles.get("share"))
+            .cloned()
+            .unwrap_or_else(|| Profile::base("share"))
     }
 
     /// Position, dans [`ExportSettings::applicable`], du profil proposé par défaut
@@ -2595,7 +2620,7 @@ mod tests {
         let ids: Vec<&str> = p.0.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(
             ids,
-            ["edit", "asis", "web", "print"],
+            ["edit", "asis", "web", "share", "print"],
             "fournis d'abord, gardés"
         );
         let web = p.get("web").unwrap();

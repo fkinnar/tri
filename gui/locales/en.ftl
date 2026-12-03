@@ -266,6 +266,16 @@ stack-actions-need-stacks = No stack here (stacks: { $keys }): this action appli
 stack-nothing-to-open = Nothing to open here
 stack-nothing-to-close = Nothing to close here
 action-plugin-airdrop-send = Send with AirDrop
+send-dialog-title = Sending with { $name }
+send-dialog-text = Preparing the images to send: the { $name } window will open as soon as they are ready.
+send-dialog-progress = { $done } / { $total }
+send-dialog-waiting = Waiting for the current export to finish…
+send-background = Move to background
+send-cancelled = Sending cancelled
+send-preparing = Sending: preparing { $n ->
+    [one] the image
+   *[other] { $n } images
+}…
 send-started = { $name }: { $n ->
     [one] { $n } image to send
    *[other] { $n } images to send
@@ -1067,6 +1077,7 @@ export-button = Export
 export-profile-edit = Editing
 export-profile-asis = JPEG as is
 export-profile-web = Web
+export-profile-share = Sharing
 export-format-jpeg = JPEG { $quality }%
 export-format-tiff = TIFF { $bits }-bit
 export-format-png = PNG { $bits }-bit
@@ -1391,6 +1402,7 @@ settings-section-export-sharpening = Output sharpening
 settings-section-export-profiles-edit = Export preset “Editing”
 settings-section-export-profiles-asis = Export preset “JPEG as is”
 settings-section-export-profiles-web = Export preset “Web”
+settings-section-export-profiles-share = Export preset “Sharing”
 settings-section-watch = Folder watching
 settings-section-light = Light mode
 settings-section-sort = Sorting

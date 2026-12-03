@@ -255,6 +255,15 @@ camera_suffix = "-camera"
 # Export report (<core.file.export.report>): finished exports kept from one session to the next, the
 # most recent ones (0: no limit); can be cleared from the report.
 report_max = 500
+# Export preset of sendings (AirDrop, <plugin.airdrop.send>).
+#
+# An already developed JPEG is sent as is; the rest (RAW, development, version) is first
+# exported with this preset into a temporary folder, then sent. A version with its own
+# preset is sent with its own.
+share_profile = "share"
+# Hours the files prepared for a sending stay in the cache (the system reads them
+# afterwards: AirDrop copies in the background).
+share_keep_hours = 24
 
 [export.sharpening]
 # Output sharpening of exports, for screen and for print.
@@ -354,6 +363,22 @@ folder = "{source}/export"
 passthrough = true
 applies_to = "all"
 sharpen = "screen"
+metadata = ""
+
+[export.profiles.share]
+# Sharing (AirDrop): full-size sRGB JPEG, what any phone reads.
+name = ""
+format = "jpeg"
+bits = 8
+quality = 95
+color = "srgb"
+intent = ""
+max_side = 0
+file_name = "{name}"
+folder = "{source}/export"
+passthrough = true
+applies_to = "all"
+sharpen = "none"
 metadata = ""
 
 [iptc]
