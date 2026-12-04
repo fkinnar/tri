@@ -111,7 +111,9 @@ chaque développement (hors du mode pile aussi, développements repliés compris
 développements en revue, on affiche le RAW ou le développé), et masque la liste du développement de chaque photo, placée
 sous elle sans titre (le rendu de la grille : la changer en plein écran change aussi la
 grille). Au bout des développements d'une photo d'une rafale, la photo suivante de la
-rafale (#285).
+rafale (#285). La décocher sur un autre développement que la couverture, ou sur la
+photo elle-même, ramène sur la couverture, là où ← / → reviennent ensuite (retour du
+04/12/2026, `set_review_developments`).
 
 ## Export
 

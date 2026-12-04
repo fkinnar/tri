@@ -131,7 +131,7 @@ impl TriApp {
                         .on_hover_text(self.review_tip())
                         .changed()
                     {
-                        self.review_developments = review;
+                        self.set_review_developments(review);
                     }
                 });
             }
