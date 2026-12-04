@@ -210,7 +210,7 @@ Shift+Enter on a version did nothing. In use, never seeing versions in the grid 
   photo therefore lands on the version just created there.
 - **One place** (feedback of 2026-12-04: two places spoke of versions, the panel and the
   bottom bar; then, gathered in one list, two selections at once): under the shown
-  render, "Shown version" with **buttons** on a background of their own (Whole, Default,
+  render, "Shown version" with **buttons** (Whole, Default,
   Latest, and Other in full screen; one lit), the same control in the grid and full screen; below, in full
   screen and for a photo that has versions, the photo's list, its name alone
   (`photo_versions_control`): the original and each version, then edit / delete the one

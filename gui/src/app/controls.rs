@@ -472,7 +472,8 @@ impl TriApp {
         use tri::versions::Shown;
         // Le choix commun (grille, arrivée sur une photo) : des boutons, un seul allumé
         // (retour du 04/12/2026 : dans la liste de la photo, il faisait deux sélections
-        // dans une même liste), partout le même contrôle, sur un fond à lui.
+        // dans une même liste), partout le même contrôle (sans fond à lui : essayé le
+        // 04/12/2026, il gênait).
         let tip = format!(
             "{}\n{}",
             self.keymap.with_keys(&t!("panel-version-shown-tip")),
@@ -499,74 +500,57 @@ impl TriApp {
         let lit = self.version_lit(photo.as_deref(), versions.as_ref());
         let mut chosen = None;
         let mut other = false;
-        egui::Frame::new()
-            .fill(ui.visuals().faint_bg_color)
-            .corner_radius(4.0)
-            .inner_margin(2.0)
-            // Le fond déborde à gauche de sa marge : les boutons restent alignés sur le
-            // reste du panneau (retour du 04/12/2026 : la liste dessous semblait décalée de
-            // 2 pixels).
-            .outer_margin(egui::Margin {
-                left: -2,
-                ..Default::default()
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            // Tous de la même largeur, celle du plus long libellé (retour du
+            // 04/12/2026).
+            let font = egui::TextStyle::Button.resolve(ui.style());
+            let width = [
+                "version-shown-original-short",
+                "version-shown-default-short",
+                "version-shown-latest-short",
+                "version-shown-other",
+            ]
+            .into_iter()
+            .map(|id| {
+                ui.fonts_mut(|f| f.layout_no_wrap(t!(id), font.clone(), Color32::WHITE))
+                    .size()
+                    .x
             })
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    // Tous de la même largeur, celle du plus long libellé (retour du
-                    // 04/12/2026).
-                    let font = egui::TextStyle::Button.resolve(ui.style());
-                    let width = [
-                        "version-shown-original-short",
-                        "version-shown-default-short",
-                        "version-shown-latest-short",
-                        "version-shown-other",
-                    ]
-                    .into_iter()
-                    .map(|id| {
-                        ui.fonts_mut(|f| f.layout_no_wrap(t!(id), font.clone(), Color32::WHITE))
-                            .size()
-                            .x
-                    })
-                    .fold(0.0_f32, f32::max)
-                        + 2.0 * ui.spacing().button_padding.x;
-                    let size = egui::vec2(width, 0.0);
-                    for c in Shown::ALL {
-                        let (short, long) = match c {
-                            Shown::Original => {
-                                ("version-shown-original-short", "version-shown-original")
-                            }
-                            Shown::Default => {
-                                ("version-shown-default-short", "version-shown-default")
-                            }
-                            Shown::Latest => ("version-shown-latest-short", "version-shown-latest"),
-                        };
-                        let button = ui
-                            .add(egui::Button::selectable(lit == Some(c), t!(short)).min_size(size))
-                            .on_hover_text(format!("{}\n{tip}", t!(long)));
-                        if button.clicked() {
-                            chosen = Some(c);
-                        }
-                    }
-                    // « Autre » : allumé quand la version à l'écran n'est aucune des trois ;
-                    // un clic ouvre la liste de la photo. Pas en grille (retour du
-                    // 04/12/2026 : il n'y sert à rien) ; grisé sur une photo sans versions.
-                    if self.mode != Mode::View {
-                        return;
-                    }
-                    let button = ui
-                        .add_enabled(
-                            versions.is_some(),
-                            egui::Button::selectable(lit.is_none(), t!("version-shown-other"))
-                                .min_size(size),
-                        )
-                        .on_hover_text(t!("version-shown-other-tip"))
-                        .on_disabled_hover_text(t!("version-shown-other-tip"));
-                    if button.clicked() {
-                        other = true;
-                    }
-                });
-            });
+            .fold(0.0_f32, f32::max)
+                + 2.0 * ui.spacing().button_padding.x;
+            let size = egui::vec2(width, 0.0);
+            for c in Shown::ALL {
+                let (short, long) = match c {
+                    Shown::Original => ("version-shown-original-short", "version-shown-original"),
+                    Shown::Default => ("version-shown-default-short", "version-shown-default"),
+                    Shown::Latest => ("version-shown-latest-short", "version-shown-latest"),
+                };
+                let button = ui
+                    .add(egui::Button::selectable(lit == Some(c), t!(short)).min_size(size))
+                    .on_hover_text(format!("{}\n{tip}", t!(long)));
+                if button.clicked() {
+                    chosen = Some(c);
+                }
+            }
+            // « Autre » : allumé quand la version à l'écran n'est aucune des trois ;
+            // un clic ouvre la liste de la photo. Pas en grille (retour du
+            // 04/12/2026 : il n'y sert à rien) ; grisé sur une photo sans versions.
+            if self.mode != Mode::View {
+                return;
+            }
+            let button = ui
+                .add_enabled(
+                    versions.is_some(),
+                    egui::Button::selectable(lit.is_none(), t!("version-shown-other"))
+                        .min_size(size),
+                )
+                .on_hover_text(t!("version-shown-other-tip"))
+                .on_disabled_hover_text(t!("version-shown-other-tip"));
+            if button.clicked() {
+                other = true;
+            }
+        });
         if let Some(c) = chosen {
             // Le même choix recliqué sur une photo où l'on a changé de version : on y
             // revient.

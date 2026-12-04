@@ -223,7 +223,7 @@ versions dans la grille était bizarre.
   sur la photo précédente ramène donc sur la version qu'on vient d'y créer.
 - **Un seul endroit** (retours du 04/12/2026 : deux endroits parlaient de versions, le
   panneau et le bandeau du bas ; puis, réunis dans une liste, deux sélections à la fois) :
-  sous le rendu affiché, « Version montrée » avec des **boutons** sur un fond à eux
+  sous le rendu affiché, « Version montrée » avec des **boutons**
   (Entière, Défaut, Dernière, et Autre en plein écran ; un seul allumé), le même contrôle en grille et en
   plein écran ; dessous, en plein écran et pour une photo qui a des versions, la liste de
   la photo, son nom seul (`photo_versions_control`) : l'original et chaque version, puis
