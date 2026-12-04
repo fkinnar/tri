@@ -6363,8 +6363,15 @@ impl TriApp {
         self.subheading(ui, t!("panel-grid-sort"));
         self.control(ui, Control::Sort, Host::Panel);
         self.render_heading(ui);
-        self.control(ui, Control::Render, Host::Panel);
-        self.control(ui, Control::Version, Host::Panel);
+        // Le rendu et la version montrée côte à côte (retour du 04/12/2026), à la ligne
+        // si le panneau est trop étroit.
+        ui.horizontal_wrapped(|ui| {
+            self.control(ui, Control::Render, Host::Panel);
+            self.control(ui, Control::Version, Host::Panel);
+        });
+        if self.shown_render() != self.grid_render {
+            ui.weak(t!("panel-grid-render-filtered"));
+        }
         // Piles : l'interrupteur, puis leurs réglages quand elles sont actives (retirées
         // dans les réglages, #564 : rien).
         if Action::StackMode.available() {
@@ -8683,8 +8690,10 @@ impl TriApp {
         // passant d'une image à l'autre) : elle dit le rendu à l'écran et en montre un
         // autre de la même photo.
         self.render_heading(ui);
-        self.view_render_control(ui);
-        self.control(ui, Control::Version, Host::Panel);
+        ui.horizontal_wrapped(|ui| {
+            self.view_render_control(ui);
+            self.control(ui, Control::Version, Host::Panel);
+        });
         if !self.developers.is_empty() {
             self.view_developments(ui);
         }

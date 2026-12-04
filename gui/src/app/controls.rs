@@ -454,7 +454,9 @@ impl TriApp {
             |c| c.label(weak),
             Some(tip),
         );
-        if self.shown_render() != self.grid_render {
+        // Rendu choisi par le filtre « Développées » : dit sous la ligne, dans le panneau
+        // (la liste y partage sa ligne avec la version montrée) ; ici, dans la palette.
+        if self.side_detached && self.shown_render() != self.grid_render {
             ui.weak(t!("panel-grid-render-filtered"));
         }
         if render != self.grid_render {
