@@ -20660,10 +20660,12 @@ impl TriApp {
         let profiles = self.version_profiles();
         let renders = self.crop_renders(ui.visuals().weak_text_color());
         let ratios = self.settings.versions.ratios.clone();
-        let action = self
-            .crop
-            .as_mut()
-            .and_then(|crop| crop.panel(ui, &profiles, &renders, &ratios));
+        let accent = Color32::from(self.gui.colors.accent);
+        let tip = self.keymap.with_keys(&t!("crop-default-tip"));
+        let action = self.crop.as_mut().and_then(|crop| {
+            crop.default_tip = tip;
+            crop.panel(ui, &profiles, &renders, &ratios, accent)
+        });
         if let Some(action) = action {
             self.crop_action(action);
         }
@@ -20758,6 +20760,11 @@ impl TriApp {
                     tri::history::VersionChange::Created(version.name.clone())
                 }
             };
+            // Signet de la version par défaut (#647) : une seule par photo.
+            let at = editing.unwrap_or(versions.list.len() - 1);
+            if version.default {
+                versions.set_default(Some(at));
+            }
             tri::versions::write(&image, &versions, convention)?;
             Ok((before, versions.items(), change, version.name))
         });
@@ -52484,6 +52491,25 @@ mod tests {
             crate::grid_render::GridRender::LibRaw
         );
         assert!(h.state().crop.is_some(), "toujours en édition");
+        // Le signet de la version par défaut, à côté du nom : enregistrée, elle l'est.
+        h.get_by_label(&t!("crop-default")).click();
+        h.run_steps(2);
+        assert!(h.state().crop.as_ref().is_some_and(|c| c.default));
+        let image = h.state().crop.as_ref().unwrap().image.clone();
+        h.state_mut().save_crop();
+        let saved = tri::versions::read(&image).unwrap();
+        assert_eq!(saved.default_index(), Some(0));
+        // La reprendre et l'enregistrer sans y toucher : elle le reste.
+        h.state_mut().edit_version(&image, 0);
+        assert!(h.state().crop.as_ref().is_some_and(|c| c.default));
+        run_until(&mut h, |app| {
+            app.crop.as_ref().is_some_and(crate::crop::Crop::ready)
+        });
+        h.state_mut().save_crop();
+        assert_eq!(
+            tri::versions::read(&image).unwrap().default_index(),
+            Some(0)
+        );
     }
 
     #[test]

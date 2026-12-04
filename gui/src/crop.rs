@@ -54,6 +54,11 @@ pub struct Crop {
     pub tiles_tip: String,
     /// Voir `tiles_tip`.
     pub rows_tip: String,
+    /// Bulle du signet de la version par défaut (avec les touches).
+    pub default_tip: String,
+    /// La version sera la version par défaut de la photo (#647 ; signet du panneau, gardé
+    /// en modifiant celle qui l'était).
+    pub default: bool,
 }
 
 /// Ce que la barre du recadrage demande.
@@ -151,6 +156,8 @@ impl Crop {
             preset_tip: String::new(),
             tiles_tip: String::new(),
             rows_tip: String::new(),
+            default_tip: String::new(),
+            default: false,
         };
         crop.name = crop.free_name(&default_name(crop.frame()));
         crop
@@ -194,6 +201,8 @@ impl Crop {
             preset_tip: String::new(),
             tiles_tip: String::new(),
             rows_tip: String::new(),
+            default_tip: String::new(),
+            default: version.default,
         }
     }
 
@@ -246,7 +255,7 @@ impl Crop {
             source: self.source,
             profile: self.profile.clone(),
             tiles: self.tiles,
-            default: false,
+            default: self.default,
         }
     }
 
@@ -664,6 +673,7 @@ impl Crop {
         profiles: &[(String, String)],
         renders: &[(Source, egui::WidgetText)],
         ratios: &[Ratio],
+        accent: Color32,
     ) -> Option<BarAction> {
         let mut chosen_action = None;
         let action = &mut chosen_action;
@@ -671,9 +681,24 @@ impl Crop {
             ui.add_space(ui.spacing().item_spacing.y);
             ui.label(egui::RichText::new(label).weak());
         };
-        // Nom.
+        // Nom, et le signet de la version par défaut (#647, le même que dans la liste des
+        // versions du plein écran) : plein si elle l'est, un clic bascule.
         let name_width = ui.available_width() - ui.spacing().item_spacing.x;
-        heading(ui, &t!("crop-name"));
+        ui.horizontal(|ui| {
+            heading(ui, &t!("crop-name"));
+            let size = ui.spacing().interact_size.y * 0.8;
+            let (rect, response) =
+                crate::marks::clickable_named(ui, size, &t!("crop-default"), &self.default_tip);
+            let color = if self.default {
+                accent
+            } else {
+                ui.visuals().weak_text_color()
+            };
+            crate::marks::cover_mark(ui.painter(), rect, self.default, color);
+            if response.clicked() {
+                self.default = !self.default;
+            }
+        });
         let taken = self.name_taken();
         // Ctrl+Échap (ou Cmd+Échap) rend le clavier sans quitter la version, comme
         // sur les listes (retour du 07/11/2026 : on ne sortait pas du nom au clavier). Pris

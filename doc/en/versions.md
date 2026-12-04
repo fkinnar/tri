@@ -122,7 +122,8 @@ The interface only draws; all the computation is here.
   image; the histogram is the whole image's, following the frame would need a RAW
   histogram recomputed on the area, later).
 - **Right panel** (2026-12-04: the bottom bar was full, the panel empty while editing):
-  a **Version** section on top, with the **name**, the **render** (the one the version is
+  a **Version** section on top, with the **name** (and the default version's bookmark,
+  filled when it is, a click toggles; kept when editing the one that was), the **render** (the one the version is
   framed on, a setting like the others: a list when the photo has several, camera JPEG
   or LibRaw for a RAW, the development or its camera JPEG "before" for a development;
   `TriApp::crop_render`, the frame keeps its relative place), the **crop** and the

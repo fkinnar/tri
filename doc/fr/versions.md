@@ -126,7 +126,8 @@ L'interface ne fait que dessiner ; tout le calcul est ici.
   image ; l'histogramme vaut pour l'image entière, le faire suivre le cadre demanderait
   un histogramme RAW recalculé sur la zone, plus tard).
 - **Panneau de droite** (04/12/2026 : la barre du bas était pleine, le panneau vide
-  pendant l'édition) : une section **Version** en tête, avec le **nom**, le **rendu** (celui
+  pendant l'édition) : une section **Version** en tête, avec le **nom** (et le signet de la version par défaut,
+  plein si elle l'est, un clic bascule ; gardé en modifiant celle qui l'était), le **rendu** (celui
   sur lequel la version est cadrée, un réglage comme les autres : une liste quand la photo
   en a plusieurs, JPEG boîtier ou LibRaw pour un RAW, le développement ou son JPEG
   boîtier « avant » pour un développement ; `TriApp::crop_render`, le cadre garde sa
