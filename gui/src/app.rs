@@ -1289,6 +1289,8 @@ pub struct TriApp {
     /// Ouvrir la liste « Rendu affiché » à son prochain dessin (étape de capture
     /// `view_render`).
     open_view_render: bool,
+    /// La liste des versions de la photo à ouvrir (bouton « Autre », #647).
+    open_versions_list: bool,
     /// Boîte du clic droit sur une image d'une sélection multiple : agir sur toute la
     /// sélection (case de la boîte, cochée à l'ouverture ; retour du 12/11/2026).
     rating_dialog_all: bool,
@@ -2899,6 +2901,7 @@ impl TriApp {
             versions_clicked: false,
             rating_dialog: None,
             open_view_render: false,
+            open_versions_list: false,
             rating_dialog_all: true,
             conflict_dialog: None,
             mark_picker: None,
@@ -6371,15 +6374,10 @@ impl TriApp {
         self.subheading(ui, t!("panel-grid-sort"));
         self.control(ui, Control::Sort, Host::Panel);
         self.render_heading(ui);
-        // Le rendu et la version montrée côte à côte (retour du 04/12/2026), à la ligne
-        // si le panneau est trop étroit.
-        ui.horizontal_wrapped(|ui| {
-            self.control(ui, Control::Render, Host::Panel);
-            self.control(ui, Control::Version, Host::Panel);
-        });
-        if self.shown_render() != self.grid_render {
-            ui.weak(t!("panel-grid-render-filtered"));
-        }
+        self.control(ui, Control::Render, Host::Panel);
+        // La version montrée sous le rendu, toujours (retour du 04/12/2026 : côte à côte,
+        // un rendu daté de darktable la renvoyait à la ligne de toute façon).
+        self.control(ui, Control::Version, Host::Panel);
         // Piles : l'interrupteur, puis leurs réglages quand elles sont actives (retirées
         // dans les réglages, #564 : rien).
         if Action::StackMode.available() {
@@ -8698,10 +8696,8 @@ impl TriApp {
         // passant d'une image à l'autre) : elle dit le rendu à l'écran et en montre un
         // autre de la même photo.
         self.render_heading(ui);
-        ui.horizontal_wrapped(|ui| {
-            self.view_render_control(ui);
-            self.control(ui, Control::Version, Host::Panel);
-        });
+        self.view_render_control(ui);
+        self.control(ui, Control::Version, Host::Panel);
         if !self.developers.is_empty() {
             self.view_developments(ui);
         }
@@ -15616,8 +15612,12 @@ impl TriApp {
             if self.version_delete.is_some() {
                 match action {
                     Action::Back => self.version_delete = None,
-                    // Entrée : « ouvrir », ou « enregistrer » dans l'éditeur.
-                    Action::Open | Action::CropSave => self.confirm_delete_versions(),
+                    // Entrée : « ouvrir », « enregistrer » dans l'éditeur, ou celle du
+                    // panneau de droite, qui a le clavier quand la suppression vient de sa
+                    // liste des versions (04/12/2026).
+                    Action::Open | Action::CropSave | Action::MetaOpen => {
+                        self.confirm_delete_versions()
+                    }
                     _ => {}
                 }
                 continue;
@@ -19628,24 +19628,39 @@ impl TriApp {
             .as_ref()
             .filter(|(p, _)| *p == path)
             .map(|(_, i)| *i);
-        self.set_default_version(&path, index);
+        // Sur l'image entière : elle devient la version par défaut, choisie (retour du
+        // 04/12/2026 : distincte de « pas de version par défaut »).
+        let choice = match index {
+            Some(i) => tri::versions::DefaultVersion::Version(i),
+            None => tri::versions::DefaultVersion::Original,
+        };
+        self.set_default_version(&path, choice);
         true
     }
 
     /// La version n° `index` de `path` devient sa version par défaut (`None` : aucune) ;
     /// annulable, dit dans la barre d'état (Maj+Entrée, signet de la liste des versions).
-    fn set_default_version(&mut self, path: &Path, index: Option<usize>) {
+    fn set_default_version(&mut self, path: &Path, choice: tri::versions::DefaultVersion) {
+        use tri::versions::DefaultVersion;
         let path = path.to_path_buf();
         let convention = self.settings.xmp.sidecar;
+        // Le nom dit : celui de la version, « Original » pour l'image entière, vide pour
+        // aucune.
+        let name_of = |versions: &tri::versions::Versions| match choice {
+            DefaultVersion::Version(i) => versions
+                .list
+                .get(i)
+                .map(|v| v.name.clone())
+                .unwrap_or_default(),
+            DefaultVersion::Original => t!("versions-original"),
+            DefaultVersion::Unset => String::new(),
+        };
         let result = tri::versions::read(&path).and_then(|mut versions| {
             let before = versions.items();
-            if !versions.set_default(index) {
+            if !versions.set_default_choice(choice) {
                 return Ok(None);
             }
-            let name = index
-                .and_then(|i| versions.list.get(i))
-                .map(|v| v.name.clone())
-                .unwrap_or_default();
+            let name = name_of(&versions);
             tri::versions::write(&path, &versions, convention)?;
             Ok(Some((before, versions.items(), name, versions)))
         });
@@ -19674,13 +19689,40 @@ impl TriApp {
             Ok(None) => {
                 // Déjà elle : redit, sans rien écrire (« mettre en couverture si ce n'est
                 // déjà fait », comme les développements).
-                if let Some(name) =
-                    index.and_then(|i| self.versions_of(&path).list.get(i).map(|v| v.name.clone()))
-                {
+                let name = name_of(self.versions_of(&path));
+                if !name.is_empty() {
                     self.notice = Some((t!("version-default-set", name = name), false));
                 }
             }
             Err(e) => self.notice = Some((t!("crop-failed", error = e.to_string()), true)),
+        }
+    }
+
+    /// Ce que demande la liste des versions (panneau de droite) pour la photo `path`.
+    fn version_action(&mut self, path: &Path, action: VersionAction) {
+        match action {
+            VersionAction::Show(i) => {
+                self.version_shown = i.map(|i| (path.to_path_buf(), i));
+                self.zoom = None;
+            }
+            VersionAction::Edit(i) => self.edit_version(path, i),
+            VersionAction::Delete(i) => self.ask_delete_versions(path, vec![i], false),
+            VersionAction::Default(i) => {
+                // Le signet de l'original ou d'une version ; recliqué plein, plus de version
+                // par défaut.
+                use tri::versions::DefaultVersion;
+                let wanted = match i {
+                    Some(i) => DefaultVersion::Version(i),
+                    None => DefaultVersion::Original,
+                };
+                let current = self.versions_of(path).default_choice();
+                let choice = if current == wanted {
+                    DefaultVersion::Unset
+                } else {
+                    wanted
+                };
+                self.set_default_version(path, choice);
+            }
         }
     }
 
@@ -26292,29 +26334,7 @@ impl TriApp {
         let (colors, size) = (self.gui.colors.clone(), self.gui.grid.marks + 4.0);
         let marked = self.selection.visible(&self.files);
         let mut clicked = None;
-        // Versions de l'image (plein écran) : pastilles, puis modifier / supprimer.
         let path = file.as_ref().map(|f| f.path.clone()).unwrap_or_default();
-        // Lues en fond, comme pour la grille (19/11/2026, `TRI_IO_WATCH` : relues sur le
-        // fil de l'interface à chaque image affichée) : les pastilles viennent un instant
-        // après.
-        let versions: Vec<String> = if self.mode == Mode::View {
-            self.grid_versions(&path);
-            self.versions
-                .get(&path)
-                .map(|v| v.list.iter().map(|v| v.name.clone()).collect())
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        // Version par défaut (#647) : un signet plein devant elle (devant l'original s'il
-        // n'y en a pas), en creux devant les autres, cliquable.
-        let default = self.versions.get(&path).and_then(|v| v.default_index());
-        let shown = self
-            .version_shown
-            .as_ref()
-            .filter(|(p, _)| *p == path)
-            .map(|(_, i)| *i);
-        let mut version_action: Option<VersionAction> = None;
         // Plein écran : écrêtage et flou de l'image, comme sur les vignettes (issue n° 9).
         let (clip, blurry) = if self.mode == Mode::View {
             let index = self.selected;
@@ -26329,76 +26349,6 @@ impl TriApp {
             bar_label(ui, &t!("rating-bar-title"), self.gui.grid.bar_label_scale);
             clicked = marks::controls(ui, &notes, &colors, size, &|a| self.action_tip(a));
 
-            // Versions : une liste sur la ligne des notes (issue n° 5 : sur une ligne à
-            // elles, elles apparaissaient selon l'image et changeaient sa taille).
-            if !versions.is_empty() {
-                ui.separator();
-                let current = shown
-                    .and_then(|i| versions.get(i).cloned())
-                    .unwrap_or_else(|| t!("versions-original"));
-                let mark = ui.spacing().interact_size.y * 0.8;
-                let (accent, weak) = (
-                    Color32::from(self.gui.colors.accent),
-                    ui.visuals().weak_text_color(),
-                );
-                let mark_tip = self.keymap.with_keys(&t!("versions-default-tip"));
-                egui::ComboBox::from_id_salt("versions")
-                    .selected_text(t!("versions-current", name = current))
-                    .show_ui(ui, |ui| {
-                        let original = t!("versions-original");
-                        let rows = std::iter::once((None, original.as_str())).chain(
-                            versions
-                                .iter()
-                                .enumerate()
-                                .map(|(i, n)| (Some(i), n.as_str())),
-                        );
-                        for (i, name) in rows {
-                            ui.horizontal(|ui| {
-                                let on = default == i;
-                                let (rect, mark_response) = marks::clickable_named(
-                                    ui,
-                                    mark,
-                                    &t!("versions-default"),
-                                    &mark_tip,
-                                );
-                                let color = if on { accent } else { weak };
-                                marks::cover_mark(ui.painter(), rect, on, color);
-                                if mark_response.clicked() {
-                                    version_action = Some(VersionAction::Default(i));
-                                }
-                                let width = ui.available_width();
-                                let button = egui::Button::selectable(
-                                    shown == i,
-                                    (name, egui::Atom::grow()),
-                                )
-                                .min_size(egui::vec2(width, 0.0));
-                                if ui.add(button).clicked() {
-                                    version_action = Some(VersionAction::Show(i));
-                                }
-                            });
-                        }
-                        if let Some(i) = shown {
-                            ui.separator();
-                            // Des éléments de la liste, comme ceux du dessus (retour du
-                            // 13/11/2026 : des boutons, avec leur fond).
-                            if ui.selectable_label(false, t!("versions-edit")).clicked() {
-                                version_action = Some(VersionAction::Edit(i));
-                            }
-                            if ui.selectable_label(false, t!("versions-delete")).clicked() {
-                                version_action = Some(VersionAction::Delete(i));
-                            }
-                        }
-                    });
-                // La version montrée est celle par défaut : son signet, plein, à côté.
-                if default.is_some() && default == shown {
-                    let (rect, hover) =
-                        ui.allocate_exact_size(egui::vec2(mark, mark), Sense::hover());
-                    marks::cover_mark(ui.painter(), rect, true, accent);
-                    let text = t!("versions-is-default");
-                    hover.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &text));
-                    hover.on_hover_text(&text);
-                }
-            }
             // Brûlée, bouchée (clic : grand histogramme), floue (clic : carte de netteté).
             let mut badges: Vec<(String, Option<bool>, Action)> = Vec::new();
             if let Some((over, under)) = clip {
@@ -26709,16 +26659,6 @@ impl TriApp {
                 let ctx = ui.ctx().clone();
                 self.perform(&ctx, action);
             }
-            None => {}
-        }
-        match version_action {
-            Some(VersionAction::Show(i)) => {
-                self.version_shown = i.map(|i| (path.clone(), i));
-                self.zoom = None;
-            }
-            Some(VersionAction::Edit(i)) => self.edit_version(&path, i),
-            Some(VersionAction::Delete(i)) => self.ask_delete_versions(&path, vec![i], false),
-            Some(VersionAction::Default(i)) => self.set_default_version(&path, i),
             None => {}
         }
     }
@@ -35380,6 +35320,8 @@ mod tests {
         let versions = tri::versions::Versions {
             list: vec![version("A"), version("B"), version("C"), version("D")],
             unknown: Vec::new(),
+            original_default: false,
+            developed: false,
         };
         tri::versions::write(&image, &versions, tri::xmp::Convention::Darktable).unwrap();
         h.state_mut().versions.clear();
@@ -35494,6 +35436,8 @@ mod tests {
                 version("C", S::Embedded),
             ],
             unknown: Vec::new(),
+            original_default: false,
+            developed: false,
         };
         tri::versions::write(&image, &versions, tri::xmp::Convention::Darktable).unwrap();
         h.state_mut().versions.clear();
@@ -35574,6 +35518,8 @@ mod tests {
         let versions = tri::versions::Versions {
             list: vec![version("A"), version("B")],
             unknown: Vec::new(),
+            original_default: false,
+            developed: false,
         };
         tri::versions::write(&image, &versions, tri::xmp::Convention::Darktable).unwrap();
         h.state_mut().versions.clear();
@@ -35646,6 +35592,8 @@ mod tests {
                 },
             ],
             unknown: Vec::new(),
+            original_default: false,
+            developed: false,
         };
         tri::versions::write(&image, &versions, tri::xmp::Convention::Darktable).unwrap();
         h.state_mut().versions.clear();
@@ -35743,6 +35691,8 @@ mod tests {
         let versions = tri::versions::Versions {
             list: vec![version("Story"), version("Post")],
             unknown: Vec::new(),
+            original_default: false,
+            developed: false,
         };
         tri::versions::write(&image, &versions, tri::xmp::Convention::Darktable).unwrap();
         let out = dir.path().join("web");
@@ -35801,6 +35751,8 @@ mod tests {
                 version("Post", tri::versions::Source::Developed),
             ],
             unknown: Vec::new(),
+            original_default: false,
+            developed: false,
         };
         tri::versions::write(&image, &versions, tri::xmp::Convention::Darktable).unwrap();
         h.state_mut().developers = Default::default();
@@ -35870,6 +35822,8 @@ mod tests {
         let versions = tri::versions::Versions {
             list: vec![version("Story", 0.0), version("Post", 0.5)],
             unknown: Vec::new(),
+            original_default: false,
+            developed: false,
         };
         tri::versions::write(&image, &versions, tri::xmp::Convention::Darktable).unwrap();
         h.state_mut().versions.clear();
@@ -35913,7 +35867,7 @@ mod tests {
         // Le signet de la liste des versions du bandeau : plein pour la version par défaut,
         // un clic sur celui de Post en fait la version par défaut.
         h.query_all_by_role(egui::accesskit::Role::ComboBox)
-            .filter(|n| n.value().is_some_and(|v| v.starts_with("Versions")))
+            .filter(|n| n.value().is_some_and(|v| v == "Story"))
             .max_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
             .expect("liste des versions")
             .click();
@@ -35968,6 +35922,10 @@ mod tests {
         );
         // Grille : la vignette montre la version (son cadre), l'icône allumée.
         act(&mut h, Action::ShownVersion(Shown::Default));
+        // Le panneau a le clavier (la liste y a été cliquée) : un premier Échap le rend aux
+        // images, le second ramène à la grille.
+        assert_eq!(h.state().focus, crate::actions::Scope::Metadata);
+        press(&mut h, Key::Escape, Modifiers::NONE);
         press(&mut h, Key::Escape, Modifiers::NONE);
         h.run_steps(3);
         assert_eq!(h.state().mode, Mode::Grid);
@@ -35984,6 +35942,48 @@ mod tests {
                 .next()
                 .is_some()
         );
+        // Le bouton allumé dit ce qui est à l'écran : en « Dernière » (Post), Story montrée
+        // est la version par défaut ; sans version par défaut, ni l'une ni l'autre :
+        // « Autre » (retour du 04/12/2026).
+        {
+            let app = h.state_mut();
+            app.version_choice = Shown::Latest;
+            app.version_shown = Some((image.clone(), 0));
+            let v = app.versions.get(&image).cloned();
+            assert_eq!(
+                app.version_lit(Some(&image), v.as_ref()),
+                Some(Shown::Default)
+            );
+            let mut none = v.clone().unwrap();
+            none.set_default(None);
+            assert_eq!(app.version_lit(Some(&image), Some(&none)), None);
+            app.version_shown = Some((image.clone(), 1));
+            assert_eq!(
+                app.version_lit(Some(&image), v.as_ref()),
+                Some(Shown::Latest)
+            );
+            assert_eq!(app.version_lit(None, None), Some(Shown::Latest), "grille");
+            // L'image entière : « Entière » sans version par défaut, « Défaut » quand c'est
+            // elle qu'on a choisie ; une photo sans versions : « Entière » (04/12/2026).
+            app.version_shown = None;
+            assert_eq!(
+                app.version_lit(Some(&image), Some(&none)),
+                Some(Shown::Original)
+            );
+            let mut whole = none.clone();
+            whole.set_default_choice(tri::versions::DefaultVersion::Original);
+            assert_eq!(
+                app.version_lit(Some(&image), Some(&whole)),
+                Some(Shown::Default)
+            );
+            assert_eq!(app.version_lit(Some(&image), None), Some(Shown::Original));
+        }
+        // Les trois boutons de « Version montrée », le même contrôle en grille (retour du
+        // 04/12/2026) : « Dernière ».
+        h.get_by_label(&t!("version-shown-latest-short"))
+            .click_accesskit();
+        h.run_steps(2);
+        assert_eq!(h.state().version_choice, Shown::Latest);
         // Image entière : plus de version dans la grille.
         act(&mut h, Action::ShownVersion(Shown::Original));
         assert!(h.state().grid_version(&image).is_none());
@@ -36007,6 +36007,8 @@ mod tests {
                 default: false,
             }],
             unknown: Vec::new(),
+            original_default: false,
+            developed: false,
         };
         tri::versions::write(&image, &versions, tri::xmp::Convention::Darktable).unwrap();
         h.state_mut().versions.clear();
@@ -36055,6 +36057,8 @@ mod tests {
         let versions = tri::versions::Versions {
             list: vec![version("Story", Some("edit")), version("Post", None)],
             unknown: Vec::new(),
+            original_default: false,
+            developed: false,
         };
         tri::versions::write(&one, &versions, tri::xmp::Convention::Darktable).unwrap();
         let (edit, web) = (dir.path().join("edit"), dir.path().join("web"));
@@ -52049,7 +52053,10 @@ mod tests {
         // du tri, et celle de la balance des réglages) : celle qui montre une version.
         let versions_list = |h: &Harness<'_, TriApp>| {
             h.query_all_by_role(egui::accesskit::Role::ComboBox)
-                .filter(|n| n.value().is_some_and(|v| v.starts_with("Versions")))
+                .filter(|n| {
+                    n.value()
+                        .is_some_and(|v| v == t!("versions-original") || v == "3:2")
+                })
                 .max_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
                 .expect("liste des versions")
                 .click();

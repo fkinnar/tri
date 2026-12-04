@@ -156,10 +156,10 @@ The interface only draws; all the computation is here.
   - Enter to save, Esc to abandon.
 
   The keyboard step: `[gui.crop] step`. Everything is configurable in `[keys]`.
-- **Versions** of an image in full screen: a "Versions: Original ▾" list on the notes
-  line (issue #5, 2026-10-22: on a line of their own, they came and went with the image
-  and changed its size; chips at the end of the line were covered by the icons on the
-  right on a narrow screen):
+- **Versions** of an image in full screen: a "Versions: Original ▾" list, on the notes
+  line until 2026-12-04, then in the right panel under the shown render ("A single
+  list", below; issue #5, 2026-10-22: on a line of their own, they came and went with
+  the image and changed its size):
   - "Original" then one entry per version;
   - for the version shown: Edit (reopens its frame, on the image it was made on) and
     Delete (undoable).
@@ -208,10 +208,31 @@ Shift+Enter on a version did nothing. In use, never seeing versions in the grid 
   per arrival: Shift+V then changes the version on screen, and a version just saved or
   coming from the comparison stays). With "Latest version", going back to the previous
   photo therefore lands on the version just created there.
-- **Bookmark** (2026-12-04, like the cover in the "Shown render" list): in the "Versions"
-  list of the bottom bar, filled in front of the default version (in front of the
-  original when there is none), hollow in front of the others, clickable to change it;
-  filled next to the list when the shown version is the default one.
+- **One place** (feedback of 2026-12-04: two places spoke of versions, the panel and the
+  bottom bar; then, gathered in one list, two selections at once): under the shown
+  render, "Shown version" with **buttons** (Whole, Default,
+  Latest, and Other in full screen; one lit), the same control in the grid and full screen; below, in full
+  screen and for a photo that has versions, the photo's list, its name alone
+  (`photo_versions_control`): the original and each version, then edit / delete the one
+  on screen. The lit button says what is on screen (`version_lit`): the common choice's
+  as long as what it plans is shown, otherwise what the version chosen for the photo is,
+  **Other** when it is neither the whole image, nor the default version, nor the latest;
+  a click on Other opens the photo's list (absent from the grid, where it would be no use;
+  greyed when every version is the default or the latest), a click on the common
+  choice goes back to it. Always under the render, not
+  beside it (a dated darktable render left no room).
+- **Bookmark** (2026-12-04, like the cover in the "Shown render" list): in that list,
+  filled in front of the default version (in front of the original when there is none),
+  hollow in front of the others, clickable to change it; filled next to the list when the
+  shown version is the default one.
+- **The whole image as the default version** (2026-12-04): Shift+Enter on the original,
+  or its bookmark, chooses it; this differs from "no default version" (a filled bookmark
+  clicked again goes back to it). Written as an item of its own in `tri:Versions`,
+  `{"default":"original","for":"photo"}` (`"developed"` for the development sharing its
+  photo's sidecar), kept as it is by older versions of `tri` (`DefaultVersion`,
+  `Versions::default_choice`). The lit button: "Default" when the whole image is the
+  chosen default version, "Whole" when there is none; a photo without versions only has
+  "Whole" (the other buttons greyed).
 - **Shift+Enter** on a shown version: it becomes the photo's **default version** (`default`
   field of the sidecar, undoable); on the whole image, no default version any more, and
   the stack's cover follows as before (Shift+Enter keeps its role on a photo or a

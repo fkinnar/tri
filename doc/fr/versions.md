@@ -163,10 +163,10 @@ L'interface ne fait que dessiner ; tout le calcul est ici.
   - Entrée pour enregistrer, Échap pour abandonner.
 
   Le pas du clavier : `[gui.crop] step`. Tout est réglable dans `[keys]`.
-- **Versions** d'une image en plein écran : une liste « Versions : Original ▾ » sur la
-  ligne des notes (issue n° 5, 22/10/2026 : sur une ligne à elles, elles apparaissaient
-  selon l'image et changeaient sa taille ; des pastilles au bout de la ligne étaient
-  recouvertes par les icônes de droite sur un écran étroit) :
+- **Versions** d'une image en plein écran : une liste « Versions : Original ▾ », sur la
+  ligne des notes jusqu'au 04/12/2026, puis dans le panneau de droite sous le rendu
+  affiché (« Une seule liste », plus bas ; issue n° 5, 22/10/2026 : sur une ligne à
+  elles, elles apparaissaient selon l'image et changeaient sa taille) :
   - « Original » puis une entrée par version ;
   - pour la version montrée : Modifier (rouvre son cadre, sur l'image où elle a été faite)
     et Supprimer (annulable).
@@ -221,10 +221,31 @@ versions dans la grille était bizarre.
   une fois par arrivée : Maj+V change ensuite la version à l'écran, et une version tout
   juste enregistrée ou venue de la comparaison reste). En « Dernière version », revenir
   sur la photo précédente ramène donc sur la version qu'on vient d'y créer.
-- **Signet** (04/12/2026, comme la couverture dans la liste « Rendu affiché ») : dans la
-  liste « Versions » du bandeau du bas, plein devant la version par défaut (devant
-  l'original s'il n'y en a pas), en creux devant les autres, cliquable pour la changer ;
-  plein à côté de la liste quand la version montrée est celle par défaut.
+- **Un seul endroit** (retours du 04/12/2026 : deux endroits parlaient de versions, le
+  panneau et le bandeau du bas ; puis, réunis dans une liste, deux sélections à la fois) :
+  sous le rendu affiché, « Version montrée » avec des **boutons**
+  (Entière, Défaut, Dernière, et Autre en plein écran ; un seul allumé), le même contrôle en grille et en
+  plein écran ; dessous, en plein écran et pour une photo qui a des versions, la liste de
+  la photo, son nom seul (`photo_versions_control`) : l'original et chaque version, puis
+  modifier / supprimer celle à l'écran. Le bouton allumé dit ce qui est à l'écran
+  (`version_lit`) : celui du choix commun tant qu'on montre ce qu'il prévoit, sinon ce
+  qu'est la version choisie pour la photo, **Autre** si ce n'est ni l'image entière, ni
+  la version par défaut, ni la dernière ; un clic sur Autre ouvre la liste de la photo
+  (absent en grille, où il ne servirait à rien ; grisé quand chaque version est la
+  version par défaut ou la dernière), un clic sur le choix commun y revient. Toujours sous le rendu, pas à côté (un rendu daté de
+  darktable ne laissait pas la place).
+- **Signet** (04/12/2026, comme la couverture dans la liste « Rendu affiché ») : dans
+  cette liste, plein devant la version par défaut (devant l'original s'il n'y en a pas),
+  en creux devant les autres, cliquable pour la changer ; plein à côté de la liste quand
+  la version montrée est celle par défaut.
+- **L'image entière comme version par défaut** (04/12/2026) : Maj+Entrée sur l'original,
+  ou son signet, la choisit ; c'est distinct de « pas de version par défaut » (un signet
+  plein recliqué y revient). Écrite comme un élément à part de `tri:Versions`,
+  `{"default":"original","for":"photo"}` (`"developed"` pour le développement qui
+  partage le sidecar de sa photo), gardé tel quel par les versions plus anciennes de
+  `tri` (`DefaultVersion`, `Versions::default_choice`). Le bouton allumé : « Défaut » si
+  l'image entière est la version par défaut choisie, « Entière » s'il n'y en a pas ; une
+  photo sans versions n'a que « Entière » (les autres boutons grisés).
 - **Maj+Entrée** sur une version montrée : elle devient la **version par défaut** de sa
   photo (champ `default` du sidecar, annulable) ; sur l'image entière, plus de version par
   défaut, et la couverture de la pile suit comme avant (Maj+Entrée garde son rôle sur une
