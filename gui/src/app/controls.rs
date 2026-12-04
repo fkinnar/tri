@@ -470,48 +470,57 @@ impl TriApp {
     /// (ses choix se suffisent) : l'image entière, la version par défaut, la dernière.
     fn version_control(&mut self, ui: &mut Ui) {
         use tri::versions::Shown;
-        // Plein écran, une photo qui a des versions : une seule liste (retour du
-        // 04/12/2026 : deux endroits parlaient de versions, ici et le bandeau du bas).
+        // Le choix commun (grille, arrivée sur une photo) : trois boutons, un seul allumé
+        // (retour du 04/12/2026 : dans la liste de la photo, il faisait deux sélections
+        // dans une même liste), partout le même contrôle.
+        let tip = format!(
+            "{}\n{}",
+            self.keymap.with_keys(&t!("panel-version-shown-tip")),
+            self.action_tip(Action::ShownVersionNext)
+        );
+        self.subheading(ui, t!("panel-version-shown"))
+            .on_hover_text(&tip);
+        let mut chosen = None;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for c in Shown::ALL {
+                let (short, long) = match c {
+                    Shown::Original => ("version-shown-original-short", "version-shown-original"),
+                    Shown::Default => ("version-shown-default-short", "version-shown-default"),
+                    Shown::Latest => ("version-shown-latest-short", "version-shown-latest"),
+                };
+                let button = ui
+                    .add(egui::Button::selectable(
+                        c == self.version_choice,
+                        t!(short),
+                    ))
+                    .on_hover_text(format!("{}\n{tip}", t!(long)));
+                if button.clicked() {
+                    chosen = Some(c);
+                }
+            }
+        });
+        if let Some(c) = chosen {
+            self.set_version_choice(c);
+        }
+        // Plein écran, une photo qui a des versions : dessous, sa liste (la version à
+        // l'écran, une seule sélection).
         if self.mode == Mode::View
             && let Some(path) = self.files.get(self.selected).map(|f| f.path.clone())
         {
             self.grid_versions(&path);
             if self.versions.get(&path).is_some_and(|v| !v.list.is_empty()) {
                 self.photo_versions_control(ui, &path);
-                return;
             }
         }
-        let mut choice = self.version_choice;
-        let tip = format!(
-            "{}\n{}",
-            self.keymap.with_keys(&t!("panel-version-shown-tip")),
-            self.action_tip(Action::ShownVersionNext)
-        );
-        self.side_combo(
-            ui,
-            "version_shown",
-            &mut choice,
-            &Shown::ALL,
-            |c| {
-                egui::WidgetText::from(t!(match c {
-                    Shown::Original => "version-shown-original",
-                    Shown::Default => "version-shown-default",
-                    Shown::Latest => "version-shown-latest",
-                }))
-            },
-            Some(tip),
-        );
-        self.set_version_choice(choice);
     }
 
-    /// La liste des versions de la photo du plein écran (retour du 04/12/2026 : une seule
-    /// liste, dans le panneau). Fermée : la version à l'écran, et son signet plein si c'est
-    /// la version par défaut. Ouverte : ce qu'on montre en arrivant sur une photo (image
-    /// entière, version par défaut, dernière), puis l'original et chaque version, un signet
-    /// devant chacune (plein pour la version par défaut, cliquable), puis modifier /
-    /// supprimer celle à l'écran.
+    /// La liste des versions de la photo du plein écran, dans le panneau sous le choix
+    /// commun (retour du 04/12/2026 : plus dans le bandeau du bas). Fermée : la version à
+    /// l'écran, et son signet plein si c'est la version par défaut. Ouverte : l'original et
+    /// chaque version, un signet devant chacune (plein pour la version par défaut,
+    /// cliquable), puis modifier / supprimer celle à l'écran.
     fn photo_versions_control(&mut self, ui: &mut Ui, path: &Path) {
-        use tri::versions::Shown;
         let Some(versions) = self.versions.get(path) else {
             return;
         };
@@ -522,7 +531,6 @@ impl TriApp {
             .as_ref()
             .filter(|(p, _)| p == path)
             .map(|(_, i)| *i);
-        let choice = self.version_choice;
         let current = shown
             .and_then(|i| names.get(i).cloned())
             .unwrap_or_else(|| t!("versions-original"));
@@ -538,24 +546,10 @@ impl TriApp {
             self.action_tip(Action::ShownVersionNext)
         );
         let mut action: Option<VersionAction> = None;
-        let mut mode: Option<Shown> = None;
         ui.horizontal(|ui| {
             egui::ComboBox::from_id_salt("versions")
                 .selected_text(t!("versions-current", name = current))
                 .show_ui(ui, |ui| {
-                    // En arrivant sur une photo (et dans la grille).
-                    ui.weak(t!("versions-on-arrival"));
-                    for c in Shown::ALL {
-                        let label = t!(match c {
-                            Shown::Original => "version-shown-original",
-                            Shown::Default => "version-shown-default",
-                            Shown::Latest => "version-shown-latest",
-                        });
-                        if ui.selectable_label(c == choice, label).clicked() {
-                            mode = Some(c);
-                        }
-                    }
-                    ui.separator();
                     let original = t!("versions-original");
                     let rows = std::iter::once((None, original.as_str()))
                         .chain(names.iter().enumerate().map(|(i, n)| (Some(i), n.as_str())));
@@ -603,9 +597,6 @@ impl TriApp {
                 hover.on_hover_text(&text);
             }
         });
-        if let Some(c) = mode {
-            self.set_version_choice(c);
-        }
         if let Some(action) = action {
             self.version_action(path, action);
         }

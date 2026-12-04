@@ -221,12 +221,13 @@ versions dans la grille était bizarre.
   une fois par arrivée : Maj+V change ensuite la version à l'écran, et une version tout
   juste enregistrée ou venue de la comparaison reste). En « Dernière version », revenir
   sur la photo précédente ramène donc sur la version qu'on vient d'y créer.
-- **Une seule liste** en plein écran (retour du 04/12/2026 : deux endroits parlaient de
-  versions, le panneau et le bandeau du bas) : sous le rendu affiché, pour une photo qui
-  a des versions, la liste « Versions : … » (`photo_versions_control`). Ouverte : ce
-  qu'on montre en arrivant sur une photo (et dans la grille), puis l'original et chaque
-  version, puis modifier / supprimer celle à l'écran. Sans version, ou en grille : le
-  seul choix « en arrivant ». Toujours sous le rendu, pas à côté (un rendu daté de
+- **Un seul endroit** (retours du 04/12/2026 : deux endroits parlaient de versions, le
+  panneau et le bandeau du bas ; puis, réunis dans une liste, deux sélections à la fois) :
+  sous le rendu affiché, « Version montrée » avec **trois boutons** (Entière, Par défaut,
+  Dernière, un seul allumé), le même contrôle en grille et en plein écran ; dessous, en
+  plein écran et pour une photo qui a des versions, la liste « Versions : … » de la
+  photo (`photo_versions_control`) : l'original et chaque version, puis modifier /
+  supprimer celle à l'écran. Toujours sous le rendu, pas à côté (un rendu daté de
   darktable ne laissait pas la place).
 - **Signet** (04/12/2026, comme la couverture dans la liste « Rendu affiché ») : dans
   cette liste, plein devant la version par défaut (devant l'original s'il n'y en a pas),

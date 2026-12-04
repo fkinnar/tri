@@ -35896,6 +35896,12 @@ mod tests {
                 .next()
                 .is_some()
         );
+        // Les trois boutons de « Version montrée », le même contrôle en grille (retour du
+        // 04/12/2026) : « Dernière ».
+        h.get_by_label(&t!("version-shown-latest-short"))
+            .click_accesskit();
+        h.run_steps(2);
+        assert_eq!(h.state().version_choice, Shown::Latest);
         // Image entière : plus de version dans la grille.
         act(&mut h, Action::ShownVersion(Shown::Original));
         assert!(h.state().grid_version(&image).is_none());
