@@ -198,6 +198,10 @@ Shift+Enter on a version did nothing. In use, never seeing versions in the grid 
   per arrival: Shift+V then changes the version on screen, and a version just saved or
   coming from the comparison stays). With "Latest version", going back to the previous
   photo therefore lands on the version just created there.
+- **Bookmark** (2026-12-04, like the cover in the "Shown render" list): in the "Versions"
+  list of the bottom bar, filled in front of the default version (in front of the
+  original when there is none), hollow in front of the others, clickable to change it;
+  filled next to the list when the shown version is the default one.
 - **Shift+Enter** on a shown version: it becomes the photo's **default version** (`default`
   field of the sidecar, undoable); on the whole image, no default version any more, and
   the stack's cover follows as before (Shift+Enter keeps its role on a photo or a
