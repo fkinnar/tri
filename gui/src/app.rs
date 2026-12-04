@@ -19628,24 +19628,39 @@ impl TriApp {
             .as_ref()
             .filter(|(p, _)| *p == path)
             .map(|(_, i)| *i);
-        self.set_default_version(&path, index);
+        // Sur l'image entière : elle devient la version par défaut, choisie (retour du
+        // 04/12/2026 : distincte de « pas de version par défaut »).
+        let choice = match index {
+            Some(i) => tri::versions::DefaultVersion::Version(i),
+            None => tri::versions::DefaultVersion::Original,
+        };
+        self.set_default_version(&path, choice);
         true
     }
 
     /// La version n° `index` de `path` devient sa version par défaut (`None` : aucune) ;
     /// annulable, dit dans la barre d'état (Maj+Entrée, signet de la liste des versions).
-    fn set_default_version(&mut self, path: &Path, index: Option<usize>) {
+    fn set_default_version(&mut self, path: &Path, choice: tri::versions::DefaultVersion) {
+        use tri::versions::DefaultVersion;
         let path = path.to_path_buf();
         let convention = self.settings.xmp.sidecar;
+        // Le nom dit : celui de la version, « Original » pour l'image entière, vide pour
+        // aucune.
+        let name_of = |versions: &tri::versions::Versions| match choice {
+            DefaultVersion::Version(i) => versions
+                .list
+                .get(i)
+                .map(|v| v.name.clone())
+                .unwrap_or_default(),
+            DefaultVersion::Original => t!("versions-original"),
+            DefaultVersion::Unset => String::new(),
+        };
         let result = tri::versions::read(&path).and_then(|mut versions| {
             let before = versions.items();
-            if !versions.set_default(index) {
+            if !versions.set_default_choice(choice) {
                 return Ok(None);
             }
-            let name = index
-                .and_then(|i| versions.list.get(i))
-                .map(|v| v.name.clone())
-                .unwrap_or_default();
+            let name = name_of(&versions);
             tri::versions::write(&path, &versions, convention)?;
             Ok(Some((before, versions.items(), name, versions)))
         });
@@ -19674,9 +19689,8 @@ impl TriApp {
             Ok(None) => {
                 // Déjà elle : redit, sans rien écrire (« mettre en couverture si ce n'est
                 // déjà fait », comme les développements).
-                if let Some(name) =
-                    index.and_then(|i| self.versions_of(&path).list.get(i).map(|v| v.name.clone()))
-                {
+                let name = name_of(self.versions_of(&path));
+                if !name.is_empty() {
                     self.notice = Some((t!("version-default-set", name = name), false));
                 }
             }
@@ -19693,7 +19707,22 @@ impl TriApp {
             }
             VersionAction::Edit(i) => self.edit_version(path, i),
             VersionAction::Delete(i) => self.ask_delete_versions(path, vec![i], false),
-            VersionAction::Default(i) => self.set_default_version(path, i),
+            VersionAction::Default(i) => {
+                // Le signet de l'original ou d'une version ; recliqué plein, plus de version
+                // par défaut.
+                use tri::versions::DefaultVersion;
+                let wanted = match i {
+                    Some(i) => DefaultVersion::Version(i),
+                    None => DefaultVersion::Original,
+                };
+                let current = self.versions_of(path).default_choice();
+                let choice = if current == wanted {
+                    DefaultVersion::Unset
+                } else {
+                    wanted
+                };
+                self.set_default_version(path, choice);
+            }
         }
     }
 
@@ -35291,6 +35320,8 @@ mod tests {
         let versions = tri::versions::Versions {
             list: vec![version("A"), version("B"), version("C"), version("D")],
             unknown: Vec::new(),
+            original_default: false,
+            developed: false,
         };
         tri::versions::write(&image, &versions, tri::xmp::Convention::Darktable).unwrap();
         h.state_mut().versions.clear();
@@ -35405,6 +35436,8 @@ mod tests {
                 version("C", S::Embedded),
             ],
             unknown: Vec::new(),
+            original_default: false,
+            developed: false,
         };
         tri::versions::write(&image, &versions, tri::xmp::Convention::Darktable).unwrap();
         h.state_mut().versions.clear();
@@ -35485,6 +35518,8 @@ mod tests {
         let versions = tri::versions::Versions {
             list: vec![version("A"), version("B")],
             unknown: Vec::new(),
+            original_default: false,
+            developed: false,
         };
         tri::versions::write(&image, &versions, tri::xmp::Convention::Darktable).unwrap();
         h.state_mut().versions.clear();
@@ -35557,6 +35592,8 @@ mod tests {
                 },
             ],
             unknown: Vec::new(),
+            original_default: false,
+            developed: false,
         };
         tri::versions::write(&image, &versions, tri::xmp::Convention::Darktable).unwrap();
         h.state_mut().versions.clear();
@@ -35654,6 +35691,8 @@ mod tests {
         let versions = tri::versions::Versions {
             list: vec![version("Story"), version("Post")],
             unknown: Vec::new(),
+            original_default: false,
+            developed: false,
         };
         tri::versions::write(&image, &versions, tri::xmp::Convention::Darktable).unwrap();
         let out = dir.path().join("web");
@@ -35712,6 +35751,8 @@ mod tests {
                 version("Post", tri::versions::Source::Developed),
             ],
             unknown: Vec::new(),
+            original_default: false,
+            developed: false,
         };
         tri::versions::write(&image, &versions, tri::xmp::Convention::Darktable).unwrap();
         h.state_mut().developers = Default::default();
@@ -35781,6 +35822,8 @@ mod tests {
         let versions = tri::versions::Versions {
             list: vec![version("Story", 0.0), version("Post", 0.5)],
             unknown: Vec::new(),
+            original_default: false,
+            developed: false,
         };
         tri::versions::write(&image, &versions, tri::xmp::Convention::Darktable).unwrap();
         h.state_mut().versions.clear();
@@ -35920,6 +35963,20 @@ mod tests {
                 Some(Shown::Latest)
             );
             assert_eq!(app.version_lit(None, None), Some(Shown::Latest), "grille");
+            // L'image entière : « Entière » sans version par défaut, « Défaut » quand c'est
+            // elle qu'on a choisie ; une photo sans versions : « Entière » (04/12/2026).
+            app.version_shown = None;
+            assert_eq!(
+                app.version_lit(Some(&image), Some(&none)),
+                Some(Shown::Original)
+            );
+            let mut whole = none.clone();
+            whole.set_default_choice(tri::versions::DefaultVersion::Original);
+            assert_eq!(
+                app.version_lit(Some(&image), Some(&whole)),
+                Some(Shown::Default)
+            );
+            assert_eq!(app.version_lit(Some(&image), None), Some(Shown::Original));
         }
         // Les trois boutons de « Version montrée », le même contrôle en grille (retour du
         // 04/12/2026) : « Dernière ».
@@ -35950,6 +36007,8 @@ mod tests {
                 default: false,
             }],
             unknown: Vec::new(),
+            original_default: false,
+            developed: false,
         };
         tri::versions::write(&image, &versions, tri::xmp::Convention::Darktable).unwrap();
         h.state_mut().versions.clear();
@@ -35998,6 +36057,8 @@ mod tests {
         let versions = tri::versions::Versions {
             list: vec![version("Story", Some("edit")), version("Post", None)],
             unknown: Vec::new(),
+            original_default: false,
+            developed: false,
         };
         tri::versions::write(&one, &versions, tri::xmp::Convention::Darktable).unwrap();
         let (edit, web) = (dir.path().join("edit"), dir.path().join("web"));

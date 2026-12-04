@@ -1886,6 +1886,7 @@ version-shown-default-short = Default
 version-shown-latest-short = Latest
 version-shown-other = Other
 version-shown-other-tip = Another version of this photo, chosen in its list (lit when the version on screen is neither the whole image, nor the default version, nor the latest)
+version-shown-none = This photo has no version: only the whole image exists
 version-default-set = “{ $name }”: default version
 version-default-cleared = No default version any more: the whole image
 panel-grid-sort = Sort

@@ -535,9 +535,15 @@ impl TriApp {
                     Shown::Default => ("version-shown-default-short", "version-shown-default"),
                     Shown::Latest => ("version-shown-latest-short", "version-shown-latest"),
                 };
+                // Une photo sans versions (plein écran) : seule l'image entière existe.
+                let usable = c == Shown::Original || photo.is_none() || versions.is_some();
                 let button = ui
-                    .add(egui::Button::selectable(lit == Some(c), t!(short)).min_size(size))
-                    .on_hover_text(format!("{}\n{tip}", t!(long)));
+                    .add_enabled(
+                        usable,
+                        egui::Button::selectable(lit == Some(c), t!(short)).min_size(size),
+                    )
+                    .on_hover_text(format!("{}\n{tip}", t!(long)))
+                    .on_disabled_hover_text(t!("version-shown-none"));
                 if button.clicked() {
                     chosen = Some(c);
                 }
@@ -590,20 +596,39 @@ impl TriApp {
         photo: Option<&Path>,
         versions: Option<&tri::versions::Versions>,
     ) -> Option<tri::versions::Shown> {
-        let (Some(path), Some(v)) = (photo, versions) else {
+        use tri::versions::{DefaultVersion, Shown};
+        // En grille : le choix commun.
+        let Some(path) = photo else {
             return Some(self.version_choice);
+        };
+        // Une photo sans versions : l'image entière, seule possible (retour du 04/12/2026).
+        let Some(v) = versions else {
+            return Some(Shown::Original);
         };
         let shown = self
             .version_shown
             .as_ref()
             .filter(|(p, _)| p == path)
             .map(|(_, i)| *i);
-        if v.pick(self.version_choice) == shown {
+        // Ce que montre chaque bouton : « Défaut » seulement si une version par défaut est
+        // choisie (l'image entière comprise, quand c'est elle qu'on a choisie) ; sans
+        // version par défaut, l'image entière est « Entière ».
+        let shows = |c: Shown| match c {
+            Shown::Original => shown.is_none(),
+            Shown::Default => match v.default_choice() {
+                DefaultVersion::Unset => false,
+                DefaultVersion::Original => shown.is_none(),
+                DefaultVersion::Version(i) => shown == Some(i),
+            },
+            Shown::Latest => shown.is_some() && shown == v.list.len().checked_sub(1),
+        };
+        if shows(self.version_choice) {
             return Some(self.version_choice);
         }
-        tri::versions::Shown::ALL
+        // L'image entière choisie comme défaut : « Défaut » avant « Entière ».
+        [Shown::Default, Shown::Latest, Shown::Original]
             .into_iter()
-            .find(|&c| v.pick(c) == shown)
+            .find(|&c| shows(c))
     }
 
     /// La liste des versions de la photo du plein écran, dans le panneau sous le choix
@@ -616,7 +641,13 @@ impl TriApp {
             return;
         };
         let names: Vec<String> = versions.list.iter().map(|v| v.name.clone()).collect();
-        let default = versions.default_index();
+        let default = versions.default_choice();
+        // Le signet plein de la ligne `i` (`None` : l'original).
+        let is_default = move |i: Option<usize>| match (i, default) {
+            (None, tri::versions::DefaultVersion::Original) => true,
+            (Some(i), tri::versions::DefaultVersion::Version(j)) => i == j,
+            _ => false,
+        };
         let shown = self
             .version_shown
             .as_ref()
@@ -647,7 +678,7 @@ impl TriApp {
                         .chain(names.iter().enumerate().map(|(i, n)| (Some(i), n.as_str())));
                     for (i, name) in rows {
                         ui.horizontal(|ui| {
-                            let on = default == i;
+                            let on = is_default(i);
                             let (rect, response) = marks::clickable_named(
                                 ui,
                                 mark,
@@ -685,7 +716,7 @@ impl TriApp {
                 egui::Popup::open_id(ui.ctx(), list.id.with("popup"));
             }
             // La version à l'écran est celle par défaut : son signet, plein, à côté.
-            if default.is_some() && default == shown {
+            if is_default(shown) {
                 let (rect, hover) = ui.allocate_exact_size(egui::vec2(mark, mark), Sense::hover());
                 marks::cover_mark(ui.painter(), rect, true, accent);
                 let text = t!("versions-is-default");

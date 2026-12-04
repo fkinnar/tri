@@ -816,6 +816,52 @@ pub struct Versions {
     /// une version plus récente de `tri` ?), ou versions de l'autre image qui partage le
     /// sidecar (une photo et son développement darktable principal, [`read`]).
     pub unknown: Vec<String>,
+    /// L'image entière est la version par défaut, choisie (Maj+Entrée sur l'original,
+    /// retour du 04/12/2026) : distinct de « pas de version par défaut ». Écrit comme un
+    /// élément à part de la liste ([`ORIGINAL_DEFAULT`]).
+    pub original_default: bool,
+    /// Lues pour le développement darktable qui partage le sidecar de sa photo ([`read`]) :
+    /// le marqueur de l'image entière écrit est le sien.
+    pub developed: bool,
+}
+
+/// Qui est la version par défaut d'une photo (#647).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DefaultVersion {
+    /// Pas choisie.
+    Unset,
+    /// L'image entière, choisie.
+    Original,
+    /// La version de ce rang.
+    Version(usize),
+}
+
+/// Élément de `tri:Versions` qui dit que l'image entière est la version par défaut :
+/// `{"default":"original","for":"photo"}` (ou `"developed"` pour le développement qui
+/// partage le sidecar). Les versions plus anciennes de `tri` le gardent tel quel.
+#[derive(Debug, Serialize, Deserialize)]
+struct OriginalDefault {
+    default: String,
+    #[serde(rename = "for")]
+    side: String,
+}
+
+impl OriginalDefault {
+    fn item(developed: bool) -> String {
+        serde_json::to_string(&OriginalDefault {
+            default: "original".into(),
+            side: if developed { "developed" } else { "photo" }.into(),
+        })
+        .expect("marqueur sérialisable")
+    }
+
+    /// `Some(développement ?)` si `item` est un tel marqueur.
+    fn parse(item: &str) -> Option<bool> {
+        serde_json::from_str::<OriginalDefault>(item)
+            .ok()
+            .filter(|m| m.default == "original")
+            .map(|m| m.side == "developed")
+    }
 }
 
 impl Versions {
@@ -823,6 +869,11 @@ impl Versions {
     pub fn from_items(items: &[String]) -> Versions {
         let mut versions = Versions::default();
         for item in items {
+            if OriginalDefault::parse(item).is_some() {
+                // Lequel des deux (photo, développement) : décidé par [`read`].
+                versions.unknown.push(item.clone());
+                continue;
+            }
             match serde_json::from_str(item) {
                 Ok(v) => versions.list.push(v),
                 Err(_) => versions.unknown.push(item.clone()),
@@ -831,11 +882,28 @@ impl Versions {
         versions
     }
 
+    /// Reprend de [`Versions::unknown`] le marqueur de l'image entière qui la concerne :
+    /// celui de son côté (`Some(développement ?)`), ou n'importe lequel (`None`).
+    fn take_original_marker(&mut self, side: Option<bool>) {
+        if let Some(at) = self
+            .unknown
+            .iter()
+            .position(|i| OriginalDefault::parse(i).is_some_and(|d| side.is_none_or(|s| s == d)))
+        {
+            self.unknown.remove(at);
+            self.original_default = true;
+        }
+    }
+
     /// Éléments à écrire dans `tri:Versions`.
     pub fn items(&self) -> Vec<String> {
         self.list
             .iter()
             .map(|v| serde_json::to_string(v).expect("version sérialisable"))
+            .chain(
+                self.original_default
+                    .then(|| OriginalDefault::item(self.developed)),
+            )
             .chain(self.unknown.iter().cloned())
             .collect()
     }
@@ -858,10 +926,33 @@ impl Versions {
     }
 
     /// Fait de la version n° `index` la version par défaut de la photo, ou d'aucune
-    /// (`None`, l'original) ; les autres perdent ce rôle. Vrai si quelque chose a changé.
+    /// (`None` : pas de version par défaut) ; les autres perdent ce rôle. Vrai si quelque
+    /// chose a changé.
     pub fn set_default(&mut self, index: Option<usize>) -> bool {
-        let index = index.filter(|&i| i < self.list.len());
-        let mut changed = false;
+        self.set_default_choice(match index {
+            Some(i) => DefaultVersion::Version(i),
+            None => DefaultVersion::Unset,
+        })
+    }
+
+    /// La version par défaut : pas choisie, l'image entière, ou une version.
+    pub fn default_choice(&self) -> DefaultVersion {
+        match self.default_index() {
+            Some(i) => DefaultVersion::Version(i),
+            None if self.original_default => DefaultVersion::Original,
+            None => DefaultVersion::Unset,
+        }
+    }
+
+    /// Choisit la version par défaut (une seule). Vrai si quelque chose a changé.
+    pub fn set_default_choice(&mut self, choice: DefaultVersion) -> bool {
+        let index = match choice {
+            DefaultVersion::Version(i) if i < self.list.len() => Some(i),
+            _ => None,
+        };
+        let original = choice == DefaultVersion::Original;
+        let mut changed = self.original_default != original;
+        self.original_default = original;
         for (i, v) in self.list.iter_mut().enumerate() {
             let on = Some(i) == index;
             changed |= v.default != on;
@@ -913,6 +1004,11 @@ pub fn read(image: &Path) -> Result<Versions, xmp::XmpError> {
             .collect();
         others.append(&mut versions.unknown);
         versions.unknown = others;
+        // Le marqueur de l'image entière : celui de son côté seulement.
+        versions.take_original_marker(Some(developed));
+        versions.developed = developed;
+    } else {
+        versions.take_original_marker(None);
     }
     Ok(versions)
 }
@@ -1028,6 +1124,43 @@ mod tests {
         write(&photo, &theirs, Convention::Darktable).unwrap();
         assert_eq!(names(read(&dev).unwrap()), ["Story"]);
         assert!(read(&photo).unwrap().list.is_empty());
+        // L'image entière choisie comme version par défaut (04/12/2026) : distincte de
+        // « pas choisie », et propre à chacun des deux.
+        let mut mine = read(&dev).unwrap();
+        assert_eq!(mine.default_choice(), DefaultVersion::Unset);
+        assert!(mine.set_default_choice(DefaultVersion::Original));
+        write(&dev, &mine, Convention::Darktable).unwrap();
+        assert_eq!(
+            read(&dev).unwrap().default_choice(),
+            DefaultVersion::Original
+        );
+        assert_eq!(
+            read(&photo).unwrap().default_choice(),
+            DefaultVersion::Unset
+        );
+        let mut theirs = read(&photo).unwrap();
+        theirs.set_default_choice(DefaultVersion::Original);
+        write(&photo, &theirs, Convention::Darktable).unwrap();
+        assert_eq!(
+            read(&dev).unwrap().default_choice(),
+            DefaultVersion::Original
+        );
+        assert_eq!(
+            read(&photo).unwrap().default_choice(),
+            DefaultVersion::Original
+        );
+        // Une version choisie ensuite remplace l'image entière, chez lui seulement.
+        let mut mine = read(&dev).unwrap();
+        assert!(mine.set_default_choice(DefaultVersion::Version(0)));
+        write(&dev, &mine, Convention::Darktable).unwrap();
+        assert_eq!(
+            read(&dev).unwrap().default_choice(),
+            DefaultVersion::Version(0)
+        );
+        assert_eq!(
+            read(&photo).unwrap().default_choice(),
+            DefaultVersion::Original
+        );
     }
 
     #[test]

@@ -238,6 +238,14 @@ versions dans la grille était bizarre.
   cette liste, plein devant la version par défaut (devant l'original s'il n'y en a pas),
   en creux devant les autres, cliquable pour la changer ; plein à côté de la liste quand
   la version montrée est celle par défaut.
+- **L'image entière comme version par défaut** (04/12/2026) : Maj+Entrée sur l'original,
+  ou son signet, la choisit ; c'est distinct de « pas de version par défaut » (un signet
+  plein recliqué y revient). Écrite comme un élément à part de `tri:Versions`,
+  `{"default":"original","for":"photo"}` (`"developed"` pour le développement qui
+  partage le sidecar de sa photo), gardé tel quel par les versions plus anciennes de
+  `tri` (`DefaultVersion`, `Versions::default_choice`). Le bouton allumé : « Défaut » si
+  l'image entière est la version par défaut choisie, « Entière » s'il n'y en a pas ; une
+  photo sans versions n'a que « Entière » (les autres boutons grisés).
 - **Maj+Entrée** sur une version montrée : elle devient la **version par défaut** de sa
   photo (champ `default` du sidecar, annulable) ; sur l'image entière, plus de version par
   défaut, et la couverture de la pile suit comme avant (Maj+Entrée garde son rôle sur une

@@ -1886,6 +1886,7 @@ version-shown-default-short = Défaut
 version-shown-latest-short = Dernière
 version-shown-other = Autre
 version-shown-other-tip = Une autre version de cette photo, choisie dans sa liste (allumé quand la version à l'écran n'est ni l'image entière, ni la version par défaut, ni la dernière)
+version-shown-none = Cette photo n'a pas de version : seule l'image entière existe
 version-default-set = « { $name } » : version par défaut
 version-default-cleared = Plus de version par défaut : l'image entière
 panel-grid-sort = Tri

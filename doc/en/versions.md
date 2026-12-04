@@ -225,6 +225,14 @@ Shift+Enter on a version did nothing. In use, never seeing versions in the grid 
   filled in front of the default version (in front of the original when there is none),
   hollow in front of the others, clickable to change it; filled next to the list when the
   shown version is the default one.
+- **The whole image as the default version** (2026-12-04): Shift+Enter on the original,
+  or its bookmark, chooses it; this differs from "no default version" (a filled bookmark
+  clicked again goes back to it). Written as an item of its own in `tri:Versions`,
+  `{"default":"original","for":"photo"}` (`"developed"` for the development sharing its
+  photo's sidecar), kept as it is by older versions of `tri` (`DefaultVersion`,
+  `Versions::default_choice`). The lit button: "Default" when the whole image is the
+  chosen default version, "Whole" when there is none; a photo without versions only has
+  "Whole" (the other buttons greyed).
 - **Shift+Enter** on a shown version: it becomes the photo's **default version** (`default`
   field of the sidecar, undoable); on the whole image, no default version any more, and
   the stack's cover follows as before (Shift+Enter keeps its role on a photo or a
