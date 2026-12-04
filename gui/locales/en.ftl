@@ -108,6 +108,7 @@ palette-view-grey = B&W
 palette-view-grey-tip = Each colour as a grey, black to white in even steps by the number of colours (the darkest in black): the masses, without the colours
 palette-view-perceived = Perceived colours
 palette-view-masses = Masses
+palette-view-needs-two = Black and white and masses: from 2 colours
 palette-view-masses-tip = A clear map of the photo, for composition: small patches take the colour of the mass around them, edges are smoothed (from 2 colours)
 palette-view-masses-area = Min. size
 palette-view-masses-area-tip = Smaller than this share of the image, a patch takes the colour of the mass around it (double-click: starting value)
