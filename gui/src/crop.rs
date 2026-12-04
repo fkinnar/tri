@@ -54,6 +54,11 @@ pub struct Crop {
     pub tiles_tip: String,
     /// Voir `tiles_tip`.
     pub rows_tip: String,
+    /// Bulle du signet de la version par défaut (avec les touches).
+    pub default_tip: String,
+    /// La version sera la version par défaut de la photo (#647 ; signet du panneau, gardé
+    /// en modifiant celle qui l'était).
+    pub default: bool,
 }
 
 /// Ce que la barre du recadrage demande.
@@ -68,6 +73,8 @@ pub enum BarAction {
     Preset(usize),
     /// Enregistrer le cadre en cours comme préréglage.
     SavePreset,
+    /// Cadrer sur ce rendu de la photo (panneau de droite, 04/12/2026).
+    Render(Source),
     /// Ajouter ce rapport à la liste, dans la configuration (`[versions] ratios`).
     AddRatio(Ratio),
 }
@@ -149,6 +156,8 @@ impl Crop {
             preset_tip: String::new(),
             tiles_tip: String::new(),
             rows_tip: String::new(),
+            default_tip: String::new(),
+            default: false,
         };
         crop.name = crop.free_name(&default_name(crop.frame()));
         crop
@@ -192,6 +201,8 @@ impl Crop {
             preset_tip: String::new(),
             tiles_tip: String::new(),
             rows_tip: String::new(),
+            default_tip: String::new(),
+            default: version.default,
         }
     }
 
@@ -244,7 +255,7 @@ impl Crop {
             source: self.source,
             profile: self.profile.clone(),
             tiles: self.tiles,
-            default: false,
+            default: self.default,
         }
     }
 
@@ -561,19 +572,18 @@ impl Crop {
         frame
     }
 
-    /// Barre du recadrage (sous l'image) : préréglage, rapports, orientation, nom, profil
-    /// d'export, enregistrer / annuler. `profiles` et `presets` : (identifiant, nom affiché).
+    /// Barre de la version (sous l'image) : le préréglage, l'enregistrer comme préréglage,
+    /// enregistrer / supprimer / annuler ; le reste est dans le panneau de droite
+    /// ([`Crop::panel`], 04/12/2026). `presets` : (identifiant, nom affiché).
     pub fn bar(
         &mut self,
         ui: &mut Ui,
-        profiles: &[(String, String)],
         presets: &[(String, String)],
-        ratios: &[Ratio],
         label_scale: f32,
     ) -> Option<BarAction> {
         let mut action = None;
-        // Enregistrer et Annuler à droite, à part (retour du 20/10/2026) ; le reste à gauche,
-        // dans la place qui reste.
+        // Enregistrer et Annuler à droite (retour du 20/10/2026), le préréglage juste avant
+        // (retour du 04/12/2026 : seul à gauche, il semblait « puni »).
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button(t!("cancel")).clicked() {
                 action = Some(BarAction::Cancel);
@@ -597,220 +607,98 @@ impl Crop {
                 }
             }
             ui.add_space(ui.spacing().item_spacing.x * 4.0);
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    self.bar_left(ui, profiles, presets, ratios, label_scale, &mut action)
-                });
-            });
+            self.bar_preset(ui, presets, label_scale, &mut action);
         });
         self.fresh = false;
         action
     }
 
-    /// Partie gauche de la barre, en parties titrées d'un libellé à l'accent (retour du
-    /// 07/11/2026 : « un peu le souk ») : Version (préréglage), Recadrage (rapports,
-    /// orientation), Export, Nom, puis la disquette (enregistrer comme préréglage).
-    fn bar_left(
+    /// Le préréglage de la barre, à droite contre Enregistrer (dessiné de droite à gauche :
+    /// la disquette, la liste, son libellé à l'accent comme ceux des autres barres) ;
+    /// la disquette enregistre comme préréglage (nom, rapport, export, réglés dans le
+    /// panneau de droite), grisée sans nom (retour du 07/11/2026).
+    fn bar_preset(
         &mut self,
         ui: &mut Ui,
-        profiles: &[(String, String)],
         presets: &[(String, String)],
-        ratios: &[Ratio],
         label_scale: f32,
         action: &mut Option<BarAction>,
     ) {
-        // De l'air entre deux parties, plus qu'entre deux boutons.
-        let gap = ui.spacing().item_spacing.x * 4.0;
-        // Le libellé d'une partie reste avec ce qui le suit (à la ligne ensemble).
-        // À l'accent, en majuscules, comme les libellés des autres barres (retour du
-        // 07/11/2026).
-        let section = |ui: &mut Ui, label: &str, first: f32| {
-            keep_together(ui, label, first);
-            crate::app::bar_label(ui, label, label_scale);
-        };
-        // Version : le préréglage.
-        if !presets.is_empty() {
-            section(ui, &t!("crop-bar-title"), ui.spacing().combo_width);
-            let none = t!("crop-preset-none");
-            let current = self
-                .preset
-                .as_ref()
-                .and_then(|id| presets.iter().find(|(p, _)| p == id))
-                .map_or(none, |(_, name)| name.clone());
-            egui::ComboBox::from_id_salt("crop_preset")
-                .selected_text(current)
-                .show_ui(ui, |ui| {
-                    for (i, (id, name)) in presets.iter().enumerate() {
-                        let on = self.preset.as_deref() == Some(id.as_str());
-                        if ui.selectable_label(on, name).clicked() {
-                            *action = Some(BarAction::Preset(i));
-                        }
-                    }
-                })
-                .response
-                .on_hover_text(&self.preset_tip);
-            ui.add_space(gap);
-        }
-        // Recadrage : le rapport dans une liste (retour du 07/11/2026 : plus lisible que
-        // sept boutons), puis l'orientation.
-        section(ui, &t!("crop-section-frame"), ui.spacing().combo_width);
-        let mut chosen = None;
-        let mut typed = None;
-        let mut reset = false;
-        // `:` : la liste s'ouvre, son champ prend le clavier.
-        let focus_custom = self.focus == Some(Focus::CustomRatio);
-        if focus_custom && let Some(id) = self.ratio_list_id {
-            egui::Popup::open_id(ui.ctx(), id.with("popup"));
-        }
-        let list = egui::ComboBox::from_id_salt("crop_ratio")
-            .selected_text(ratio_name(self.ratio))
-            // Ouverte tant qu'on tape un rapport à soi : fermée par un choix ou un clic
-            // dehors (sinon, cliquer dans le champ la fermait).
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show_ui(ui, |ui| {
-                // Ceux fournis, puis ceux ajoutés (`[versions] ratios`), sans doublon.
-                for preset in ratio_list(ratios) {
-                    let on = preset.same_shape(self.ratio);
-                    // Dans l'orientation choisie (4:5 plutôt que 5:4) pour celui en cours,
-                    // les autres dans le sens de l'image (retour du 28/11/2026 : 9:16 sur
-                    // une photo verticale), celui qu'un clic donne.
-                    let shown = if on { self.ratio } else { self.natural(preset) };
-                    let mut item = ui.selectable_label(on, ratio_name(shown));
-                    let original = matches!(preset, Ratio::Original { .. });
-                    if original {
-                        item = item.on_hover_text(t!("crop-ratio-original-tip"));
-                    }
-                    if item.clicked() {
-                        // Ctrl / Cmd+clic sur « Original » : tout le cadre d'origine.
-                        if original && ui.input(|i| i.modifiers.command) {
-                            reset = true;
-                        } else {
-                            chosen = Some(preset);
-                        }
-                        ui.close();
-                    }
-                }
-                // Un rapport à soi (idée de l'utilisateur, 07/11/2026) : « 17:23 », « 1.91:1 »,
-                // Entrée l'applique ; « + » l'ajoute à la liste, gardé dans la configuration.
-                // Le mot « Personnalisé » en gris dans le champ (un titre à côté était
-                // illisible).
-                ui.separator();
-                ui.horizontal(|ui| {
-                    let ok = Ratio::parse_custom(&self.custom);
-                    // Largeur fixe (07/11/2026 : celle « disponible » grandissait avec la
-                    // liste, qui s'élargissait à chaque image).
-                    let field = ui.add(
-                        egui::TextEdit::singleline(&mut self.custom)
-                            .desired_width(ui.spacing().combo_width)
-                            .hint_text(t!("crop-ratio-custom")),
-                    );
-                    if focus_custom {
-                        field.request_focus();
-                        self.focus = None;
-                    }
-                    let field = field.on_hover_text(t!("crop-ratio-custom-bad"));
-                    if ok.is_some()
-                        && field.lost_focus()
-                        && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                    {
-                        // Appliqué : la liste le montre, le champ se vide.
-                        typed = ok;
-                        self.custom.clear();
-                        ui.close();
-                    }
-                    let add = ui
-                        .add_enabled(ok.is_some(), egui::Button::new("+"))
-                        .on_hover_text(t!("crop-ratio-add-tip"));
-                    if add.clicked()
-                        && let Some(r) = ok
-                    {
-                        typed = Some(r);
-                        *action = Some(BarAction::AddRatio(r));
-                        self.custom.clear();
-                        ui.close();
-                    }
-                });
-            });
-        self.ratio_list_id = Some(list.response.id);
-        // Un rapport tapé reste tel quel (l'orientation voulue) ; un de la liste, dans le
-        // sens de l'image.
-        if let Some(typed) = typed {
-            self.set_ratio(typed);
-        } else if let Some(preset) = chosen {
-            self.choose_ratio(preset);
-        }
-        if reset {
-            self.reset_frame();
-        }
-        // Orientation : une icône, le rectangle du cadre actuel (retour du 07/11/2026 :
-        // « Portrait » sur un cadre paysage, pour dire celle d'arrivée, déroutait) ; la
-        // bulle dit celle d'arrivée.
-        let value = self.ratio.value(self.aspect.unwrap_or(1.0));
-        let portrait = value.is_some_and(|r| r < 1.0);
-        let square = matches!(self.ratio, Ratio::Fixed(1, 1));
-        let can_turn = !matches!(self.ratio, Ratio::Free) && !square;
-        let size = ui.spacing().interact_size.y;
-        let turn = ui
-            .add_enabled(
-                can_turn,
-                egui::Button::new("").min_size(egui::vec2(size * 1.4, size)),
-            )
-            .on_hover_text(if portrait {
-                t!("crop-turn-landscape")
-            } else {
-                t!("crop-turn-portrait")
-            })
-            .on_disabled_hover_text(t!("crop-turn-none"));
-        orientation_icon(ui, &turn, portrait, square);
-        if turn.clicked() {
-            self.rotate();
-        }
-        ui.add_space(gap);
-        // Morceaux : colonnes × lignes (13/11/2026) ; 3 × 1 une bande horizontale (carrousel
-        // Instagram), 1 × 3 une bande verticale, 3 × 3 une grille.
-        let width = ui.spacing().interact_size.y * 2.2;
-        section(ui, &t!("crop-tiles-title"), width * 2.0);
-        let mut tiles = self.tiles;
-        for (id, n, tip) in [
-            ("crop_tiles", &mut tiles.columns, &self.tiles_tip),
-            ("crop_tile_rows", &mut tiles.rows, &self.rows_tip),
-        ] {
-            if id == "crop_tile_rows" {
-                ui.label("×");
+        let named = !self.name.trim().is_empty();
+        ui.add_enabled_ui(named, |ui| {
+            let size = ui.text_style_height(&egui::TextStyle::Body) + 6.0;
+            let (rect, response) = crate::marks::icon_button(
+                ui,
+                size,
+                &t!("crop-preset-save"),
+                &t!("crop-preset-save-tip"),
+            );
+            let color = ui.style().interact(&response).fg_stroke.color;
+            crate::marks::floppy(ui.painter(), rect.shrink(size * 0.22), color);
+            if response.clicked() {
+                *action = Some(BarAction::SavePreset);
             }
-            egui::ComboBox::from_id_salt(id)
-                .width(width)
-                .selected_text(n.to_string())
-                .show_ui(ui, |ui| {
-                    for k in 1..=Tiles::MAX {
-                        ui.selectable_value(n, k, k.to_string());
-                    }
-                })
-                .response
-                .on_hover_text(tip);
+        });
+        if presets.is_empty() {
+            return;
         }
-        self.set_tiles(tiles);
-        ui.add_space(gap);
-        // Export : le préréglage d'export, facultatif.
-        section(ui, &t!("crop-profile"), ui.spacing().combo_width);
-        let none = t!("crop-profile-none");
+        let none = t!("crop-preset-none");
         let current = self
-            .profile
+            .preset
             .as_ref()
-            .and_then(|id| profiles.iter().find(|(p, _)| p == id))
-            .map_or(none.clone(), |(_, name)| name.clone());
-        egui::ComboBox::from_id_salt("crop_profile")
+            .and_then(|id| presets.iter().find(|(p, _)| p == id))
+            .map_or(none, |(_, name)| name.clone());
+        egui::ComboBox::from_id_salt("crop_preset")
             .selected_text(current)
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.profile, None, none);
-                for (id, name) in profiles {
-                    ui.selectable_value(&mut self.profile, Some(id.clone()), name);
+                for (i, (id, name)) in presets.iter().enumerate() {
+                    let on = self.preset.as_deref() == Some(id.as_str());
+                    if ui.selectable_label(on, name).clicked() {
+                        *action = Some(BarAction::Preset(i));
+                    }
                 }
-            });
-        ui.add_space(gap);
-        // Nom.
-        let name_width = 140.0;
-        section(ui, &t!("crop-name"), name_width);
+            })
+            .response
+            .on_hover_text(&self.preset_tip);
+        crate::app::bar_label(ui, &t!("crop-bar-title"), label_scale);
+    }
+
+    /// Section « Version » du panneau de droite pendant l'édition d'une version (décidé le
+    /// 04/12/2026 : la barre du bas était pleine, le panneau vide) : nom, rendu, rapport et
+    /// orientation, morceaux, préréglage d'export. `renders` : les rendus de la photo
+    /// (une liste si elle en a plusieurs).
+    pub fn panel(
+        &mut self,
+        ui: &mut Ui,
+        profiles: &[(String, String)],
+        renders: &[(Source, egui::WidgetText)],
+        ratios: &[Ratio],
+        accent: Color32,
+    ) -> Option<BarAction> {
+        let mut chosen_action = None;
+        let action = &mut chosen_action;
+        let heading = |ui: &mut Ui, label: &str| {
+            ui.add_space(ui.spacing().item_spacing.y);
+            ui.label(egui::RichText::new(label).weak());
+        };
+        // Nom, et le signet de la version par défaut (#647, le même que dans la liste des
+        // versions du plein écran) : plein si elle l'est, un clic bascule.
+        let name_width = ui.available_width() - ui.spacing().item_spacing.x;
+        ui.horizontal(|ui| {
+            heading(ui, &t!("crop-name"));
+            let size = ui.spacing().interact_size.y * 0.8;
+            let (rect, response) =
+                crate::marks::clickable_named(ui, size, &t!("crop-default"), &self.default_tip);
+            let color = if self.default {
+                accent
+            } else {
+                ui.visuals().weak_text_color()
+            };
+            crate::marks::cover_mark(ui.painter(), rect, self.default, color);
+            if response.clicked() {
+                self.default = !self.default;
+            }
+        });
         let taken = self.name_taken();
         // Ctrl+Échap (ou Cmd+Échap) rend le clavier sans quitter la version, comme
         // sur les listes (retour du 07/11/2026 : on ne sortait pas du nom au clavier). Pris
@@ -854,23 +742,196 @@ impl Crop {
         if field.changed() {
             self.name_edited = true;
         }
-        // Enregistrer comme préréglage (rapport, nom, export) : la disquette, collée au nom
-        // (l'un ne va pas sans l'autre), grisée sans nom (retour du 07/11/2026).
-        let named = !self.name.trim().is_empty();
-        ui.add_enabled_ui(named, |ui| {
-            let size = ui.text_style_height(&egui::TextStyle::Body) + 6.0;
-            let (rect, response) = crate::marks::icon_button(
-                ui,
-                size,
-                &t!("crop-preset-save"),
-                &t!("crop-preset-save-tip"),
-            );
-            let color = ui.style().interact(&response).fg_stroke.color;
-            crate::marks::floppy(ui.painter(), rect.shrink(size * 0.22), color);
-            if response.clicked() {
-                *action = Some(BarAction::SavePreset);
+        // Rendu : celui sur lequel la version est cadrée, un réglage comme les autres
+        // (04/12/2026) ; une liste si la photo en a plusieurs.
+        heading(ui, &t!("crop-render"));
+        match renders {
+            [] => {}
+            [(_, name)] => {
+                ui.label(name.clone());
+            }
+            _ => {
+                let current = renders
+                    .iter()
+                    .find(|(s, _)| *s == self.source)
+                    .map_or_else(|| renders[0].1.clone(), |(_, n)| n.clone());
+                let mut chosen = None;
+                egui::ComboBox::from_id_salt("crop_render")
+                    .selected_text(current)
+                    .show_ui(ui, |ui| {
+                        for (source, name) in renders {
+                            if ui
+                                .selectable_label(*source == self.source, name.clone())
+                                .clicked()
+                            {
+                                chosen = Some(*source);
+                            }
+                        }
+                    });
+                if let Some(source) = chosen.filter(|s| *s != self.source) {
+                    *action = Some(BarAction::Render(source));
+                }
+            }
+        }
+        // Recadrage : le rapport dans une liste (retour du 07/11/2026 : plus lisible que
+        // sept boutons), puis l'orientation.
+        heading(ui, &t!("crop-section-frame"));
+        ui.horizontal(|ui| {
+            let mut chosen = None;
+            let mut typed = None;
+            let mut reset = false;
+            // `:` : la liste s'ouvre, son champ prend le clavier.
+            let focus_custom = self.focus == Some(Focus::CustomRatio);
+            if focus_custom && let Some(id) = self.ratio_list_id {
+                egui::Popup::open_id(ui.ctx(), id.with("popup"));
+            }
+            let list = egui::ComboBox::from_id_salt("crop_ratio")
+                .selected_text(ratio_name(self.ratio))
+                // Ouverte tant qu'on tape un rapport à soi : fermée par un choix ou un clic
+                // dehors (sinon, cliquer dans le champ la fermait).
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show_ui(ui, |ui| {
+                    // Ceux fournis, puis ceux ajoutés (`[versions] ratios`), sans doublon.
+                    for preset in ratio_list(ratios) {
+                        let on = preset.same_shape(self.ratio);
+                        // Dans l'orientation choisie (4:5 plutôt que 5:4) pour celui en cours,
+                        // les autres dans le sens de l'image (retour du 28/11/2026 : 9:16 sur
+                        // une photo verticale), celui qu'un clic donne.
+                        let shown = if on { self.ratio } else { self.natural(preset) };
+                        let mut item = ui.selectable_label(on, ratio_name(shown));
+                        let original = matches!(preset, Ratio::Original { .. });
+                        if original {
+                            item = item.on_hover_text(t!("crop-ratio-original-tip"));
+                        }
+                        if item.clicked() {
+                            // Ctrl / Cmd+clic sur « Original » : tout le cadre d'origine.
+                            if original && ui.input(|i| i.modifiers.command) {
+                                reset = true;
+                            } else {
+                                chosen = Some(preset);
+                            }
+                            ui.close();
+                        }
+                    }
+                    // Un rapport à soi (idée de l'utilisateur, 07/11/2026) : « 17:23 », « 1.91:1 »,
+                    // Entrée l'applique ; « + » l'ajoute à la liste, gardé dans la configuration.
+                    // Le mot « Personnalisé » en gris dans le champ (un titre à côté était
+                    // illisible).
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        let ok = Ratio::parse_custom(&self.custom);
+                        // Largeur fixe (07/11/2026 : celle « disponible » grandissait avec la
+                        // liste, qui s'élargissait à chaque image).
+                        let field = ui.add(
+                            egui::TextEdit::singleline(&mut self.custom)
+                                .desired_width(ui.spacing().combo_width)
+                                .hint_text(t!("crop-ratio-custom")),
+                        );
+                        if focus_custom {
+                            field.request_focus();
+                            self.focus = None;
+                        }
+                        let field = field.on_hover_text(t!("crop-ratio-custom-bad"));
+                        if ok.is_some()
+                            && field.lost_focus()
+                            && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                        {
+                            // Appliqué : la liste le montre, le champ se vide.
+                            typed = ok;
+                            self.custom.clear();
+                            ui.close();
+                        }
+                        let add = ui
+                            .add_enabled(ok.is_some(), egui::Button::new("+"))
+                            .on_hover_text(t!("crop-ratio-add-tip"));
+                        if add.clicked()
+                            && let Some(r) = ok
+                        {
+                            typed = Some(r);
+                            *action = Some(BarAction::AddRatio(r));
+                            self.custom.clear();
+                            ui.close();
+                        }
+                    });
+                });
+            self.ratio_list_id = Some(list.response.id);
+            // Un rapport tapé reste tel quel (l'orientation voulue) ; un de la liste, dans le
+            // sens de l'image.
+            if let Some(typed) = typed {
+                self.set_ratio(typed);
+            } else if let Some(preset) = chosen {
+                self.choose_ratio(preset);
+            }
+            if reset {
+                self.reset_frame();
+            }
+            // Orientation : une icône, le rectangle du cadre actuel (retour du 07/11/2026 :
+            // « Portrait » sur un cadre paysage, pour dire celle d'arrivée, déroutait) ; la
+            // bulle dit celle d'arrivée.
+            let value = self.ratio.value(self.aspect.unwrap_or(1.0));
+            let portrait = value.is_some_and(|r| r < 1.0);
+            let square = matches!(self.ratio, Ratio::Fixed(1, 1));
+            let can_turn = !matches!(self.ratio, Ratio::Free) && !square;
+            let size = ui.spacing().interact_size.y;
+            let turn = ui
+                .add_enabled(
+                    can_turn,
+                    egui::Button::new("").min_size(egui::vec2(size * 1.4, size)),
+                )
+                .on_hover_text(if portrait {
+                    t!("crop-turn-landscape")
+                } else {
+                    t!("crop-turn-portrait")
+                })
+                .on_disabled_hover_text(t!("crop-turn-none"));
+            orientation_icon(ui, &turn, portrait, square);
+            if turn.clicked() {
+                self.rotate();
             }
         });
+        // Morceaux : colonnes × lignes (13/11/2026) ; 3 × 1 une bande horizontale (carrousel
+        // Instagram), 1 × 3 une bande verticale, 3 × 3 une grille.
+        let width = ui.spacing().interact_size.y * 2.2;
+        heading(ui, &t!("crop-tiles-title"));
+        ui.horizontal(|ui| {
+            let mut tiles = self.tiles;
+            for (id, n, tip) in [
+                ("crop_tiles", &mut tiles.columns, &self.tiles_tip),
+                ("crop_tile_rows", &mut tiles.rows, &self.rows_tip),
+            ] {
+                if id == "crop_tile_rows" {
+                    ui.label("×");
+                }
+                egui::ComboBox::from_id_salt(id)
+                    .width(width)
+                    .selected_text(n.to_string())
+                    .show_ui(ui, |ui| {
+                        for k in 1..=Tiles::MAX {
+                            ui.selectable_value(n, k, k.to_string());
+                        }
+                    })
+                    .response
+                    .on_hover_text(tip);
+            }
+            self.set_tiles(tiles);
+        });
+        // Export : le préréglage d'export, facultatif.
+        heading(ui, &t!("crop-profile"));
+        let none = t!("crop-profile-none");
+        let current = self
+            .profile
+            .as_ref()
+            .and_then(|id| profiles.iter().find(|(p, _)| p == id))
+            .map_or(none.clone(), |(_, name)| name.clone());
+        egui::ComboBox::from_id_salt("crop_profile")
+            .selected_text(current)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.profile, None, none);
+                for (id, name) in profiles {
+                    ui.selectable_value(&mut self.profile, Some(id.clone()), name);
+                }
+            });
+        chosen_action
     }
 }
 
@@ -922,21 +983,6 @@ fn dashes(a: Pos2, b: Pos2, dash: f32) -> Vec<[Pos2; 2]> {
         t = end;
     }
     out
-}
-
-/// Dans une ligne qui passe à la ligne : passe à la suivante si le libellé `label` et un
-/// champ de largeur `width` qui le suit ne tiennent pas ensemble sur celle-ci.
-fn keep_together(ui: &mut Ui, label: &str, width: f32) {
-    let text = egui::WidgetText::from(label).into_galley(
-        ui,
-        Some(egui::TextWrapMode::Extend),
-        f32::INFINITY,
-        egui::TextStyle::Body,
-    );
-    let need = text.size().x + width + 3.0 * ui.spacing().item_spacing.x;
-    if ui.available_size_before_wrap().x < need {
-        ui.end_row();
-    }
 }
 
 /// Pointeur d'une poignée.

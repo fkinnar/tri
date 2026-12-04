@@ -125,6 +125,16 @@ L'interface ne fait que dessiner ; tout le calcul est ici.
   filtres et l'histogramme du panneau de droite disparaissent pendant l'édition (rien à filtrer sur une
   image ; l'histogramme vaut pour l'image entière, le faire suivre le cadre demanderait
   un histogramme RAW recalculé sur la zone, plus tard).
+- **Panneau de droite** (04/12/2026 : la barre du bas était pleine, le panneau vide
+  pendant l'édition) : une section **Version** en tête, avec le **nom** (et le signet de la version par défaut,
+  plein si elle l'est, un clic bascule ; gardé en modifiant celle qui l'était), le **rendu** (celui
+  sur lequel la version est cadrée, un réglage comme les autres : une liste quand la photo
+  en a plusieurs, JPEG boîtier ou LibRaw pour un RAW, le développement ou son JPEG
+  boîtier « avant » pour un développement ; `TriApp::crop_render`, le cadre garde sa
+  place relative), le **recadrage** et l'orientation, les **morceaux** et le préréglage
+  d'**export** (`Crop::panel`). La barre du bas ne garde que le préréglage de version et la
+  disquette, à droite contre Enregistrer / Supprimer / Annuler ; ce qui suit sur la barre décrit
+  l'avant. Les raccourcis ne changent pas.
 - **Échap** (ou Annuler) ramène là où la version a été commencée : la grille ou le plein
   écran (07/11/2026) ; enregistrée, elle est montrée en plein écran.
 - **Chaque partie au clavier** (07/11/2026) : `v` / `Maj+V` préréglage de version
