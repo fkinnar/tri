@@ -254,8 +254,9 @@ linked ones: a single frame to move, cuts always right.
   more / less, `g` / `Shift+G` one row (actions `core.version.tiles_next` / `tiles_prev`,
   `rows_next` / `rows_prev`); `0` (original frame) goes back to a single tile. The cuts
   are drawn on the frame. Proposed name: "4:5 × 2" for a horizontal strip, "1:1 3×3"
-  otherwise. Changing the number of tiles keeps the frame's area around its centre, like
-  a change of ratio.
+  otherwise. Changing the number of tiles takes the largest frame that fits, around the
+  current centre, like a change of ratio (feedback of 2026-12-04: 8 tiles then 1 left a
+  small strip).
 - **Export**: one file per tile, in reading order, numbered (`DSCF0001-Pano_1.jpg`,
   `DSCF0001-Pano_2.jpg`). The export preset's longest side applies **to one tile**
   (1080 × 1350 for Instagram); downscaling and sharpening are done tile by tile. Pixel
