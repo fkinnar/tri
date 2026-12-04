@@ -1722,6 +1722,12 @@ pub struct TriApp {
     auto_develop_pending: bool,
     /// Rendu des vignettes (#114, `[gui.grid] render`, `f d`).
     grid_render: crate::grid_render::GridRender,
+    /// Version montrée des photos qui en ont (#647, `[gui.grid] version`, `g v`) : en
+    /// grille, et en arrivant sur une photo en plein écran.
+    version_choice: tri::versions::Shown,
+    /// Photo du plein écran sur laquelle `version_choice` a été appliqué (une fois par
+    /// arrivée : Maj+V y change ensuite la version à l'écran).
+    version_arrived: Option<PathBuf>,
     /// Rendu des vignettes et filtre « développées » au dernier refiltrage
     /// ([`TriApp::shown_render`]) : un changement relance le lot de la grille.
     shown_render: (
@@ -3076,6 +3082,8 @@ impl TriApp {
             compare_from_view: false,
             auto_develop_pending: false,
             grid_render: gui.grid.render,
+            version_choice: gui.grid.version,
+            version_arrived: None,
             shown_render: (gui.grid.render, None),
             grid_levels: HashMap::new(),
             texture_levels: HashMap::new(),
@@ -3508,6 +3516,7 @@ impl TriApp {
             grid_info: Some(self.grid_info),
             grid_cell: Some(self.grid_cell),
             grid_render: Some(self.grid_render),
+            grid_version: Some(self.version_choice),
             panel_folded: Some({
                 let mut folded: Vec<String> = self.panel_folded.iter().cloned().collect();
                 folded.sort();
@@ -3625,6 +3634,9 @@ impl TriApp {
         if let Some(render) = s.grid_render {
             self.grid_render = render;
             self.sync_source();
+        }
+        if let Some(version) = s.grid_version {
+            self.version_choice = version;
         }
         self.palette_manual = s.palette_source;
         self.palette_follow_grid = s.palette_follow_grid.unwrap_or(true);
@@ -6351,7 +6363,15 @@ impl TriApp {
         self.subheading(ui, t!("panel-grid-sort"));
         self.control(ui, Control::Sort, Host::Panel);
         self.render_heading(ui);
-        self.control(ui, Control::Render, Host::Panel);
+        // Le rendu et la version montrée côte à côte (retour du 04/12/2026), à la ligne
+        // si le panneau est trop étroit.
+        ui.horizontal_wrapped(|ui| {
+            self.control(ui, Control::Render, Host::Panel);
+            self.control(ui, Control::Version, Host::Panel);
+        });
+        if self.shown_render() != self.grid_render {
+            ui.weak(t!("panel-grid-render-filtered"));
+        }
         // Piles : l'interrupteur, puis leurs réglages quand elles sont actives (retirées
         // dans les réglages, #564 : rien).
         if Action::StackMode.available() {
@@ -8670,7 +8690,10 @@ impl TriApp {
         // passant d'une image à l'autre) : elle dit le rendu à l'écran et en montre un
         // autre de la même photo.
         self.render_heading(ui);
-        self.view_render_control(ui);
+        ui.horizontal_wrapped(|ui| {
+            self.view_render_control(ui);
+            self.control(ui, Control::Version, Host::Panel);
+        });
         if !self.developers.is_empty() {
             self.view_developments(ui);
         }
@@ -9041,6 +9064,9 @@ impl TriApp {
     /// sinon le rendu affiché de toutes les photos change.
     fn show_render(&mut self, choice: crate::grid_render::GridRender) {
         use crate::grid_render::GridRender;
+        // Une version montrée impose son rendu (#647) : en choisir un autre montre l'image
+        // entière.
+        self.version_shown = None;
         let Some(file) = self.files.get(self.selected).cloned() else {
             return;
         };
@@ -14317,6 +14343,18 @@ impl TriApp {
     /// Fait de l'image sélectionnée la couverture de sa pile (la préférée), ou l'oublie
     /// si elle l'était ; une seule par pile, retenue dans les données de tri.
     fn choose_cover(&mut self) {
+        // Plein écran, une photo qui a des versions (#647) : la version montrée devient
+        // sa version par défaut (l'image entière : aucune). Une version montrée n'est que
+        // cela ; sur l'image entière, la couverture de la pile suit comme avant.
+        let on_version = self.mode == Mode::View
+            && self.files.get(self.selected).is_some_and(|f| {
+                self.version_shown
+                    .as_ref()
+                    .is_some_and(|(p, _)| *p == f.path)
+            });
+        if self.choose_default_version() && on_version {
+            return;
+        }
         // Un développement, ou une photo avec développements, piles de rafale inactives
         // (ou la pile de rafale réduite à cette photo) : le développement préféré, couverture
         // de la pile de la photo.
@@ -17131,6 +17169,15 @@ impl TriApp {
                 self.developed_on = !self.developed_on;
                 self.apply_filter();
             }
+            Action::ShownVersionNext => {
+                let all = tri::versions::Shown::ALL;
+                let i = all
+                    .iter()
+                    .position(|&s| s == self.version_choice)
+                    .unwrap_or(0);
+                self.set_version_choice(all[(i + 1) % all.len()]);
+            }
+            Action::ShownVersion(choice) => self.set_version_choice(choice),
             Action::GridRenderNext => {
                 let prev = self.grid_render.prev(&self.developers.engines());
                 self.change_render(prev);
@@ -19128,6 +19175,11 @@ impl TriApp {
     /// Change le rendu affiché (`r`, `Maj+R`), le dit dans la barre d'état, et redemande
     /// l'image du plein écran (zoomé, au même endroit).
     fn change_render(&mut self, render: crate::grid_render::GridRender) {
+        // Une version montrée impose son rendu (#647) : changer de rendu montre l'image
+        // entière.
+        if self.mode == Mode::View {
+            self.version_shown = None;
+        }
         self.set_grid_render(render);
         self.notice = Some((
             format!("{} : {}", t!("grid-render-tip"), render.name()),
@@ -19182,12 +19234,20 @@ impl TriApp {
         // Un développement montre son rendu (c'est lui), sauf « avant » (`b`) ; en
         // attendant le rendu, le JPEG boîtier.
         let development = tri::media::is_development(&file.path);
+        // Une version montrée l'est sur le rendu où elle a été faite (#647) : son cadre
+        // n'a de sens que là (un développement recadré n'a pas les dimensions du RAW).
+        let version = self.shown_version_source(file);
+        match version {
+            Some(Source::Developed) | None => {}
+            Some(source) => return source,
+        }
         if development && self.dev_before {
             return Source::Embedded;
         }
         // Mode « Couverture » : une photo dont la couverture choisie est elle-même, en JPEG
         // boîtier ou en rendu LibRaw (14/11/2026).
         if !development
+            && version.is_none()
             && file.kind == MediaKind::Raw
             && self.shown_render() == crate::grid_render::GridRender::Cover
         {
@@ -19197,7 +19257,7 @@ impl TriApp {
                 None => {}
             }
         }
-        if self.source != Source::Developed && !development {
+        if self.source != Source::Developed && !development && version.is_none() {
             return self.source;
         }
         let level = self.developed_level(&file.path);
@@ -19476,6 +19536,134 @@ impl TriApp {
         self.developed_sizes
             .insert(path.to_path_buf(), (stamp, size));
         size
+    }
+
+    /// Rendu de la version montrée de `file` en plein écran (#647), s'il y en a une.
+    fn shown_version_source(&self, file: &MediaFile) -> Option<Source> {
+        if self.mode != Mode::View || self.crop.is_some() {
+            return None;
+        }
+        let (path, index) = self.version_shown.as_ref()?;
+        if *path != file.path {
+            return None;
+        }
+        let version = self.versions.get(path)?.list.get(*index)?;
+        Some(version_source(version.source))
+    }
+
+    /// En arrivant sur une photo en plein écran, la version voulue par
+    /// [`TriApp::version_choice`] (#647) : l'image entière, la version par défaut ou la
+    /// dernière. Une fois par arrivée : Maj+V change ensuite la version à l'écran. Une
+    /// version déjà choisie pour cette photo (venue de la comparaison des versions, ou
+    /// tout juste enregistrée) reste. En grille, plus de version montrée : la prochaine
+    /// arrivée repart du choix.
+    fn arrive_version(&mut self) {
+        match self.mode {
+            Mode::View => {}
+            Mode::Grid => {
+                self.version_arrived = None;
+                self.version_shown = None;
+                return;
+            }
+            _ => return,
+        }
+        let Some(path) = self.files.get(self.selected).map(|f| f.path.clone()) else {
+            return;
+        };
+        if self.version_arrived.as_ref() == Some(&path) {
+            return;
+        }
+        self.version_arrived = Some(path.clone());
+        if self.crop.is_some() || self.version_shown.as_ref().is_some_and(|(p, _)| *p == path) {
+            return;
+        }
+        let pick = match self.version_choice {
+            tri::versions::Shown::Original => None,
+            choice => self.versions_of(&path).pick(choice),
+        };
+        if pick.is_some() || self.version_shown.is_some() {
+            self.version_shown = pick.map(|i| (path, i));
+            self.zoom = None;
+        }
+    }
+
+    /// Change la version montrée des photos qui en ont (#647) : la grille suit, et la
+    /// photo du plein écran prend aussitôt la sienne.
+    fn set_version_choice(&mut self, choice: tri::versions::Shown) {
+        if choice == self.version_choice {
+            return;
+        }
+        self.version_choice = choice;
+        self.version_arrived = None;
+        self.version_shown = None;
+        let label = t!(match choice {
+            tri::versions::Shown::Original => "version-shown-original",
+            tri::versions::Shown::Default => "version-shown-default",
+            tri::versions::Shown::Latest => "version-shown-latest",
+        });
+        self.notice = Some((format!("{} : {label}", t!("panel-version-shown")), false));
+        self.request_zoom();
+    }
+
+    /// Maj+Entrée (#647) : la version montrée devient la version par défaut de sa photo ;
+    /// sur l'image entière, plus de version par défaut. Annulable. Vrai si la photo a des
+    /// versions (le geste les concernait).
+    fn choose_default_version(&mut self) -> bool {
+        let Some(path) = self.files.get(self.selected).map(|f| f.path.clone()) else {
+            return false;
+        };
+        if self.mode != Mode::View || self.versions_of(&path).list.is_empty() {
+            return false;
+        }
+        let index = self
+            .version_shown
+            .as_ref()
+            .filter(|(p, _)| *p == path)
+            .map(|(_, i)| *i);
+        let convention = self.settings.xmp.sidecar;
+        let result = tri::versions::read(&path).and_then(|mut versions| {
+            let before = versions.items();
+            if !versions.set_default(index) {
+                return Ok(None);
+            }
+            let name = index
+                .and_then(|i| versions.list.get(i))
+                .map(|v| v.name.clone())
+                .unwrap_or_default();
+            tri::versions::write(&path, &versions, convention)?;
+            Ok(Some((before, versions.items(), name)))
+        });
+        match result {
+            Ok(Some((before, after, name))) => {
+                self.versions.remove(&path);
+                self.versions_epoch += 1;
+                self.history.push(tri::history::Step::Versions {
+                    image: path.clone(),
+                    before,
+                    after,
+                    change: tri::history::VersionChange::Default(name.clone()),
+                });
+                self.notice = Some((
+                    if name.is_empty() {
+                        t!("version-default-cleared")
+                    } else {
+                        t!("version-default-set", name = name)
+                    },
+                    false,
+                ));
+            }
+            Ok(None) => {
+                // Déjà elle : redit, sans rien écrire (« mettre en couverture si ce n'est
+                // déjà fait », comme les développements).
+                if let Some(name) =
+                    index.and_then(|i| self.versions_of(&path).list.get(i).map(|v| v.name.clone()))
+                {
+                    self.notice = Some((t!("version-default-set", name = name), false));
+                }
+            }
+            Err(e) => self.notice = Some((t!("crop-failed", error = e.to_string()), true)),
+        }
+        true
     }
 
     /// Version montrée en plein écran (image et version), s'il y en a une.
@@ -22408,6 +22596,10 @@ impl TriApp {
         let path = self.files[index].path.clone();
         // Réglages (#137) : lus en fond la première fois, la vignette suit.
         self.adjust_layers(&path);
+        // Une version à montrer (#647) : ses versions lues au plus tôt (en fond).
+        if self.version_choice != tri::versions::Shown::Original {
+            self.grid_versions(&path);
+        }
         let want = self.grid_level(index);
         let have = self.textures.get(&path).cloned();
         let have_level = self.texture_levels.get(&path).copied();
@@ -22476,8 +22668,38 @@ impl TriApp {
         have
     }
 
+    /// Version montrée par la vignette de `path` (#647), d'après la liste « Version
+    /// montrée » et ses versions déjà lues (en fond, [`TriApp::grid_versions`]).
+    fn grid_version(&self, path: &Path) -> Option<&tri::versions::Version> {
+        let versions = self.versions.get(path)?;
+        versions.list.get(versions.pick(self.version_choice)?)
+    }
+
+    /// Niveau du cache du rendu où `version` a été faite (#647) : une version est montrée
+    /// sur son rendu, quel que soit celui de la grille.
+    fn version_level(&self, file: &MediaFile, version: &tri::versions::Version) -> Level {
+        match version.source {
+            tri::versions::Source::Embedded => Level::Thumbnail,
+            tri::versions::Source::Raw if file.kind == MediaKind::Raw => Level::Standard,
+            tri::versions::Source::Raw => Level::Thumbnail,
+            tri::versions::Source::Developed => self.developed_level(&file.path),
+        }
+    }
+
     /// Niveau montré par la vignette `index` (lu dans les sidecars une fois).
     fn grid_level(&mut self, index: usize) -> Level {
+        // Une version montrée (#647) : son rendu, jamais retenu (le choix et les versions
+        // changent sans relire les sidecars) ; pas encore dans le cache, la vignette
+        // habituelle, entière (retour du 04/12/2026 : le repli sur le rendu LibRaw changeait
+        // les couleurs, sans recadrage).
+        let file = &self.files[index];
+        if let Some(level) = self
+            .grid_version(&file.path)
+            .map(|v| self.version_level(file, v))
+            && self.grid_render_ready(index, level)
+        {
+            return level;
+        }
         let file = &self.files[index];
         if let Some(&level) = self.grid_levels.get(&file.path) {
             return level;
@@ -27485,10 +27707,28 @@ impl TriApp {
             &self.status[index].thumbnail,
         ) {
             (Some(texture), _) => {
-                let size = texture.size_vec2();
+                // Version montrée (#647) : son cadre, quand la vignette est bien sur son
+                // rendu (en attendant ce rendu, l'image entière).
+                let crop = self
+                    .grid_version(&file.path)
+                    .filter(|v| {
+                        self.texture_levels.get(&file.path).copied()
+                            == Some(self.version_level(&file, v))
+                    })
+                    .map(|v| v.crop);
+                let mut size = texture.size_vec2();
+                let uv = match crop {
+                    Some(c) => {
+                        size = vec2(size.x * c.w as f32, size.y * c.h as f32);
+                        Rect::from_min_size(
+                            pos2(c.x as f32, c.y as f32),
+                            vec2(c.w as f32, c.h as f32),
+                        )
+                    }
+                    None => Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                };
                 let scale = (image_area.width() / size.x).min(image_area.height() / size.y);
                 let dest = Rect::from_center_size(image_area.center(), size * scale);
-                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
                 // Photo rejetée : estompée, comme dans Lightroom. Dossier injoignable
                 // (« Toutes les photos ») : grisée aussi.
                 let mut tint = match self.folder.notes.notes(&file.path).flag {
@@ -27688,9 +27928,21 @@ impl TriApp {
                 galley,
                 text_color,
             );
-            marks::crop_icon(painter, icon.shrink(side * 0.1), text_color);
+            // Une version montrée (#647) : l'icône allumée, son nom dans la bulle.
+            let shown = self.grid_version(&file.path).map(|v| v.name.clone());
+            let icon_color = if shown.is_some() {
+                Color32::from(colors.stack_mark)
+            } else {
+                text_color
+            };
+            let painter = ui.painter();
+            marks::crop_icon(painter, icon.shrink(side * 0.1), icon_color);
             let area = Rect::from_min_max(icon.min, pos2(caption_left - 4.0, icon.max.y));
-            let tip = t!("badge-versions", n = versions);
+            let mut tip = t!("badge-versions", n = versions);
+            if let Some(name) = shown {
+                tip.push('\n');
+                tip.push_str(&t!("badge-version-shown", name = name));
+            }
             let badge = ui.interact(
                 area.expand(2.0),
                 response.id.with("versions"),
@@ -30820,6 +31072,7 @@ impl eframe::App for TriApp {
         }
         steps.mark("fonds");
         self.handle_keys(&ctx);
+        self.arrive_version();
         self.sync_chosen_folders();
         self.loupe_wheel_input(&ctx);
         steps.mark("touches");
@@ -34985,6 +35238,7 @@ mod tests {
             source: tri::versions::Source::Embedded,
             profile: (name == "A").then(|| "web".to_string()),
             tiles: tri::versions::Tiles::ONE,
+            default: false,
         };
         let versions = tri::versions::Versions {
             list: vec![version("A"), version("B"), version("C"), version("D")],
@@ -35093,6 +35347,7 @@ mod tests {
             source,
             profile: None,
             tiles: tri::versions::Tiles::ONE,
+            default: false,
         };
         use tri::versions::Source as S;
         let versions = tri::versions::Versions {
@@ -35177,6 +35432,7 @@ mod tests {
             source: tri::versions::Source::Embedded,
             profile: None,
             tiles: tri::versions::Tiles::ONE,
+            default: false,
         };
         let versions = tri::versions::Versions {
             list: vec![version("A"), version("B")],
@@ -35241,6 +35497,7 @@ mod tests {
             source: tri::versions::Source::Embedded,
             profile: None,
             tiles: tri::versions::Tiles::ONE,
+            default: false,
         };
         let versions = tri::versions::Versions {
             list: vec![
@@ -35344,6 +35601,7 @@ mod tests {
             source: tri::versions::Source::Embedded,
             profile: Some("web".into()),
             tiles: tri::versions::Tiles::ONE,
+            default: false,
         };
         let versions = tri::versions::Versions {
             list: vec![version("Story"), version("Post")],
@@ -35398,6 +35656,7 @@ mod tests {
             source,
             profile: Some("web".into()),
             tiles: tri::versions::Tiles::ONE,
+            default: false,
         };
         let versions = tri::versions::Versions {
             list: vec![
@@ -35454,6 +35713,158 @@ mod tests {
     }
 
     #[test]
+    fn shift_enter_makes_the_shown_version_the_default_one_shown_on_arrival() {
+        // #647 (04/12/2026) : en revenant sur une photo, on retombait sur l'image entière ;
+        // Maj+Entrée sur une version ne faisait rien. La liste « Version montrée » : image
+        // entière, version par défaut (Maj+Entrée), dernière ; grille et plein écran.
+        use tri::versions::Shown;
+        let (mut h, dir) = harness();
+        h.run_steps(3);
+        let image = dir.path().join("photos").join("img1.jpg");
+        let version = |name: &str, x: f64| tri::versions::Version {
+            name: name.into(),
+            crop: [x, 0.0, 0.5, 0.5].into(),
+            ratio: tri::versions::Ratio::Free,
+            source: tri::versions::Source::Embedded,
+            profile: None,
+            tiles: tri::versions::Tiles::ONE,
+            default: false,
+        };
+        let versions = tri::versions::Versions {
+            list: vec![version("Story", 0.0), version("Post", 0.5)],
+            unknown: Vec::new(),
+        };
+        tri::versions::write(&image, &versions, tri::xmp::Convention::Darktable).unwrap();
+        h.state_mut().versions.clear();
+        let index = h
+            .state()
+            .files
+            .iter()
+            .position(|f| f.path == image)
+            .unwrap();
+        let other = (index + 1) % h.state().files.len();
+        h.state_mut().select(index);
+        act(&mut h, Action::Open);
+        assert_eq!(h.state().mode, Mode::View);
+        // Image entière par défaut : comme avant.
+        assert_eq!(h.state().version_choice, Shown::Original);
+        assert_eq!(h.state().version_shown, None);
+        // Maj+V : Story ; Maj+Entrée : elle devient la version par défaut (sidecar, annulable).
+        act(&mut h, Action::VersionNext);
+        assert_eq!(h.state().version_shown, Some((image.clone(), 0)));
+        act(&mut h, Action::StackChoose);
+        assert_eq!(
+            tri::versions::read(&image).unwrap().default_index(),
+            Some(0)
+        );
+        assert_eq!(
+            h.state().version_shown,
+            Some((image.clone(), 0)),
+            "elle reste"
+        );
+        // Version par défaut : ailleurs puis retour, Story revient.
+        act(&mut h, Action::ShownVersion(Shown::Default));
+        assert_eq!(h.state().version_choice, Shown::Default);
+        h.state_mut().select(other);
+        h.run_steps(2);
+        h.state_mut().select(index);
+        h.run_steps(2);
+        assert_eq!(h.state().version_shown, Some((image.clone(), 0)));
+        // Dernière : Post, et une photo sans version montre l'image entière.
+        act(&mut h, Action::ShownVersionNext);
+        assert_eq!(h.state().version_choice, Shown::Latest);
+        assert_eq!(h.state().version_shown, Some((image.clone(), 1)));
+        h.state_mut().select(other);
+        h.run_steps(2);
+        assert_eq!(h.state().version_shown, None);
+        // Maj+V sur la photo ne se fait pas écraser à l'image suivante.
+        h.state_mut().select(index);
+        h.run_steps(2);
+        act(&mut h, Action::VersionNext);
+        assert_eq!(
+            h.state().version_shown,
+            None,
+            "après Post : l'image entière"
+        );
+        h.run_steps(2);
+        assert_eq!(h.state().version_shown, None);
+        // Maj+Entrée sur l'image entière : plus de version par défaut ; défait : Story.
+        act(&mut h, Action::StackChoose);
+        assert_eq!(tri::versions::read(&image).unwrap().default_index(), None);
+        act(&mut h, Action::Undo);
+        assert_eq!(
+            tri::versions::read(&image).unwrap().default_index(),
+            Some(0)
+        );
+        // Grille : la vignette montre la version (son cadre), l'icône allumée.
+        act(&mut h, Action::ShownVersion(Shown::Default));
+        press(&mut h, Key::Escape, Modifiers::NONE);
+        h.run_steps(3);
+        assert_eq!(h.state().mode, Mode::Grid);
+        assert_eq!(h.state().version_shown, None);
+        run_until(&mut h, |app| app.versions.contains_key(&image));
+        assert_eq!(
+            h.state().grid_version(&image).map(|v| v.name.clone()),
+            Some("Story".to_string())
+        );
+        assert_eq!(h.state_mut().grid_level(index), Level::Thumbnail);
+        h.run_steps(2);
+        assert!(
+            h.query_all_by_label_contains(&t!("badge-version-shown", name = "Story"))
+                .next()
+                .is_some()
+        );
+        // Image entière : plus de version dans la grille.
+        act(&mut h, Action::ShownVersion(Shown::Original));
+        assert!(h.state().grid_version(&image).is_none());
+    }
+
+    #[test]
+    fn a_shown_version_brings_its_own_render() {
+        // #647 : une version est montrée sur le rendu où elle a été faite, quel que soit
+        // le rendu choisi ; en choisir un autre montre l'image entière.
+        let (mut h, dir) = harness();
+        h.run_steps(3);
+        let image = dir.path().join("photos").join("img0.jpg");
+        let versions = tri::versions::Versions {
+            list: vec![tri::versions::Version {
+                name: "Post".into(),
+                crop: [0.0, 0.0, 0.5, 0.5].into(),
+                ratio: tri::versions::Ratio::Free,
+                source: tri::versions::Source::Developed,
+                profile: None,
+                tiles: tri::versions::Tiles::ONE,
+                default: false,
+            }],
+            unknown: Vec::new(),
+        };
+        tri::versions::write(&image, &versions, tri::xmp::Convention::Darktable).unwrap();
+        h.state_mut().versions.clear();
+        h.state_mut().select(0);
+        act(&mut h, Action::Open);
+        let file = h.state().files[0].clone();
+        assert_eq!(h.state().shown_version_source(&file), None);
+        act(&mut h, Action::VersionNext);
+        assert_eq!(
+            h.state().shown_version_source(&file),
+            Some(Source::Developed)
+        );
+        act(&mut h, Action::ToggleSource);
+        assert_eq!(
+            h.state().version_shown,
+            None,
+            "un autre rendu : l'image entière"
+        );
+        // Grille, son rendu (développé) absent du cache : la vignette habituelle, pas un
+        // rendu de repli (retour du 04/12/2026 : le rendu LibRaw, couleurs changées).
+        act(&mut h, Action::ShownVersion(tri::versions::Shown::Latest));
+        press(&mut h, Key::Escape, Modifiers::NONE);
+        h.run_steps(3);
+        assert!(h.state().grid_version(&image).is_some());
+        assert_eq!(h.state_mut().grid_level(0), Level::Thumbnail);
+    }
+
+    #[test]
     fn the_export_dialog_can_export_the_versions_instead() {
         // Retour du 16/11/2026 : Ctrl+E sur des images à versions réexportait les images
         // entières. Case « Exporter les versions » : chacune avec son préréglage (la boîte
@@ -35469,6 +35880,7 @@ mod tests {
             source: tri::versions::Source::Embedded,
             profile: profile.map(Into::into),
             tiles: tri::versions::Tiles::ONE,
+            default: false,
         };
         let versions = tri::versions::Versions {
             list: vec![version("Story", Some("edit")), version("Post", None)],
@@ -41019,6 +41431,7 @@ mod tests {
             source: tri::versions::Source::Embedded,
             profile: None,
             tiles: tri::versions::Tiles::ONE,
+            default: false,
         };
         let shown = |h: &mut Harness<'_, TriApp>, v: &tri::versions::Version| {
             h.state_mut().shown_resolution(&ctx, &file, Some(v))
@@ -42189,7 +42602,10 @@ mod tests {
         press(&mut h, Key::X, CMD);
         assert!(h.state().file_dialog.is_none());
         assert!(dir.path().join("photos/img0.jpg").exists());
-        click_settled(&mut h, &t!("panel-grid-files-allow"));
+        // Par l'accessibilité : la case est sous le bord de la fenêtre de test (la liste
+        // « Version montrée », #647, l'y a poussée).
+        h.get_by_label(&t!("panel-grid-files-allow"))
+            .click_accesskit();
         h.run_steps(2);
         assert!(h.state().settings.files.allow_actions);
         let written = std::fs::read_to_string(&config).unwrap();
@@ -52501,6 +52917,7 @@ mod tests {
             source: tri::versions::Source::Embedded,
             profile: None,
             tiles: tri::versions::Tiles::ONE,
+            default: false,
         });
         tri::versions::write(&image, &versions, tri::xmp::Convention::Darktable).unwrap();
         // Une version changée dans tri : recomptée.

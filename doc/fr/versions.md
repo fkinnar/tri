@@ -25,7 +25,8 @@ acceptés dans `[keys]` (`actions::renamed_id`). Noms internes du code (`crop.rs
 - Une version a un **nom**, un **cadre**, un **rapport**, et en option un **profil
   d'export**. Celui-ci pré-remplit seulement la boîte d'export, qui reste modifiable.
 - Grille : un **badge** (« 3 versions ») sur la vignette, pas une vignette par version,
-  pour ne pas surcharger la grille.
+  pour ne pas surcharger la grille. Depuis #647, la vignette peut montrer **une** version
+  de la photo (la version par défaut ou la dernière, voir « Version montrée » plus bas).
 - Recadrage : la photo en grand, le cadre réglable (libre ou à rapport fixe) et un **voile
   gris translucide** autour. Rapport et orientation se règlent **à la souris aussi**.
   Raccourcis selon le profil : flèches (classique), `hjkl` (vim).
@@ -38,7 +39,9 @@ acceptés dans `[keys]` (`actions::renamed_id`). Noms internes du code (`crop.rs
   `Fixed(w, h)`, où l'orientation est l'ordre (4:5 portrait, 5:4 paysage). Rapports proposés
   (`PRESETS`) : libre, original, 1:1, 5:4, 3:2, 16:9, 4:3. `rotated` change l'orientation.
 - `Version` : `name`, `crop`, `ratio`, `source`, `profile` (facultatif), `tiles`
-  (morceaux, voir plus bas ; écrit seulement s'il y en a plusieurs).
+  (morceaux, voir plus bas ; écrit seulement s'il y en a plusieurs), `default` (version
+  par défaut de la photo, #647 ; écrit seulement pour elle, une seule par photo :
+  `Versions::set_default`).
 - `Tiles` : le cadre coupé en `columns` × `rows` morceaux égaux ; `Frame` : le rapport d'un
   morceau et le dallage, la forme que la géométrie garde (un `Ratio` seul est un cadre d'un
   seul morceau).
@@ -62,6 +65,12 @@ L'interface ne fait que dessiner ; tout le calcul est ici.
 
 ## Stockage
 
+- **Sidecar partagé** (retour du 04/12/2026) : une photo et son développement darktable
+  principal (`IMG.RAF` et `IMG@dt.RAF`) ont le même sidecar, `IMG.RAF.xmp`, donc la même
+  liste. Chacun n'y voit que les siennes (`versions::read`) : le développement celles
+  cadrées sur un rendu développé (`source = developed`), la photo les autres ; celles de
+  l'autre sont réécrites telles quelles. Avant, les versions faites sur le développement
+  apparaissaient aussi sur la photo, sur un rendu qu'elle n'a pas.
 - Dans le sidecar XMP de la photo, liste `tri:Versions` (espace de noms `urn:tri:xmp:1.0`) :
   un `rdf:Seq` dont chaque élément est un **objet JSON** (`serde_json`). Exemple :
 
@@ -178,6 +187,41 @@ L'interface ne fait que dessiner ; tout le calcul est ici.
   même.
 - Export d'une version sans profil : le profil choisi, sinon le premier profil JPEG (Web
   par défaut), plutôt qu'un TIFF de retouche.
+
+## Version montrée et version par défaut (#647)
+
+Décidé le 04/12/2026 avec l'utilisateur. Avant, en revenant sur une photo, on retombait
+sur l'image entière, et retrouver au clavier la version qu'on venait de créer n'était pas
+évident ; Maj+Entrée sur une version ne faisait rien. À l'usage, ne jamais voir les
+versions dans la grille était bizarre.
+
+- Une **source** dit *quel rendu* on regarde (JPEG boîtier, LibRaw, un développement) ;
+  une **version** dit *quel cadre* on lui applique. Le plein écran les séparait déjà (`b`,
+  Maj+V) ; la grille n'avait que la source. D'où une liste **« Version montrée »**, à côté
+  du rendu affiché (sections « Grille » et « Vue » du panneau de droite,
+  `<core.view.version>` : `g v`, réglage `[gui.grid] version`, retenu d'une session à
+  l'autre) :
+  - **Image entière** (comme avant, par défaut) ;
+  - **Version par défaut** : celle choisie par `<core.stack.choose>` (Maj+Entrée) ;
+  - **Dernière version** : la dernière créée (`Versions::pick`).
+  Une photo sans la version voulue montre l'image entière.
+- **Grille** : la vignette montre le cadre de cette version (découpé dans la vignette déjà
+  en cache, sans autre rendu), l'icône des versions allumée et son nom dans la bulle.
+- **Plein écran** : en arrivant sur une photo, la version voulue (`TriApp::arrive_version`,
+  une fois par arrivée : Maj+V change ensuite la version à l'écran, et une version tout
+  juste enregistrée ou venue de la comparaison reste). En « Dernière version », revenir
+  sur la photo précédente ramène donc sur la version qu'on vient d'y créer.
+- **Maj+Entrée** sur une version montrée : elle devient la **version par défaut** de sa
+  photo (champ `default` du sidecar, annulable) ; sur l'image entière, plus de version par
+  défaut, et la couverture de la pile suit comme avant (Maj+Entrée garde son rôle sur une
+  photo ou un développement).
+- **Une version impose son rendu** : elle est cadrée sur un rendu précis (un développement
+  darktable recadré n'a pas les dimensions du RAW). Montrée, elle l'est sur ce rendu, quel
+  que soit le rendu choisi (`TriApp::shown_version_source`, niveau
+  `TriApp::version_level` en grille) ; choisir un autre rendu (`r`, la liste) montre
+  l'image entière. Dans la grille, tant que ce rendu n'est pas dans le cache (LibRaw pas
+  encore calculé, développement à faire), la vignette montre l'image entière, avec son
+  badge.
 
 ## Comparaison des versions (#393)
 

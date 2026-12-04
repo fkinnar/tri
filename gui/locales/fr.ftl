@@ -129,6 +129,10 @@ action-core-view-render-rapidraw = Rendu affiché : RapidRAW
 action-core-view-render-rawtherapee = Rendu affiché : RawTherapee
 action-core-view-render-art = Rendu affiché : ART
 action-core-view-render-libraw = Rendu affiché : rendu RAW (LibRaw)
+action-core-view-version = Version montrée suivante (image entière, par défaut, dernière)
+action-core-view-version-original = Version montrée : image entière
+action-core-view-version-default = Version montrée : version par défaut
+action-core-view-version-latest = Version montrée : dernière version
 action-core-filter-sort = Ordre suivant : nom, date de prise de vue, date de modification, étoiles, couleur, drapeau
 action-core-filter-sort_reverse = Inverser l'ordre (croissant / décroissant)
 action-core-filter-sort_by-name = Trier par nom
@@ -941,6 +945,7 @@ badge-versions = { $n ->
     [one] 1 version ; clic : la voir à côté des autres (comparaison des versions)
    *[other] { $n } versions ; clic : les voir côte à côte (comparer, exporter, modifier)
 }
+badge-version-shown = Montrée : « { $name } », sur le rendu où elle a été faite
 help-title = Raccourcis
 help-search-hint = Rechercher (ex. « pnd », « etoile 3 »)…
 help-commands = Ligne de commande
@@ -1866,6 +1871,13 @@ panel-view-review-tip = Coché : { $nav } passent par chaque développement d'un
 panel-grid-render = Rendu affiché
 panel-render-tip = Le même en grille et en plein écran : chaque photo dans ce rendu, sinon son rendu RAW (une image plate reste elle-même).
 panel-grid-render-filtered = Pour l'instant, le filtre « Développées » choisit le rendu.
+panel-version-shown = Version montrée
+panel-version-shown-tip = Version montrée, pour les photos qui ont des versions : l'image entière, la version par défaut (<core.stack.choose> sur une version) ou la dernière créée. Une version est montrée sur le rendu où elle a été faite.
+version-shown-original = Image entière
+version-shown-default = Version par défaut
+version-shown-latest = Dernière version
+version-default-set = « { $name } » : version par défaut
+version-default-cleared = Plus de version par défaut : l'image entière
 panel-grid-sort = Tri
 panel-grid-stacks = Piles
 panel-grid-stacks-on = Empiler automatiquement

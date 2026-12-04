@@ -63,6 +63,9 @@ pub struct DisplayState {
     pub grid_cell: Option<f32>,
     /// Rendu des vignettes (barre des filtres, `f d`, #114).
     pub grid_render: Option<crate::grid_render::GridRender>,
+    /// Version montrée des photos qui en ont (#647, `g v`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_version: Option<tri::versions::Shown>,
     /// Sections repliées du panneau de droite (« filters », « grid »…), 27/10/2026.
     pub panel_folded: Option<Vec<String>>,
     /// Source des palettes de couleurs (#492) ; absente : aucune (pas de calcul).

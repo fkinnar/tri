@@ -244,6 +244,7 @@ impl Crop {
             source: self.source,
             profile: self.profile.clone(),
             tiles: self.tiles,
+            default: false,
         }
     }
 

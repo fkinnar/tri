@@ -742,6 +742,11 @@ pub struct Version {
     /// identiques).
     #[serde(default, skip_serializing_if = "Tiles::is_one")]
     pub tiles: Tiles,
+    /// Version par défaut de la photo (#647, 04/12/2026) : celle que montrent la grille et
+    /// le plein écran en mode « Par défaut », choisie par Maj+Entrée. Une seule par photo
+    /// ([`Versions::set_default`]) ; non écrit quand faux.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub default: bool,
 }
 
 impl Version {
@@ -754,13 +759,62 @@ impl Version {
     }
 }
 
+/// Version montrée d'une photo dans la grille et en arrivant sur elle en plein écran
+/// (#647, décidé le 04/12/2026) : l'image entière, sa version par défaut, ou sa dernière
+/// version ; une photo sans la version voulue montre l'image entière.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Shown {
+    /// L'image entière (comme avant #647).
+    #[default]
+    Original,
+    /// La version par défaut (Maj+Entrée).
+    Default,
+    /// La dernière version créée.
+    Latest,
+}
+
+impl Shown {
+    /// Tous les choix, dans l'ordre des listes.
+    pub const ALL: [Shown; 3] = [Shown::Original, Shown::Default, Shown::Latest];
+
+    /// Identifiant du fichier de configuration.
+    pub fn id(self) -> &'static str {
+        match self {
+            Shown::Original => "original",
+            Shown::Default => "default",
+            Shown::Latest => "latest",
+        }
+    }
+
+    /// Depuis l'identifiant du fichier de configuration.
+    pub fn from_id(id: &str) -> Option<Shown> {
+        Shown::ALL.into_iter().find(|s| s.id() == id)
+    }
+}
+
+impl Serialize for Shown {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.id())
+    }
+}
+
+impl<'de> Deserialize<'de> for Shown {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let id = String::deserialize(d)?;
+        Shown::from_id(&id).ok_or_else(|| {
+            serde::de::Error::custom(format!("« {id} » : original, default ou latest attendu"))
+        })
+    }
+}
+
 /// Les versions d'une photo, dans l'ordre, et les éléments illisibles gardés tels quels.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Versions {
     /// Versions lues.
     pub list: Vec<Version>,
-    /// Éléments illisibles (écrits par une version plus récente de `tri` ?), réécrits
-    /// tels quels à la fin de la liste.
+    /// Éléments gardés tels quels, réécrits à la fin de la liste : illisibles (écrits par
+    /// une version plus récente de `tri` ?), ou versions de l'autre image qui partage le
+    /// sidecar (une photo et son développement darktable principal, [`read`]).
     pub unknown: Vec<String>,
 }
 
@@ -798,6 +852,35 @@ impl Versions {
         free_name(base, |n| self.name_taken(n))
     }
 
+    /// Rang de la version par défaut, s'il y en a une (#647).
+    pub fn default_index(&self) -> Option<usize> {
+        self.list.iter().position(|v| v.default)
+    }
+
+    /// Fait de la version n° `index` la version par défaut de la photo, ou d'aucune
+    /// (`None`, l'original) ; les autres perdent ce rôle. Vrai si quelque chose a changé.
+    pub fn set_default(&mut self, index: Option<usize>) -> bool {
+        let index = index.filter(|&i| i < self.list.len());
+        let mut changed = false;
+        for (i, v) in self.list.iter_mut().enumerate() {
+            let on = Some(i) == index;
+            changed |= v.default != on;
+            v.default = on;
+        }
+        changed
+    }
+
+    /// Rang de la version à montrer selon `choice` (#647) : aucune pour l'original, la
+    /// version par défaut, ou la dernière créée (les versions sont gardées dans l'ordre
+    /// de création).
+    pub fn pick(&self, choice: Shown) -> Option<usize> {
+        match choice {
+            Shown::Original => None,
+            Shown::Default => self.default_index(),
+            Shown::Latest => self.list.len().checked_sub(1),
+        }
+    }
+
     /// Les autres versions que la n° `index` (pour juger d'un nom pendant qu'on la modifie).
     pub fn without(&self, index: Option<usize>) -> Versions {
         let mut others = self.clone();
@@ -809,11 +892,47 @@ impl Versions {
 }
 
 /// Versions de `image`, lues dans son sidecar (aucune sans sidecar).
+///
+/// Une photo et son développement darktable principal (`IMG.RAF` et `IMG@dt.RAF`)
+/// partagent le sidecar `IMG.RAF.xmp`, donc la liste `tri:Versions` (retour du
+/// 04/12/2026 : les versions faites sur le développement apparaissaient aussi sur la
+/// photo, sur un rendu qu'elle n'a pas). Chacune n'y voit que les siennes : le
+/// développement celles cadrées sur un rendu développé, la photo les autres ; celles de
+/// l'autre restent dans [`Versions::unknown`], réécrites telles quelles par [`write`].
 pub fn read(image: &Path) -> Result<Versions, xmp::XmpError> {
-    Ok(Versions::from_items(&xmp::read_list_of(
-        image,
-        xmp::VERSIONS,
-    )?))
+    let mut versions = Versions::from_items(&xmp::read_list_of(image, xmp::VERSIONS)?);
+    if let Some(developed) = shared_with_development(image) {
+        let (mine, theirs): (Vec<Version>, Vec<Version>) = versions
+            .list
+            .into_iter()
+            .partition(|v| (v.source == Source::Developed) == developed);
+        versions.list = mine;
+        let mut others: Vec<String> = theirs
+            .iter()
+            .map(|v| serde_json::to_string(v).expect("version sérialisable"))
+            .collect();
+        others.append(&mut versions.unknown);
+        versions.unknown = others;
+    }
+    Ok(versions)
+}
+
+/// `image` partage son sidecar avec l'autre moitié d'une paire photo / développement
+/// darktable principal : `Some(true)` pour le développement (ses versions sont sur un
+/// rendu développé), `Some(false)` pour la photo ; `None` sinon (clone, autre logiciel,
+/// autre convention de sidecar, développements pas encore connus).
+fn shared_with_development(image: &Path) -> Option<bool> {
+    use crate::develop::Engine;
+    use crate::developments::{self, Copy};
+    let main =
+        |d: &developments::Development| d.engine == Engine::Darktable && d.copy == Copy::Main;
+    if let Some(d) = developments::get(image) {
+        return main(&d).then_some(true);
+    }
+    developments::of(image)
+        .iter()
+        .any(|d| main(d) && d.sidecar == xmp::sidecar_path(image, Convention::Darktable))
+        .then_some(false)
 }
 
 /// Les images de `images` qui ont au moins une version, d'après leurs sidecars (résumé
@@ -864,6 +983,86 @@ mod tests {
         let turned = left.largest_around(Ratio::Fixed(9, 16), aspect);
         assert_eq!(turned.x, 0.0);
         assert!((turned.h - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_photo_and_its_darktable_development_keep_their_own_versions() {
+        // Retour du 04/12/2026 (#648) : `IMG.RAF` et `IMG@dt.RAF` partagent `IMG.RAF.xmp` ;
+        // les versions du développement apparaissaient sur la photo, sans leur rendu.
+        let dir = tempfile::tempdir().unwrap();
+        let photo = dir.path().join("B.RAF");
+        let sidecar = dir.path().join("B.RAF.xmp");
+        let darktable = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:darktable="http://darktable.sf.net/" darktable:history_end="1"/></rdf:RDF></x:xmpmeta>"#;
+        std::fs::write(&sidecar, darktable).unwrap();
+        let development = crate::developments::Development {
+            engine: crate::develop::Engine::Darktable,
+            copy: crate::developments::Copy::Main,
+            photo: photo.clone(),
+            sidecar: sidecar.clone(),
+        };
+        crate::developments::register(&development);
+        let dev = development.path();
+        let version = |name: &str, source| Version {
+            name: name.into(),
+            crop: Rect::FULL,
+            ratio: Ratio::Free,
+            source,
+            profile: None,
+            tiles: Tiles::ONE,
+            default: false,
+        };
+        // Une version de chaque, écrites par chacun : l'autre n'en perd rien.
+        let mut mine = read(&dev).unwrap();
+        mine.list.push(version("Story", Source::Developed));
+        write(&dev, &mine, Convention::Darktable).unwrap();
+        let mut theirs = read(&photo).unwrap();
+        assert!(theirs.list.is_empty(), "pas celle du développement");
+        theirs.list.push(version("Post", Source::Embedded));
+        write(&photo, &theirs, Convention::Darktable).unwrap();
+        let names = |v: Versions| v.list.into_iter().map(|v| v.name).collect::<Vec<_>>();
+        assert_eq!(names(read(&dev).unwrap()), ["Story"]);
+        assert_eq!(names(read(&photo).unwrap()), ["Post"]);
+        // Supprimer celle de la photo garde celle du développement.
+        let mut theirs = read(&photo).unwrap();
+        theirs.list.clear();
+        write(&photo, &theirs, Convention::Darktable).unwrap();
+        assert_eq!(names(read(&dev).unwrap()), ["Story"]);
+        assert!(read(&photo).unwrap().list.is_empty());
+    }
+
+    #[test]
+    fn one_default_version_at_most_and_the_shown_one_follows_the_choice() {
+        let version = |name: &str| Version {
+            name: name.into(),
+            crop: Rect::FULL,
+            ratio: Ratio::Free,
+            source: Source::Embedded,
+            profile: None,
+            tiles: Tiles::ONE,
+            default: false,
+        };
+        let mut versions = Versions::default();
+        assert_eq!(versions.pick(Shown::Latest), None);
+        versions.list = vec![version("Story"), version("Post"), version("Print")];
+        assert_eq!(versions.pick(Shown::Original), None);
+        assert_eq!(versions.pick(Shown::Default), None, "pas encore choisie");
+        assert_eq!(versions.pick(Shown::Latest), Some(2));
+        assert!(versions.set_default(Some(0)));
+        assert!(versions.set_default(Some(1)));
+        assert!(!versions.set_default(Some(1)), "déjà elle");
+        assert_eq!(versions.default_index(), Some(1));
+        assert_eq!(versions.list.iter().filter(|v| v.default).count(), 1);
+        assert_eq!(versions.pick(Shown::Default), Some(1));
+        // Écrit seulement pour elle, et relu.
+        let items = versions.items();
+        assert!(!items[0].contains("default"), "{}", items[0]);
+        assert!(items[1].contains("\"default\":true"), "{}", items[1]);
+        assert_eq!(Versions::from_items(&items).default_index(), Some(1));
+        assert!(versions.set_default(None));
+        assert_eq!(versions.default_index(), None);
+        for s in Shown::ALL {
+            assert_eq!(Shown::from_id(s.id()), Some(s));
+        }
     }
 
     #[test]
@@ -1020,6 +1219,7 @@ mod tests {
             source: Source::Embedded,
             profile: None,
             tiles: Tiles::ONE,
+            default: false,
         };
         let one = serde_json::to_string(&v).unwrap();
         assert!(!one.contains("tiles"), "{one}");
@@ -1085,6 +1285,7 @@ mod tests {
             source: Source::Developed,
             profile: None,
             tiles: Tiles::ONE,
+            default: false,
         });
         write(&with, &versions, Convention::Darktable).unwrap();
         // Des notes seules ne font pas une version.
@@ -1110,6 +1311,7 @@ mod tests {
             source: Source::Developed,
             profile: Some("web".into()),
             tiles: Tiles::ONE,
+            default: false,
         });
         versions.unknown.push(r#"{"futur":true}"#.into());
         let sidecar = write(&image, &versions, Convention::Darktable).unwrap();

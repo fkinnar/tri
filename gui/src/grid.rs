@@ -123,6 +123,8 @@ pub fn navigate(
         | Action::FilterKind(_)
         | Action::GridRenderNext
         | Action::Render(_)
+        | Action::ShownVersionNext
+        | Action::ShownVersion(_)
         | Action::ToggleFilterBar
         | Action::ToggleRatingBar
         | Action::ToggleImageInfo

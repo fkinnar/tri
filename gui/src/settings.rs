@@ -750,6 +750,11 @@ pub struct GridSettings {
     /// `latest` (le dernier développement, sinon LibRaw), `camera` (JPEG boîtier) ou
     /// `libraw`.
     pub cover_default: crate::grid_render::CoverDefault,
+    /// Version montrée des photos qui en ont (#647) : `original` (l'image entière),
+    /// `default` (la version par défaut, Maj+Entrée) ou `latest` (la dernière créée) ;
+    /// grille et arrivée sur une photo en plein écran. Changée à la volée (section « Vue »
+    /// ou « Grille », `g v`), retenue d'une session à l'autre.
+    pub version: tri::versions::Shown,
     /// Développements que la grille montre mais pas encore rendus : en fond (`auto`), ou
     /// seulement sur demande (`manual`, Ctrl+Maj+B).
     pub develop: crate::grid_render::GridDevelop,
@@ -793,6 +798,7 @@ impl Default for GridSettings {
             search_min_width: 80.0,
             render: crate::grid_render::GridRender::Embedded,
             cover_default: crate::grid_render::CoverDefault::Latest,
+            version: tri::versions::Shown::Original,
             develop: crate::grid_render::GridDevelop::Auto,
             render_poll_ms: 1000,
         }

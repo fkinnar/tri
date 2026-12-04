@@ -989,7 +989,8 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   d'après (boutons ↑ ↓ à côté de ‹ ›), « pile : 3 / 12 » dans la barre d'état. **La
   préférée** : Entrée en mode pile, ou `Maj+Entrée`, fait de l'image la couverture de sa
   pile, séparée des notes (une par pile, retenue : `choices.json` des données du dossier ;
-  la rechoisir l'oublie).
+  la rechoisir l'oublie). En plein écran, sur une **version** montrée, `Maj+Entrée` en
+  fait la version par défaut de la photo (#647, voir `versions.md`).
 - **Panneaux au clavier, façon tmux** (18/10/2026, `actions::Scope`) : le leader
   (`[gui] leader`, `Ctrl+B` par défaut) puis `h` / `l` (ou ← / →) donne le clavier au
   panneau de gauche / de droite, `o` au suivant (leader puis `b` : signaler un problème,
