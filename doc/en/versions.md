@@ -156,10 +156,10 @@ The interface only draws; all the computation is here.
   - Enter to save, Esc to abandon.
 
   The keyboard step: `[gui.crop] step`. Everything is configurable in `[keys]`.
-- **Versions** of an image in full screen: a "Versions: Original ▾" list on the notes
-  line (issue #5, 2026-10-22: on a line of their own, they came and went with the image
-  and changed its size; chips at the end of the line were covered by the icons on the
-  right on a narrow screen):
+- **Versions** of an image in full screen: a "Versions: Original ▾" list, on the notes
+  line until 2026-12-04, then in the right panel under the shown render ("A single
+  list", below; issue #5, 2026-10-22: on a line of their own, they came and went with
+  the image and changed its size):
   - "Original" then one entry per version;
   - for the version shown: Edit (reopens its frame, on the image it was made on) and
     Delete (undoable).
@@ -208,10 +208,16 @@ Shift+Enter on a version did nothing. In use, never seeing versions in the grid 
   per arrival: Shift+V then changes the version on screen, and a version just saved or
   coming from the comparison stays). With "Latest version", going back to the previous
   photo therefore lands on the version just created there.
-- **Bookmark** (2026-12-04, like the cover in the "Shown render" list): in the "Versions"
-  list of the bottom bar, filled in front of the default version (in front of the
-  original when there is none), hollow in front of the others, clickable to change it;
-  filled next to the list when the shown version is the default one.
+- **A single list** in full screen (feedback of 2026-12-04: two places spoke of versions,
+  the panel and the bottom bar): under the shown render, for a photo that has versions,
+  the "Versions: …" list (`photo_versions_control`). Open: what is shown when arriving on
+  a photo (and in the grid), then the original and each version, then edit / delete the
+  one on screen. Without versions, or in the grid: only the "when arriving" choice.
+  Always under the render, not beside it (a dated darktable render left no room).
+- **Bookmark** (2026-12-04, like the cover in the "Shown render" list): in that list,
+  filled in front of the default version (in front of the original when there is none),
+  hollow in front of the others, clickable to change it; filled next to the list when the
+  shown version is the default one.
 - **Shift+Enter** on a shown version: it becomes the photo's **default version** (`default`
   field of the sidecar, undoable); on the whole image, no default version any more, and
   the stack's cover follows as before (Shift+Enter keeps its role on a photo or a

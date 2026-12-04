@@ -6371,15 +6371,10 @@ impl TriApp {
         self.subheading(ui, t!("panel-grid-sort"));
         self.control(ui, Control::Sort, Host::Panel);
         self.render_heading(ui);
-        // Le rendu et la version montrée côte à côte (retour du 04/12/2026), à la ligne
-        // si le panneau est trop étroit.
-        ui.horizontal_wrapped(|ui| {
-            self.control(ui, Control::Render, Host::Panel);
-            self.control(ui, Control::Version, Host::Panel);
-        });
-        if self.shown_render() != self.grid_render {
-            ui.weak(t!("panel-grid-render-filtered"));
-        }
+        self.control(ui, Control::Render, Host::Panel);
+        // La version montrée sous le rendu, toujours (retour du 04/12/2026 : côte à côte,
+        // un rendu daté de darktable la renvoyait à la ligne de toute façon).
+        self.control(ui, Control::Version, Host::Panel);
         // Piles : l'interrupteur, puis leurs réglages quand elles sont actives (retirées
         // dans les réglages, #564 : rien).
         if Action::StackMode.available() {
@@ -8698,10 +8693,8 @@ impl TriApp {
         // passant d'une image à l'autre) : elle dit le rendu à l'écran et en montre un
         // autre de la même photo.
         self.render_heading(ui);
-        ui.horizontal_wrapped(|ui| {
-            self.view_render_control(ui);
-            self.control(ui, Control::Version, Host::Panel);
-        });
+        self.view_render_control(ui);
+        self.control(ui, Control::Version, Host::Panel);
         if !self.developers.is_empty() {
             self.view_developments(ui);
         }
@@ -15616,8 +15609,12 @@ impl TriApp {
             if self.version_delete.is_some() {
                 match action {
                     Action::Back => self.version_delete = None,
-                    // Entrée : « ouvrir », ou « enregistrer » dans l'éditeur.
-                    Action::Open | Action::CropSave => self.confirm_delete_versions(),
+                    // Entrée : « ouvrir », « enregistrer » dans l'éditeur, ou celle du
+                    // panneau de droite, qui a le clavier quand la suppression vient de sa
+                    // liste des versions (04/12/2026).
+                    Action::Open | Action::CropSave | Action::MetaOpen => {
+                        self.confirm_delete_versions()
+                    }
                     _ => {}
                 }
                 continue;
@@ -19681,6 +19678,19 @@ impl TriApp {
                 }
             }
             Err(e) => self.notice = Some((t!("crop-failed", error = e.to_string()), true)),
+        }
+    }
+
+    /// Ce que demande la liste des versions (panneau de droite) pour la photo `path`.
+    fn version_action(&mut self, path: &Path, action: VersionAction) {
+        match action {
+            VersionAction::Show(i) => {
+                self.version_shown = i.map(|i| (path.to_path_buf(), i));
+                self.zoom = None;
+            }
+            VersionAction::Edit(i) => self.edit_version(path, i),
+            VersionAction::Delete(i) => self.ask_delete_versions(path, vec![i], false),
+            VersionAction::Default(i) => self.set_default_version(path, i),
         }
     }
 
@@ -26292,29 +26302,7 @@ impl TriApp {
         let (colors, size) = (self.gui.colors.clone(), self.gui.grid.marks + 4.0);
         let marked = self.selection.visible(&self.files);
         let mut clicked = None;
-        // Versions de l'image (plein écran) : pastilles, puis modifier / supprimer.
         let path = file.as_ref().map(|f| f.path.clone()).unwrap_or_default();
-        // Lues en fond, comme pour la grille (19/11/2026, `TRI_IO_WATCH` : relues sur le
-        // fil de l'interface à chaque image affichée) : les pastilles viennent un instant
-        // après.
-        let versions: Vec<String> = if self.mode == Mode::View {
-            self.grid_versions(&path);
-            self.versions
-                .get(&path)
-                .map(|v| v.list.iter().map(|v| v.name.clone()).collect())
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        // Version par défaut (#647) : un signet plein devant elle (devant l'original s'il
-        // n'y en a pas), en creux devant les autres, cliquable.
-        let default = self.versions.get(&path).and_then(|v| v.default_index());
-        let shown = self
-            .version_shown
-            .as_ref()
-            .filter(|(p, _)| *p == path)
-            .map(|(_, i)| *i);
-        let mut version_action: Option<VersionAction> = None;
         // Plein écran : écrêtage et flou de l'image, comme sur les vignettes (issue n° 9).
         let (clip, blurry) = if self.mode == Mode::View {
             let index = self.selected;
@@ -26329,76 +26317,6 @@ impl TriApp {
             bar_label(ui, &t!("rating-bar-title"), self.gui.grid.bar_label_scale);
             clicked = marks::controls(ui, &notes, &colors, size, &|a| self.action_tip(a));
 
-            // Versions : une liste sur la ligne des notes (issue n° 5 : sur une ligne à
-            // elles, elles apparaissaient selon l'image et changeaient sa taille).
-            if !versions.is_empty() {
-                ui.separator();
-                let current = shown
-                    .and_then(|i| versions.get(i).cloned())
-                    .unwrap_or_else(|| t!("versions-original"));
-                let mark = ui.spacing().interact_size.y * 0.8;
-                let (accent, weak) = (
-                    Color32::from(self.gui.colors.accent),
-                    ui.visuals().weak_text_color(),
-                );
-                let mark_tip = self.keymap.with_keys(&t!("versions-default-tip"));
-                egui::ComboBox::from_id_salt("versions")
-                    .selected_text(t!("versions-current", name = current))
-                    .show_ui(ui, |ui| {
-                        let original = t!("versions-original");
-                        let rows = std::iter::once((None, original.as_str())).chain(
-                            versions
-                                .iter()
-                                .enumerate()
-                                .map(|(i, n)| (Some(i), n.as_str())),
-                        );
-                        for (i, name) in rows {
-                            ui.horizontal(|ui| {
-                                let on = default == i;
-                                let (rect, mark_response) = marks::clickable_named(
-                                    ui,
-                                    mark,
-                                    &t!("versions-default"),
-                                    &mark_tip,
-                                );
-                                let color = if on { accent } else { weak };
-                                marks::cover_mark(ui.painter(), rect, on, color);
-                                if mark_response.clicked() {
-                                    version_action = Some(VersionAction::Default(i));
-                                }
-                                let width = ui.available_width();
-                                let button = egui::Button::selectable(
-                                    shown == i,
-                                    (name, egui::Atom::grow()),
-                                )
-                                .min_size(egui::vec2(width, 0.0));
-                                if ui.add(button).clicked() {
-                                    version_action = Some(VersionAction::Show(i));
-                                }
-                            });
-                        }
-                        if let Some(i) = shown {
-                            ui.separator();
-                            // Des éléments de la liste, comme ceux du dessus (retour du
-                            // 13/11/2026 : des boutons, avec leur fond).
-                            if ui.selectable_label(false, t!("versions-edit")).clicked() {
-                                version_action = Some(VersionAction::Edit(i));
-                            }
-                            if ui.selectable_label(false, t!("versions-delete")).clicked() {
-                                version_action = Some(VersionAction::Delete(i));
-                            }
-                        }
-                    });
-                // La version montrée est celle par défaut : son signet, plein, à côté.
-                if default.is_some() && default == shown {
-                    let (rect, hover) =
-                        ui.allocate_exact_size(egui::vec2(mark, mark), Sense::hover());
-                    marks::cover_mark(ui.painter(), rect, true, accent);
-                    let text = t!("versions-is-default");
-                    hover.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &text));
-                    hover.on_hover_text(&text);
-                }
-            }
             // Brûlée, bouchée (clic : grand histogramme), floue (clic : carte de netteté).
             let mut badges: Vec<(String, Option<bool>, Action)> = Vec::new();
             if let Some((over, under)) = clip {
@@ -26709,16 +26627,6 @@ impl TriApp {
                 let ctx = ui.ctx().clone();
                 self.perform(&ctx, action);
             }
-            None => {}
-        }
-        match version_action {
-            Some(VersionAction::Show(i)) => {
-                self.version_shown = i.map(|i| (path.clone(), i));
-                self.zoom = None;
-            }
-            Some(VersionAction::Edit(i)) => self.edit_version(&path, i),
-            Some(VersionAction::Delete(i)) => self.ask_delete_versions(&path, vec![i], false),
-            Some(VersionAction::Default(i)) => self.set_default_version(&path, i),
             None => {}
         }
     }
@@ -35968,6 +35876,10 @@ mod tests {
         );
         // Grille : la vignette montre la version (son cadre), l'icône allumée.
         act(&mut h, Action::ShownVersion(Shown::Default));
+        // Le panneau a le clavier (la liste y a été cliquée) : un premier Échap le rend aux
+        // images, le second ramène à la grille.
+        assert_eq!(h.state().focus, crate::actions::Scope::Metadata);
+        press(&mut h, Key::Escape, Modifiers::NONE);
         press(&mut h, Key::Escape, Modifiers::NONE);
         h.run_steps(3);
         assert_eq!(h.state().mode, Mode::Grid);

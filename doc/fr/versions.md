@@ -163,10 +163,10 @@ L'interface ne fait que dessiner ; tout le calcul est ici.
   - Entrée pour enregistrer, Échap pour abandonner.
 
   Le pas du clavier : `[gui.crop] step`. Tout est réglable dans `[keys]`.
-- **Versions** d'une image en plein écran : une liste « Versions : Original ▾ » sur la
-  ligne des notes (issue n° 5, 22/10/2026 : sur une ligne à elles, elles apparaissaient
-  selon l'image et changeaient sa taille ; des pastilles au bout de la ligne étaient
-  recouvertes par les icônes de droite sur un écran étroit) :
+- **Versions** d'une image en plein écran : une liste « Versions : Original ▾ », sur la
+  ligne des notes jusqu'au 04/12/2026, puis dans le panneau de droite sous le rendu
+  affiché (« Une seule liste », plus bas ; issue n° 5, 22/10/2026 : sur une ligne à
+  elles, elles apparaissaient selon l'image et changeaient sa taille) :
   - « Original » puis une entrée par version ;
   - pour la version montrée : Modifier (rouvre son cadre, sur l'image où elle a été faite)
     et Supprimer (annulable).
@@ -221,10 +221,17 @@ versions dans la grille était bizarre.
   une fois par arrivée : Maj+V change ensuite la version à l'écran, et une version tout
   juste enregistrée ou venue de la comparaison reste). En « Dernière version », revenir
   sur la photo précédente ramène donc sur la version qu'on vient d'y créer.
-- **Signet** (04/12/2026, comme la couverture dans la liste « Rendu affiché ») : dans la
-  liste « Versions » du bandeau du bas, plein devant la version par défaut (devant
-  l'original s'il n'y en a pas), en creux devant les autres, cliquable pour la changer ;
-  plein à côté de la liste quand la version montrée est celle par défaut.
+- **Une seule liste** en plein écran (retour du 04/12/2026 : deux endroits parlaient de
+  versions, le panneau et le bandeau du bas) : sous le rendu affiché, pour une photo qui
+  a des versions, la liste « Versions : … » (`photo_versions_control`). Ouverte : ce
+  qu'on montre en arrivant sur une photo (et dans la grille), puis l'original et chaque
+  version, puis modifier / supprimer celle à l'écran. Sans version, ou en grille : le
+  seul choix « en arrivant ». Toujours sous le rendu, pas à côté (un rendu daté de
+  darktable ne laissait pas la place).
+- **Signet** (04/12/2026, comme la couverture dans la liste « Rendu affiché ») : dans
+  cette liste, plein devant la version par défaut (devant l'original s'il n'y en a pas),
+  en creux devant les autres, cliquable pour la changer ; plein à côté de la liste quand
+  la version montrée est celle par défaut.
 - **Maj+Entrée** sur une version montrée : elle devient la **version par défaut** de sa
   photo (champ `default` du sidecar, annulable) ; sur l'image entière, plus de version par
   défaut, et la couverture de la pile suit comme avant (Maj+Entrée garde son rôle sur une
