@@ -498,6 +498,15 @@ impl TriApp {
         // choisie pour cette photo, « Autre » si ce n'est ni l'image entière, ni la version
         // par défaut, ni la dernière.
         let lit = self.version_lit(photo.as_deref(), versions.as_ref());
+        // « Autre » n'a de sens que s'il y a une version qui n'est ni la version par
+        // défaut, ni la dernière (retour du 04/12/2026 : grisé sinon).
+        let others = versions.as_ref().is_some_and(|v| {
+            let (default, latest) = (
+                v.pick(tri::versions::Shown::Default),
+                v.pick(tri::versions::Shown::Latest),
+            );
+            (0..v.list.len()).any(|i| Some(i) != default && Some(i) != latest)
+        });
         let mut chosen = None;
         let mut other = false;
         ui.horizontal(|ui| {
@@ -535,13 +544,13 @@ impl TriApp {
             }
             // « Autre » : allumé quand la version à l'écran n'est aucune des trois ;
             // un clic ouvre la liste de la photo. Pas en grille (retour du
-            // 04/12/2026 : il n'y sert à rien) ; grisé sur une photo sans versions.
+            // 04/12/2026 : il n'y sert à rien) ; grisé s'il n'y a pas d'autre version.
             if self.mode != Mode::View {
                 return;
             }
             let button = ui
                 .add_enabled(
-                    versions.is_some(),
+                    others,
                     egui::Button::selectable(lit.is_none(), t!("version-shown-other"))
                         .min_size(size),
                 )

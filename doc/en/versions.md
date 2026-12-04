@@ -217,7 +217,8 @@ Shift+Enter on a version did nothing. In use, never seeing versions in the grid 
   on screen. The lit button says what is on screen (`version_lit`): the common choice's
   as long as what it plans is shown, otherwise what the version chosen for the photo is,
   **Other** when it is neither the whole image, nor the default version, nor the latest;
-  a click on Other opens the photo's list (absent from the grid, where it would be no use), a click on the common
+  a click on Other opens the photo's list (absent from the grid, where it would be no use;
+  greyed when every version is the default or the latest), a click on the common
   choice goes back to it. Always under the render, not
   beside it (a dated darktable render left no room).
 - **Bookmark** (2026-12-04, like the cover in the "Shown render" list): in that list,

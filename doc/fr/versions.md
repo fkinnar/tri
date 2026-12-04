@@ -231,7 +231,8 @@ versions dans la grille était bizarre.
   (`version_lit`) : celui du choix commun tant qu'on montre ce qu'il prévoit, sinon ce
   qu'est la version choisie pour la photo, **Autre** si ce n'est ni l'image entière, ni
   la version par défaut, ni la dernière ; un clic sur Autre ouvre la liste de la photo
-  (absent en grille, où il ne servirait à rien), un clic sur le choix commun y revient. Toujours sous le rendu, pas à côté (un rendu daté de
+  (absent en grille, où il ne servirait à rien ; grisé quand chaque version est la
+  version par défaut ou la dernière), un clic sur le choix commun y revient. Toujours sous le rendu, pas à côté (un rendu daté de
   darktable ne laissait pas la place).
 - **Signet** (04/12/2026, comme la couverture dans la liste « Rendu affiché ») : dans
   cette liste, plein devant la version par défaut (devant l'original s'il n'y en a pas),
