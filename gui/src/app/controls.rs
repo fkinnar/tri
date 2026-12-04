@@ -503,6 +503,13 @@ impl TriApp {
             .fill(ui.visuals().faint_bg_color)
             .corner_radius(4.0)
             .inner_margin(2.0)
+            // Le fond déborde à gauche de sa marge : les boutons restent alignés sur le
+            // reste du panneau (retour du 04/12/2026 : la liste dessous semblait décalée de
+            // 2 pixels).
+            .outer_margin(egui::Margin {
+                left: -2,
+                ..Default::default()
+            })
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
