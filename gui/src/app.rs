@@ -18976,8 +18976,9 @@ impl TriApp {
             )
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         let label = t!("panel-section-position");
-        response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Slider, true, &label));
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::accesskit::Role::ScrollBar, true, &label)
+        });
         let over = response.hovered() || response.dragged();
         if !(response.is_pointer_button_down_on() || response.clicked()) {
             return over;
