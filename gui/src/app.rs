@@ -18913,13 +18913,8 @@ impl TriApp {
     /// Barre de position (#537) sur l'image, le long du bas : la liste affichée par piles
     /// et la photo (`[gui.position_bar]`). Masquée avec les infos sur l'image et pendant
     /// le recadrage ; rien ici si elle est dans le panneau de droite.
-    fn position_bar(
-        &mut self,
-        ctx: &egui::Context,
-        painter: &egui::Painter,
-        area: Rect,
-        path: &Path,
-    ) {
+    fn position_bar(&mut self, ui: &Ui, painter: &egui::Painter, area: Rect, path: &Path) {
+        let ctx = ui.ctx().clone();
         let b = self.gui.position_bar;
         self.position_bar_reserved = 0.0;
         if !self.image_info
@@ -18934,7 +18929,7 @@ impl TriApp {
             self.position_bar_key = Some(path.to_path_buf());
             self.position_bar_since = Instant::now();
         }
-        let Some(opacity) = mark_opacity(b.seconds, self.position_bar_since, ctx) else {
+        let Some(opacity) = mark_opacity(b.seconds, self.position_bar_since, &ctx) else {
             return;
         };
         let Some(position) = self.bar_position() else {
@@ -18954,9 +18949,57 @@ impl TriApp {
         let inner = base.shrink(margin + backdrop);
         let bar = Rect::from_x_y_ranges(inner.x_range(), inner.bottom() - height..=inner.bottom());
         self.position_bar_reserved = height + 2.0 * backdrop + air;
+        // À la souris (#650) : survolée ou tirée, elle reste affichée.
+        if self.position_bar_input(ui, bar, &position, ui.scope_id().with("position_bar")) {
+            self.position_bar_since = Instant::now();
+        }
+        let Some(position) = self.bar_position() else {
+            return;
+        };
         let mut painter = painter.clone();
         painter.multiply_opacity(opacity);
         position_bar::draw(&painter, bar, &position, b.shape, &style);
+    }
+
+    /// Barre de position pointée ou tirée à la souris (#650, idée de l'utilisateur) : va à
+    /// la photo ou à la pile sous le pointeur, en suivant le glisser. Vrai si le pointeur
+    /// est dessus.
+    fn position_bar_input(
+        &mut self,
+        ui: &Ui,
+        bar: Rect,
+        position: &position_bar::Position,
+        id: egui::Id,
+    ) -> bool {
+        let b = self.gui.position_bar;
+        let response = ui
+            .interact(
+                bar.expand(position_bar::BACKDROP),
+                id,
+                Sense::click_and_drag(),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let label = t!("panel-section-position");
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::accesskit::Role::ScrollBar, true, &label)
+        });
+        let over = response.hovered() || response.dragged();
+        if !(response.is_pointer_button_down_on() || response.clicked()) {
+            return over;
+        }
+        let (origin, pointer) = ui.input(|i| (i.pointer.press_origin(), i.pointer.interact_pos()));
+        let (Some(origin), Some(pointer)) = (origin, pointer) else {
+            return over;
+        };
+        let index = match position.target(b.shape, bar, b.thickness, origin, pointer.x) {
+            Some(position_bar::Target::Photo(rank)) => self.stacks.photo_at(rank),
+            Some(position_bar::Target::Stack(rank)) => self.stacks.stack_cover(rank),
+            None => None,
+        };
+        if let Some(i) = index.filter(|&i| i != self.selected && i < self.files.len()) {
+            self.select(i);
+        }
+        true
     }
 
     /// Zone des marques posées sur l'image (`area`), sans le bas pris par la barre de
@@ -18991,13 +19034,11 @@ impl TriApp {
         };
         let track = ui.visuals().widgets.inactive.bg_fill;
         let style = self.bar_style(track, false);
-        position_bar::draw(
-            ui.painter(),
-            rect.shrink2(vec2(2.0, 2.0)),
-            &position,
-            b.shape,
-            &style,
-        );
+        let bar = rect.shrink2(vec2(2.0, 2.0));
+        // À la souris (#650).
+        self.position_bar_input(ui, bar, &position, ui.scope_id().with("position_bar_panel"));
+        let position = self.bar_position().unwrap_or(position);
+        position_bar::draw(ui.painter(), bar, &position, b.shape, &style);
         ui.separator();
     }
 
@@ -22125,7 +22166,7 @@ impl TriApp {
             );
         }
         self.view_info = format!("{position}{info}");
-        self.position_bar(&ctx, &painter, view_rect, &file.path);
+        self.position_bar(ui, &painter, view_rect, &file.path);
         // Notes sur l'image (issue n° 8) : durée et place réglables comme le repère de
         // position (`[gui.notes]`, 04/11/2026), même cadre, bandeau du bas affiché ou non
         // (retour du même jour : tout pareil).
@@ -51309,6 +51350,30 @@ mod tests {
             assert!(dialog.lists_as_is());
             press(&mut h, Key::Escape, Modifiers::NONE);
         }
+    }
+
+    #[test]
+    fn the_position_bar_moves_to_the_photo_under_the_pointer() {
+        // #650 (04/12/2026) : la barre de position se pointe à la souris, dans le panneau
+        // de droite (par défaut) comme sur l'image.
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        h.state_mut().select(0);
+        act(&mut h, Action::Open);
+        assert_eq!(h.state().mode, Mode::View);
+        h.run_steps(2);
+        // Au milieu des 3 photos : la 2e.
+        h.get_by_label(&t!("panel-section-position")).click();
+        h.run_steps(2);
+        assert_eq!(h.state().selected, 1);
+        // Sur l'image aussi.
+        h.state_mut().gui.position_bar.place = crate::settings::BarPlace::Overlay;
+        h.state_mut().gui.position_bar.seconds = -1.0;
+        h.state_mut().select(2);
+        h.run_steps(3);
+        h.get_by_label(&t!("panel-section-position")).click();
+        h.run_steps(2);
+        assert_eq!(h.state().selected, 1);
     }
 
     #[test]

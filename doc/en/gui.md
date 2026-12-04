@@ -261,7 +261,10 @@ system one ("cold" measurements, experiments).
   position keep their place) (while the histogram is computed, the previous one stays, `last_histogram`:
   otherwise it blinked and the bar jumped at each image; greyed if the computation
   takes longer than `[gui.metadata] histogram_stale_ms`, 400 ms, on a slow drive say). On the image, the notes and the bottom marks
-  move up above it (`marks_area`). Never while cropping. A vertical bar for the place in
+  move up above it (`marks_area`). Never while cropping. **With the mouse** (#650,
+  2026-12-04): a click goes to the photo under the pointer, and the bar can be dragged to
+  scroll through; with three bars, the top right one goes to the stack's cover, and the
+  gesture stays on the bar where it started (`Position::target`). A vertical bar for the place in
   the stack was tried, then removed (redundant with the segmented bar). Position only
   (decided 2026-11-21: colouring by culling state will come once we know what is useful
   to show; the user culls in star passes). Geometry testable on its own in
