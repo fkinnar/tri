@@ -5161,6 +5161,14 @@ impl TriApp {
                 ui.separator();
             }
         }
+        // Édition d'une version : ses réglages en tête (04/12/2026 : la barre du bas était
+        // pleine).
+        if self.crop.is_some() {
+            if self.panel_section(ui, "version", t!("crop-bar-title")) {
+                self.crop_panel(ui);
+            }
+            ui.separator();
+        }
         // Comparaison des versions : le filtre par rendu (retour du 16/11/2026 : le bandeau
         // du bas est déjà plein).
         if self.mode == Mode::Compare && self.versions_compare.is_some() {
@@ -20632,6 +20640,89 @@ impl TriApp {
         }
     }
 
+    /// Ce que demande la barre ou le panneau de la version en cours.
+    fn crop_action(&mut self, action: crate::crop::BarAction) {
+        use crate::crop::BarAction;
+        match action {
+            BarAction::Save => self.save_crop(),
+            BarAction::Cancel => self.close_crop(),
+            BarAction::Delete => self.delete_edited_version(),
+            BarAction::Preset(i) => self.apply_preset(i),
+            BarAction::SavePreset => self.save_preset(),
+            BarAction::AddRatio(ratio) => self.add_ratio(ratio),
+            BarAction::Render(source) => self.crop_render(source),
+        }
+    }
+
+    /// Section « Version » du panneau de droite pendant l'édition d'une version
+    /// (04/12/2026) : nom, rendu, rapport, morceaux, préréglage d'export.
+    fn crop_panel(&mut self, ui: &mut Ui) {
+        let profiles = self.version_profiles();
+        let renders = self.crop_renders(ui.visuals().weak_text_color());
+        let ratios = self.settings.versions.ratios.clone();
+        let action = self
+            .crop
+            .as_mut()
+            .and_then(|crop| crop.panel(ui, &profiles, &renders, &ratios));
+        if let Some(action) = action {
+            self.crop_action(action);
+        }
+    }
+
+    /// Rendus sur lesquels la photo de la version en cours peut être cadrée : un
+    /// développement, lui ou son JPEG boîtier (« avant ») ; un RAW, son JPEG boîtier ou son
+    /// rendu LibRaw ; une image plate, elle-même.
+    fn crop_renders(&self, weak: Color32) -> Vec<(tri::versions::Source, egui::WidgetText)> {
+        use crate::grid_render::GridRender;
+        use tri::versions::Source as V;
+        let Some(file) = self
+            .crop
+            .as_ref()
+            .and_then(|c| self.files.iter().find(|f| f.path == c.image))
+        else {
+            return Vec::new();
+        };
+        if let Some(development) = tri::developments::get(&file.path) {
+            return vec![
+                (
+                    V::Developed,
+                    GridRender::Engine(development.engine).label(weak),
+                ),
+                (V::Embedded, GridRender::Embedded.label(weak)),
+            ];
+        }
+        if file.kind != MediaKind::Raw {
+            return vec![(V::Embedded, GridRender::Embedded.label(weak))];
+        }
+        vec![
+            (V::Embedded, GridRender::Embedded.label(weak)),
+            (V::Raw, GridRender::LibRaw.label(weak)),
+        ]
+    }
+
+    /// Cadre la version en cours sur le rendu `source` (panneau de droite, 04/12/2026) :
+    /// l'image affichée change, le cadre garde sa place relative.
+    fn crop_render(&mut self, source: tri::versions::Source) {
+        use crate::grid_render::GridRender;
+        use tri::versions::Source as V;
+        let Some(path) = self.crop.as_ref().map(|c| c.image.clone()) else {
+            return;
+        };
+        if tri::media::is_development(&path) {
+            self.dev_before = source == V::Embedded;
+        } else {
+            match source {
+                V::Embedded => self.set_grid_render(GridRender::Embedded),
+                V::Raw => self.set_grid_render(GridRender::LibRaw),
+                V::Developed => {}
+            }
+        }
+        if let Some(crop) = &mut self.crop {
+            crop.source = source;
+        }
+        self.request_zoom();
+    }
+
     /// Enregistre la version du recadrage en cours (annulable), dans le sidecar de l'image.
     fn save_crop(&mut self) {
         // Proportions de l'image pas encore connues (rien d'affiché) : le cadre serait faux.
@@ -31254,7 +31345,6 @@ impl eframe::App for TriApp {
         }
         // Recadrage : sa barre, à la place du bandeau de notation.
         if self.crop.is_some() {
-            let profiles = self.version_profiles();
             let presets: Vec<(String, String)> = self
                 .settings
                 .versions
@@ -31273,24 +31363,12 @@ impl eframe::App for TriApp {
                     crop.preset_tip = preset_tip;
                     crop.tiles_tip = tiles_tip;
                     crop.rows_tip = rows_tip;
-                    action = crop.bar(
-                        ui,
-                        &profiles,
-                        &presets,
-                        &self.settings.versions.ratios,
-                        self.gui.grid.bar_label_scale,
-                    );
+                    action = crop.bar(ui, &presets, self.gui.grid.bar_label_scale);
                 }
                 hand_over_clickable(ui);
             });
-            match action {
-                Some(crate::crop::BarAction::Save) => self.save_crop(),
-                Some(crate::crop::BarAction::Cancel) => self.close_crop(),
-                Some(crate::crop::BarAction::Delete) => self.delete_edited_version(),
-                Some(crate::crop::BarAction::Preset(i)) => self.apply_preset(i),
-                Some(crate::crop::BarAction::SavePreset) => self.save_preset(),
-                Some(crate::crop::BarAction::AddRatio(ratio)) => self.add_ratio(ratio),
-                None => {}
+            if let Some(action) = action {
+                self.crop_action(action);
             }
         } else if self.rating_bar && !self.focus_mode && self.error.is_none() {
             egui::Panel::bottom("rating").show(ui, |ui| {
@@ -52367,6 +52445,45 @@ mod tests {
             2,
             "annulé jusqu'au départ"
         );
+    }
+
+    #[test]
+    fn the_version_settings_are_in_the_right_panel_with_the_render() {
+        // 04/12/2026 : la barre du bas était pleine ; nom, rendu, recadrage, morceaux et
+        // export passent dans une section « Version » du panneau de droite.
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        press(&mut h, Key::V, Modifiers::NONE);
+        h.run_steps(3);
+        assert!(h.state().crop.is_some());
+        for label in [
+            "crop-name",
+            "crop-render",
+            "crop-tiles-title",
+            "crop-profile",
+        ] {
+            assert!(h.query_all_by_label(&t!(label)).next().is_some(), "{label}");
+        }
+        assert!(
+            h.query_by_label(&t!("crop-save")).is_some(),
+            "Enregistrer reste en bas"
+        );
+        // Une image plate : un seul rendu, montré sans liste.
+        let renders = h.state().crop_renders(Color32::GRAY);
+        assert_eq!(renders.len(), 1);
+        // Changer de rendu : la version est cadrée dessus, l'image affichée suit.
+        h.state_mut()
+            .crop_action(crate::crop::BarAction::Render(tri::versions::Source::Raw));
+        h.run_steps(2);
+        assert_eq!(
+            h.state().crop.as_ref().map(|c| c.source),
+            Some(tri::versions::Source::Raw)
+        );
+        assert_eq!(
+            h.state().grid_render,
+            crate::grid_render::GridRender::LibRaw
+        );
+        assert!(h.state().crop.is_some(), "toujours en édition");
     }
 
     #[test]

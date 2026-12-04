@@ -121,6 +121,14 @@ The interface only draws; all the computation is here.
   filter bar, and the filters and histogram of the right panel, disappear while editing (nothing to filter on one
   image; the histogram is the whole image's, following the frame would need a RAW
   histogram recomputed on the area, later).
+- **Right panel** (2026-12-04: the bottom bar was full, the panel empty while editing):
+  a **Version** section on top, with the **name**, the **render** (the one the version is
+  framed on, a setting like the others: a list when the photo has several, camera JPEG
+  or LibRaw for a RAW, the development or its camera JPEG "before" for a development;
+  `TriApp::crop_render`, the frame keeps its relative place), the **crop** and the
+  orientation, the **tiles** and the **export** preset (`Crop::panel`). The bottom bar
+  only keeps the version preset, the floppy and Save / Delete / Cancel; what follows about
+  the bar describes the former one. The shortcuts do not change.
 - **Esc** (or Cancel) goes back to where the version was started: the grid or full
   screen (2026-11-07); once saved, it is shown full screen.
 - **Each part from the keyboard** (2026-11-07): `v` / `Shift+V` next / previous version
