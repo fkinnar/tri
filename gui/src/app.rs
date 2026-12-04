@@ -42526,7 +42526,8 @@ mod tests {
         assert!(dir.path().join("photos/img0.jpg").exists());
         // Par l'accessibilité : la case est sous le bord de la fenêtre de test (la liste
         // « Version montrée », #647, l'y a poussée).
-        h.get_by_label(&t!("panel-grid-files-allow")).click_accesskit();
+        h.get_by_label(&t!("panel-grid-files-allow"))
+            .click_accesskit();
         h.run_steps(2);
         assert!(h.state().settings.files.allow_actions);
         let written = std::fs::read_to_string(&config).unwrap();
