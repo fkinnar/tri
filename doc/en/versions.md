@@ -127,7 +127,8 @@ The interface only draws; all the computation is here.
   or LibRaw for a RAW, the development or its camera JPEG "before" for a development;
   `TriApp::crop_render`, the frame keeps its relative place), the **crop** and the
   orientation, the **tiles** and the **export** preset (`Crop::panel`). The bottom bar
-  only keeps the version preset, the floppy and Save / Delete / Cancel; what follows about
+  only keeps the version preset and the floppy, on the right next to Save / Delete /
+  Cancel; what follows about
   the bar describes the former one. The shortcuts do not change.
 - **Esc** (or Cancel) goes back to where the version was started: the grid or full
   screen (2026-11-07); once saved, it is shown full screen.
