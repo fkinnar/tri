@@ -943,7 +943,8 @@ system one ("cold" measurements, experiments).
   (↑ ↓ buttons next to ‹ ›), "stack: 3 / 12" in the status bar. **The favourite**:
   Enter in stack mode, or `Shift+Enter`, makes the image the cover of its stack,
   separate from ratings (one per stack, remembered: `choices.json` of the folder's data;
-  choosing it again forgets it).
+  choosing it again forgets it). In full screen, on a shown **version**, `Shift+Enter`
+  makes it the photo's default version (#647, see `versions.md`).
 - **Panels from the keyboard, tmux style** (2026-10-18, `actions::Scope`): the leader
   (`[gui] leader`, `Ctrl+B` by default) then `h` / `l` (or ← / →) gives the keyboard to
   the left / right panel, `o` to the next one (leader then `b`: report a problem,

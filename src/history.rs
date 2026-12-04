@@ -134,6 +134,9 @@ pub enum VersionChange {
     Changed(String),
     /// Version supprimée.
     Deleted(String),
+    /// Version par défaut choisie (son nom ; vide : l'original, aucune version par
+    /// défaut, #647).
+    Default(String),
 }
 
 /// Pourquoi un pas ne peut pas être défait (ou refait).
@@ -383,6 +386,10 @@ impl Step {
                     VersionChange::Created(v) => ("history-version-created", v),
                     VersionChange::Changed(v) => ("history-version-changed", v),
                     VersionChange::Deleted(v) => ("history-version-deleted", v),
+                    VersionChange::Default(v) if v.is_empty() => {
+                        return crate::t!("history-version-default-none", name = name(image));
+                    }
+                    VersionChange::Default(v) => ("history-version-default", v),
                 };
                 crate::t!(id, version = version.as_str(), name = name(image))
             }

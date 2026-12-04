@@ -160,6 +160,12 @@ loupe = "none"
 "core.view.render.rawtherapee" = []
 "core.view.render.art" = []
 "core.view.render.libraw" = []
+# The shown version of the photos that have some (#647): the whole image, the default
+# version (Shift+Enter on a version), the latest. "g v" like "go version".
+"core.view.version" = ["g v"]
+"core.view.version.original" = []
+"core.view.version.default" = []
+"core.view.version.latest" = []
 
 # --- On the image ---
 # i: the histogram; Shift+I: the large one. Its scale and channel: after the leader.

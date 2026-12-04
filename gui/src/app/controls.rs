@@ -24,6 +24,8 @@ pub(super) enum Control {
     Sort,
     /// Rendu affiché (liste).
     Render,
+    /// Version montrée (liste, #647).
+    Version,
     /// Empiler automatiquement (case) ; en grille, piles actives, leurs réglages dessous
     /// (similarité, « Tout déplier », « Réglages fins… »).
     Stacks,
@@ -55,6 +57,7 @@ impl Control {
             }
             Action::SortNext | Action::SortReverse | Action::SortBy(_) => Control::Sort,
             Action::ToggleSource | Action::GridRenderNext | Action::Render(_) => Control::Render,
+            Action::ShownVersionNext | Action::ShownVersion(_) => Control::Version,
             Action::StackMode | Action::GroupingWindow | Action::StacksAll => Control::Stacks,
             Action::ReviewDevelopments => Control::ReviewDevelopments,
             Action::FileActionsAllow => Control::FileActions,
@@ -87,6 +90,7 @@ impl TriApp {
             Control::Filter(action) => self.filter_control(ui, action),
             Control::Sort => self.sort_control(ui),
             Control::Render => self.render_control(ui),
+            Control::Version => self.version_control(ui),
             Control::Stacks => {
                 let mut stacking = self.stacking;
                 // Empreintes en calcul : grisée, la bulle dit où on en est (22/11/2026).
@@ -460,6 +464,33 @@ impl TriApp {
                 self.request_zoom();
             }
         }
+    }
+
+    /// Liste « Version montrée » (#647), sous le rendu affiché, sans sous-titre à elle
+    /// (ses choix se suffisent) : l'image entière, la version par défaut, la dernière.
+    fn version_control(&mut self, ui: &mut Ui) {
+        use tri::versions::Shown;
+        let mut choice = self.version_choice;
+        let tip = format!(
+            "{}\n{}",
+            self.keymap.with_keys(&t!("panel-version-shown-tip")),
+            self.action_tip(Action::ShownVersionNext)
+        );
+        self.side_combo(
+            ui,
+            "version_shown",
+            &mut choice,
+            &Shown::ALL,
+            |c| {
+                egui::WidgetText::from(t!(match c {
+                    Shown::Original => "version-shown-original",
+                    Shown::Default => "version-shown-default",
+                    Shown::Latest => "version-shown-latest",
+                }))
+            },
+            Some(tip),
+        );
+        self.set_version_choice(choice);
     }
 
     /// Bulle du rendu affiché (son sous-titre et sa liste).

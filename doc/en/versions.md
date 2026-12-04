@@ -24,7 +24,8 @@ accepted in `[keys]` (`actions::renamed_id`). Internal code names (`crop.rs`,
 - A version has a **name**, a **frame**, a **ratio**, and optionally an **export preset**.
   The latter only pre-fills the export dialog, which remains editable.
 - Grid: a **badge** ("3 versions") on the thumbnail, not one thumbnail per version, so as
-  not to clutter the grid.
+  not to clutter the grid. Since #647, the thumbnail can show **one** version of the
+  photo (the default version or the latest, see "Shown version" below).
 - Cropping: the photo shown large, the adjustable frame (free or with a fixed ratio) and a
   **translucent grey veil** around it. Ratio and orientation can be set **with the mouse
   too**. Shortcuts depending on the profile: arrows (classic), `hjkl` (vim).
@@ -38,7 +39,8 @@ accepted in `[keys]` (`actions::renamed_id`). Internal code names (`crop.rs`,
   ratios (`PRESETS`): free, original, 1:1, 5:4, 3:2, 16:9, 4:3. `rotated` changes the
   orientation.
 - `Version`: `name`, `crop`, `ratio`, `source`, `profile` (optional), `tiles` (see below;
-  written only when there are several).
+  written only when there are several), `default` (the photo's default version, #647;
+  written only for it, one per photo: `Versions::set_default`).
 - `Tiles`: the frame cut into `columns` × `rows` equal tiles; `Frame`: the ratio of one
   tile and the tiling, the shape the geometry keeps (a `Ratio` alone is a one-tile frame).
 
@@ -168,6 +170,38 @@ The interface only draws; all the computation is here.
   way is treated the same.
 - Export of a version without a preset: the chosen preset, otherwise the first JPEG preset
   (Web by default), rather than a retouching TIFF.
+
+## Shown version and default version (#647)
+
+Decided on 2026-12-04 with the user. Before, coming back to a photo landed on the whole
+image, and finding the version just created from the keyboard was not obvious;
+Shift+Enter on a version did nothing. In use, never seeing versions in the grid felt odd.
+
+- A **source** says *which render* is looked at (camera JPEG, LibRaw, a development); a
+  **version** says *which frame* is applied to it. Full screen already kept them apart
+  (`b`, Shift+V); the grid only had the source. Hence a **"Shown version"** list, next to
+  the shown render ("Grid" and "View" sections of the right panel, `<core.view.version>`:
+  `g v`, setting `[gui.grid] version`, kept from one session to the next):
+  - **Whole image** (as before, the default);
+  - **Default version**: the one chosen with `<core.stack.choose>` (Shift+Enter);
+  - **Latest version**: the last one created (`Versions::pick`).
+  A photo without the wanted version shows the whole image.
+- **Grid**: the thumbnail shows that version's frame (cut from the thumbnail already in
+  the cache, no other render), the versions icon lit and its name in the tooltip.
+- **Full screen**: arriving on a photo, the wanted version (`TriApp::arrive_version`, once
+  per arrival: Shift+V then changes the version on screen, and a version just saved or
+  coming from the comparison stays). With "Latest version", going back to the previous
+  photo therefore lands on the version just created there.
+- **Shift+Enter** on a shown version: it becomes the photo's **default version** (`default`
+  field of the sidecar, undoable); on the whole image, no default version any more, and
+  the stack's cover follows as before (Shift+Enter keeps its role on a photo or a
+  development).
+- **A version brings its render**: it is framed on one render (a cropped darktable
+  development does not have the RAW's dimensions). Shown, it is shown on that render,
+  whatever the chosen render (`TriApp::shown_version_source`, level
+  `TriApp::version_level` in the grid); choosing another render (`r`, the list) shows the
+  whole image. In the grid, while that render is not in the cache (LibRaw not computed
+  yet, development to make), the thumbnail shows the whole image, with its badge.
 
 ## Versions comparison (#393)
 

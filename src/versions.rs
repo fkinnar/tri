@@ -742,6 +742,11 @@ pub struct Version {
     /// identiques).
     #[serde(default, skip_serializing_if = "Tiles::is_one")]
     pub tiles: Tiles,
+    /// Version par défaut de la photo (#647, 04/12/2026) : celle que montrent la grille et
+    /// le plein écran en mode « Par défaut », choisie par Maj+Entrée. Une seule par photo
+    /// ([`Versions::set_default`]) ; non écrit quand faux.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub default: bool,
 }
 
 impl Version {
@@ -751,6 +756,54 @@ impl Version {
             ratio: self.ratio,
             tiles: self.tiles,
         }
+    }
+}
+
+/// Version montrée d'une photo dans la grille et en arrivant sur elle en plein écran
+/// (#647, décidé le 04/12/2026) : l'image entière, sa version par défaut, ou sa dernière
+/// version ; une photo sans la version voulue montre l'image entière.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Shown {
+    /// L'image entière (comme avant #647).
+    #[default]
+    Original,
+    /// La version par défaut (Maj+Entrée).
+    Default,
+    /// La dernière version créée.
+    Latest,
+}
+
+impl Shown {
+    /// Tous les choix, dans l'ordre des listes.
+    pub const ALL: [Shown; 3] = [Shown::Original, Shown::Default, Shown::Latest];
+
+    /// Identifiant du fichier de configuration.
+    pub fn id(self) -> &'static str {
+        match self {
+            Shown::Original => "original",
+            Shown::Default => "default",
+            Shown::Latest => "latest",
+        }
+    }
+
+    /// Depuis l'identifiant du fichier de configuration.
+    pub fn from_id(id: &str) -> Option<Shown> {
+        Shown::ALL.into_iter().find(|s| s.id() == id)
+    }
+}
+
+impl Serialize for Shown {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.id())
+    }
+}
+
+impl<'de> Deserialize<'de> for Shown {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let id = String::deserialize(d)?;
+        Shown::from_id(&id).ok_or_else(|| {
+            serde::de::Error::custom(format!("« {id} » : original, default ou latest attendu"))
+        })
     }
 }
 
@@ -796,6 +849,35 @@ impl Versions {
     /// « Libre »…), suivi d'un numéro s'il est déjà pris.
     pub fn new_name(&self, base: &str) -> String {
         free_name(base, |n| self.name_taken(n))
+    }
+
+    /// Rang de la version par défaut, s'il y en a une (#647).
+    pub fn default_index(&self) -> Option<usize> {
+        self.list.iter().position(|v| v.default)
+    }
+
+    /// Fait de la version n° `index` la version par défaut de la photo, ou d'aucune
+    /// (`None`, l'original) ; les autres perdent ce rôle. Vrai si quelque chose a changé.
+    pub fn set_default(&mut self, index: Option<usize>) -> bool {
+        let index = index.filter(|&i| i < self.list.len());
+        let mut changed = false;
+        for (i, v) in self.list.iter_mut().enumerate() {
+            let on = Some(i) == index;
+            changed |= v.default != on;
+            v.default = on;
+        }
+        changed
+    }
+
+    /// Rang de la version à montrer selon `choice` (#647) : aucune pour l'original, la
+    /// version par défaut, ou la dernière créée (les versions sont gardées dans l'ordre
+    /// de création).
+    pub fn pick(&self, choice: Shown) -> Option<usize> {
+        match choice {
+            Shown::Original => None,
+            Shown::Default => self.default_index(),
+            Shown::Latest => self.list.len().checked_sub(1),
+        }
     }
 
     /// Les autres versions que la n° `index` (pour juger d'un nom pendant qu'on la modifie).
@@ -864,6 +946,41 @@ mod tests {
         let turned = left.largest_around(Ratio::Fixed(9, 16), aspect);
         assert_eq!(turned.x, 0.0);
         assert!((turned.h - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn one_default_version_at_most_and_the_shown_one_follows_the_choice() {
+        let version = |name: &str| Version {
+            name: name.into(),
+            crop: Rect::FULL,
+            ratio: Ratio::Free,
+            source: Source::Embedded,
+            profile: None,
+            tiles: Tiles::ONE,
+            default: false,
+        };
+        let mut versions = Versions::default();
+        assert_eq!(versions.pick(Shown::Latest), None);
+        versions.list = vec![version("Story"), version("Post"), version("Print")];
+        assert_eq!(versions.pick(Shown::Original), None);
+        assert_eq!(versions.pick(Shown::Default), None, "pas encore choisie");
+        assert_eq!(versions.pick(Shown::Latest), Some(2));
+        assert!(versions.set_default(Some(0)));
+        assert!(versions.set_default(Some(1)));
+        assert!(!versions.set_default(Some(1)), "déjà elle");
+        assert_eq!(versions.default_index(), Some(1));
+        assert_eq!(versions.list.iter().filter(|v| v.default).count(), 1);
+        assert_eq!(versions.pick(Shown::Default), Some(1));
+        // Écrit seulement pour elle, et relu.
+        let items = versions.items();
+        assert!(!items[0].contains("default"), "{}", items[0]);
+        assert!(items[1].contains("\"default\":true"), "{}", items[1]);
+        assert_eq!(Versions::from_items(&items).default_index(), Some(1));
+        assert!(versions.set_default(None));
+        assert_eq!(versions.default_index(), None);
+        for s in Shown::ALL {
+            assert_eq!(Shown::from_id(s.id()), Some(s));
+        }
     }
 
     #[test]
@@ -1020,6 +1137,7 @@ mod tests {
             source: Source::Embedded,
             profile: None,
             tiles: Tiles::ONE,
+            default: false,
         };
         let one = serde_json::to_string(&v).unwrap();
         assert!(!one.contains("tiles"), "{one}");
@@ -1085,6 +1203,7 @@ mod tests {
             source: Source::Developed,
             profile: None,
             tiles: Tiles::ONE,
+            default: false,
         });
         write(&with, &versions, Convention::Darktable).unwrap();
         // Des notes seules ne font pas une version.
@@ -1110,6 +1229,7 @@ mod tests {
             source: Source::Developed,
             profile: Some("web".into()),
             tiles: Tiles::ONE,
+            default: false,
         });
         versions.unknown.push(r#"{"futur":true}"#.into());
         let sidecar = write(&image, &versions, Convention::Darktable).unwrap();

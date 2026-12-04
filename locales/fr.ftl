@@ -86,6 +86,8 @@ history-adjust-many = réglages de { $n } images
 history-version-created = version « { $version } » créée : { $name }
 history-version-changed = version « { $version } » modifiée : { $name }
 history-version-deleted = version « { $version } » supprimée : { $name }
+history-version-default = version par défaut « { $version } » : { $name }
+history-version-default-none = aucune version par défaut : { $name }
 history-stars = { $n ->
     [0] 0 étoile
     [one] 1 étoile

@@ -128,6 +128,10 @@ action-core-view-render-rapidraw = Shown render: RapidRAW
 action-core-view-render-rawtherapee = Shown render: RawTherapee
 action-core-view-render-art = Shown render: ART
 action-core-view-render-libraw = Shown render: RAW render (LibRaw)
+action-core-view-version = Next shown version (whole image, default, latest)
+action-core-view-version-original = Shown version: whole image
+action-core-view-version-default = Shown version: default version
+action-core-view-version-latest = Shown version: latest version
 action-core-filter-sort = Next order: name, shooting date, modification date, stars, colour, flag
 action-core-filter-sort_reverse = Reverse the order (ascending / descending)
 action-core-filter-sort_by-name = Sort by name
@@ -937,6 +941,7 @@ badge-versions = { $n ->
     [one] 1 version; click: see it (versions comparison)
    *[other] { $n } versions; click: see them side by side (compare, export, edit)
 }
+badge-version-shown = Shown: “{ $name }”, on the render it was made on
 help-title = Shortcuts
 help-search-hint = Search (e.g. "fpn", "star 3")…
 help-commands = Command line
@@ -1865,6 +1870,13 @@ panel-view-review-tip = Ticked: { $nav } go through each development of a photo 
 panel-grid-render = Shown render
 panel-render-tip = The same in the grid and full screen: each photo in this render, otherwise its RAW render (a flat image stays itself).
 panel-grid-render-filtered = For now, the "Developed" filter chooses the render.
+panel-version-shown = Shown version
+panel-version-shown-tip = Shown version, for the photos that have versions: the whole image, the default version (<core.stack.choose> on a version) or the latest one created. A version is shown on the render it was made on.
+version-shown-original = Whole image
+version-shown-default = Default version
+version-shown-latest = Latest version
+version-default-set = “{ $name }”: default version
+version-default-cleared = No default version any more: the whole image
 panel-grid-sort = Sort
 panel-grid-stacks = Stacks
 panel-grid-stacks-on = Stack automatically

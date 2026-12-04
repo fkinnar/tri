@@ -1308,6 +1308,15 @@ render = "embedded"
 # "latest" (son dernier développement, sinon le rendu LibRaw), "camera" (le JPEG boîtier :
 # le fichier JPEG d'une paire regroupée, sinon l'aperçu embarqué du RAW) ou "libraw".
 cover_default = "latest"
+# Version montrée des photos qui en ont : l'image entière, la version par défaut ou la
+# dernière.
+#
+# "original" (l'image entière), "default" (la version par défaut, choisie par
+# <core.stack.choose> sur une version) ou "latest" (la dernière créée), en grille et en
+# arrivant sur une photo en plein écran ; une photo sans la version voulue montre l'image
+# entière. Une version est montrée sur le rendu où elle a été faite. Changée à la volée
+# (<core.view.version>), retenue d'une session à l'autre.
+version = "original"
 # Développer en fond les photos pour le rendu choisi, ou à la demande.
 #
 # Photos à développer pour le rendu choisi : "auto" (rendues en fond, une image après

@@ -234,6 +234,11 @@ pub enum Action {
     /// Ce rendu affiché, directement (07/11/2026 : depuis la palette, sans passer par les
     /// autres, comme `SortBy`).
     Render(crate::grid_render::GridRender),
+    /// Version montrée suivante (#647) : l'image entière, la version par défaut, la
+    /// dernière.
+    ShownVersionNext,
+    /// Cette version montrée, directement (palette).
+    ShownVersion(tri::versions::Shown),
     /// Afficher / masquer la barre de filtres.
     ToggleFilterBar,
     /// Afficher / masquer le bandeau de notation.
@@ -678,7 +683,7 @@ pub enum Action {
 
 impl Action {
     /// Toutes les actions, pour les listes (aide, fichier de raccourcis).
-    pub const ALL: [Action; 319] = [
+    pub const ALL: [Action; 323] = [
         Action::NavPrev,
         Action::NavNext,
         Action::NavUp,
@@ -750,6 +755,10 @@ impl Action {
             tri::develop::Engine::Art,
         )),
         Action::Render(crate::grid_render::GridRender::LibRaw),
+        Action::ShownVersionNext,
+        Action::ShownVersion(tri::versions::Shown::Original),
+        Action::ShownVersion(tri::versions::Shown::Default),
+        Action::ShownVersion(tri::versions::Shown::Latest),
         Action::ToggleFilterBar,
         Action::ToggleRatingBar,
         Action::ToggleImageInfo,
@@ -1170,6 +1179,7 @@ impl Action {
             StacksAll => &["panel-grid-unfold-all", "panel-grid-fold-all"],
             GroupingWindow => &["panel-grid-grouping", "panel-grid-similarity"],
             GridRenderNext | Render(_) => &["panel-grid-render"],
+            ShownVersionNext | ShownVersion(_) => &["panel-version-shown"],
             SortNext | SortBy(_) => &["panel-grid-sort"],
             ToggleSource => &["panel-view-source"],
             ReviewDevelopments => &["panel-view-review", "panel-view-developments"],
@@ -1221,9 +1231,8 @@ impl Action {
             | FilterWellExposed | FilterStack | FilterInvert | FilterDeveloped
             | FilterConflicts | FilterUnreadable | FilterAnalysed | FilterPalette
             | FilterPaletteColour | SetReference | FilterSimilar | FilterRestart | FilterCount
-            | SortNext | SortReverse | SortBy(_) | FilterKind(_) | GridRenderNext | Render(_) => {
-                Group::Filters
-            }
+            | SortNext | SortReverse | SortBy(_) | FilterKind(_) | GridRenderNext | Render(_)
+            | ShownVersionNext | ShownVersion(_) => Group::Filters,
             ToggleFilterBar | ToggleRatingBar | ToggleImageInfo | BackgroundNext
             | ToggleGridInfo | ToggleFolderPanel | ToggleMetadata | RefreshFolders | AllPhotos => {
                 Group::Panels
@@ -1377,6 +1386,10 @@ impl Action {
             Action::FilterCount => "core.filter.count",
             Action::SortNext => "core.filter.sort",
             Action::GridRenderNext => "core.grid.render",
+            Action::ShownVersionNext => "core.view.version",
+            Action::ShownVersion(tri::versions::Shown::Original) => "core.view.version.original",
+            Action::ShownVersion(tri::versions::Shown::Default) => "core.view.version.default",
+            Action::ShownVersion(tri::versions::Shown::Latest) => "core.view.version.latest",
             Action::Render(r) => {
                 use crate::grid_render::GridRender;
                 use tri::develop::Engine;

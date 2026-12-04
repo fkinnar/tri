@@ -661,6 +661,7 @@ fn choices(section: &str, key: &str) -> Option<&'static [&'static str]> {
         ],
         ("gui.grid", "develop") => &["auto", "manual"],
         ("gui.grid", "cover_default") => &["latest", "camera", "libraw"],
+        ("gui.grid", "version") => &["original", "default", "latest"],
         ("gui.histogram", "scale") => &["ev", "linear"],
         _ => return None,
     })
