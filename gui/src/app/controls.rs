@@ -470,9 +470,9 @@ impl TriApp {
     /// (ses choix se suffisent) : l'image entière, la version par défaut, la dernière.
     fn version_control(&mut self, ui: &mut Ui) {
         use tri::versions::Shown;
-        // Le choix commun (grille, arrivée sur une photo) : trois boutons, un seul allumé
+        // Le choix commun (grille, arrivée sur une photo) : des boutons, un seul allumé
         // (retour du 04/12/2026 : dans la liste de la photo, il faisait deux sélections
-        // dans une même liste), partout le même contrôle.
+        // dans une même liste), partout le même contrôle, sur un fond à lui.
         let tip = format!(
             "{}\n{}",
             self.keymap.with_keys(&t!("panel-version-shown-tip")),
@@ -480,39 +480,108 @@ impl TriApp {
         );
         self.subheading(ui, t!("panel-version-shown"))
             .on_hover_text(&tip);
+        // Plein écran : la photo et ses versions (lues en fond).
+        let photo = (self.mode == Mode::View)
+            .then(|| self.files.get(self.selected).map(|f| f.path.clone()))
+            .flatten();
+        if let Some(path) = &photo {
+            self.grid_versions(path);
+        }
+        let versions = photo
+            .as_ref()
+            .and_then(|p| self.versions.get(p))
+            .filter(|v| !v.list.is_empty())
+            .cloned();
+        // Le bouton allumé dit ce qui est à l'écran (retour du 04/12/2026) : celui du
+        // choix commun tant qu'on montre ce qu'il prévoit, sinon ce qu'est la version
+        // choisie pour cette photo, « Autre » si ce n'est ni l'image entière, ni la version
+        // par défaut, ni la dernière.
+        let lit = self.version_lit(photo.as_deref(), versions.as_ref());
         let mut chosen = None;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            for c in Shown::ALL {
-                let (short, long) = match c {
-                    Shown::Original => ("version-shown-original-short", "version-shown-original"),
-                    Shown::Default => ("version-shown-default-short", "version-shown-default"),
-                    Shown::Latest => ("version-shown-latest-short", "version-shown-latest"),
-                };
-                let button = ui
-                    .add(egui::Button::selectable(
-                        c == self.version_choice,
-                        t!(short),
-                    ))
-                    .on_hover_text(format!("{}\n{tip}", t!(long)));
-                if button.clicked() {
-                    chosen = Some(c);
-                }
-            }
-        });
+        let mut other = false;
+        egui::Frame::new()
+            .fill(ui.visuals().faint_bg_color)
+            .corner_radius(4.0)
+            .inner_margin(2.0)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    for c in Shown::ALL {
+                        let (short, long) = match c {
+                            Shown::Original => {
+                                ("version-shown-original-short", "version-shown-original")
+                            }
+                            Shown::Default => {
+                                ("version-shown-default-short", "version-shown-default")
+                            }
+                            Shown::Latest => ("version-shown-latest-short", "version-shown-latest"),
+                        };
+                        let button = ui
+                            .add(egui::Button::selectable(lit == Some(c), t!(short)))
+                            .on_hover_text(format!("{}\n{tip}", t!(long)));
+                        if button.clicked() {
+                            chosen = Some(c);
+                        }
+                    }
+                    // « Autre » : allumé quand la version à l'écran n'est aucune des trois ;
+                    // un clic ouvre la liste de la photo. Grisé sans liste (grille, photo
+                    // sans versions).
+                    let button = ui
+                        .add_enabled(
+                            versions.is_some(),
+                            egui::Button::selectable(lit.is_none(), t!("version-shown-other")),
+                        )
+                        .on_hover_text(t!("version-shown-other-tip"))
+                        .on_disabled_hover_text(t!("version-shown-other-tip"));
+                    if button.clicked() {
+                        other = true;
+                    }
+                });
+            });
         if let Some(c) = chosen {
+            // Le même choix recliqué sur une photo où l'on a changé de version : on y
+            // revient.
+            if c == self.version_choice {
+                self.version_arrived = None;
+                self.version_shown = None;
+                self.request_zoom();
+            }
             self.set_version_choice(c);
+        }
+        if other {
+            self.open_versions_list = true;
         }
         // Plein écran, une photo qui a des versions : dessous, sa liste (la version à
         // l'écran, une seule sélection).
-        if self.mode == Mode::View
-            && let Some(path) = self.files.get(self.selected).map(|f| f.path.clone())
+        if versions.is_some()
+            && let Some(path) = &photo
         {
-            self.grid_versions(&path);
-            if self.versions.get(&path).is_some_and(|v| !v.list.is_empty()) {
-                self.photo_versions_control(ui, &path);
-            }
+            self.photo_versions_control(ui, path);
         }
+    }
+
+    /// Bouton de « Version montrée » allumé : celui du choix commun tant qu'on montre ce
+    /// qu'il prévoit pour `photo` (ou en grille), sinon ce qu'est la version à l'écran ;
+    /// `None` : « Autre », ni l'image entière, ni la version par défaut, ni la dernière.
+    pub(super) fn version_lit(
+        &self,
+        photo: Option<&Path>,
+        versions: Option<&tri::versions::Versions>,
+    ) -> Option<tri::versions::Shown> {
+        let (Some(path), Some(v)) = (photo, versions) else {
+            return Some(self.version_choice);
+        };
+        let shown = self
+            .version_shown
+            .as_ref()
+            .filter(|(p, _)| p == path)
+            .map(|(_, i)| *i);
+        if v.pick(self.version_choice) == shown {
+            return Some(self.version_choice);
+        }
+        tri::versions::Shown::ALL
+            .into_iter()
+            .find(|&c| v.pick(c) == shown)
     }
 
     /// La liste des versions de la photo du plein écran, dans le panneau sous le choix
@@ -547,8 +616,9 @@ impl TriApp {
         );
         let mut action: Option<VersionAction> = None;
         ui.horizontal(|ui| {
-            egui::ComboBox::from_id_salt("versions")
-                .selected_text(t!("versions-current", name = current))
+            // Le nom seul (retour du 04/12/2026 : « Versions : » redisait la section).
+            let list = egui::ComboBox::from_id_salt("versions")
+                .selected_text(current)
                 .show_ui(ui, |ui| {
                     let original = t!("versions-original");
                     let rows = std::iter::once((None, original.as_str()))
@@ -588,6 +658,10 @@ impl TriApp {
                 })
                 .response
                 .on_hover_text(tip);
+            // « Autre » : la liste s'ouvre (même identifiant que celui de `ComboBox`).
+            if std::mem::take(&mut self.open_versions_list) {
+                egui::Popup::open_id(ui.ctx(), list.id.with("popup"));
+            }
             // La version à l'écran est celle par défaut : son signet, plein, à côté.
             if default.is_some() && default == shown {
                 let (rect, hover) = ui.allocate_exact_size(egui::vec2(mark, mark), Sense::hover());

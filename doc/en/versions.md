@@ -210,10 +210,15 @@ Shift+Enter on a version did nothing. In use, never seeing versions in the grid 
   photo therefore lands on the version just created there.
 - **One place** (feedback of 2026-12-04: two places spoke of versions, the panel and the
   bottom bar; then, gathered in one list, two selections at once): under the shown
-  render, "Shown version" with **three buttons** (Whole, Default, Latest, one lit), the
-  same control in the grid and full screen; below, in full screen and for a photo that
-  has versions, the photo's "Versions: …" list (`photo_versions_control`): the original
-  and each version, then edit / delete the one on screen. Always under the render, not
+  render, "Shown version" with **buttons** on a background of their own (Whole, Default,
+  Latest, Other; one lit), the same control in the grid and full screen; below, in full
+  screen and for a photo that has versions, the photo's list, its name alone
+  (`photo_versions_control`): the original and each version, then edit / delete the one
+  on screen. The lit button says what is on screen (`version_lit`): the common choice's
+  as long as what it plans is shown, otherwise what the version chosen for the photo is,
+  **Other** when it is neither the whole image, nor the default version, nor the latest;
+  a click on Other opens the photo's list (greyed in the grid), a click on the common
+  choice goes back to it. Always under the render, not
   beside it (a dated darktable render left no room).
 - **Bookmark** (2026-12-04, like the cover in the "Shown render" list): in that list,
   filled in front of the default version (in front of the original when there is none),

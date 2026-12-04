@@ -223,11 +223,15 @@ versions dans la grille était bizarre.
   sur la photo précédente ramène donc sur la version qu'on vient d'y créer.
 - **Un seul endroit** (retours du 04/12/2026 : deux endroits parlaient de versions, le
   panneau et le bandeau du bas ; puis, réunis dans une liste, deux sélections à la fois) :
-  sous le rendu affiché, « Version montrée » avec **trois boutons** (Entière, Par défaut,
-  Dernière, un seul allumé), le même contrôle en grille et en plein écran ; dessous, en
-  plein écran et pour une photo qui a des versions, la liste « Versions : … » de la
-  photo (`photo_versions_control`) : l'original et chaque version, puis modifier /
-  supprimer celle à l'écran. Toujours sous le rendu, pas à côté (un rendu daté de
+  sous le rendu affiché, « Version montrée » avec des **boutons** sur un fond à eux
+  (Entière, Par défaut, Dernière, Autre ; un seul allumé), le même contrôle en grille et en
+  plein écran ; dessous, en plein écran et pour une photo qui a des versions, la liste de
+  la photo, son nom seul (`photo_versions_control`) : l'original et chaque version, puis
+  modifier / supprimer celle à l'écran. Le bouton allumé dit ce qui est à l'écran
+  (`version_lit`) : celui du choix commun tant qu'on montre ce qu'il prévoit, sinon ce
+  qu'est la version choisie pour la photo, **Autre** si ce n'est ni l'image entière, ni
+  la version par défaut, ni la dernière ; un clic sur Autre ouvre la liste de la photo
+  (grisé en grille), un clic sur le choix commun y revient. Toujours sous le rendu, pas à côté (un rendu daté de
   darktable ne laissait pas la place).
 - **Signet** (04/12/2026, comme la couverture dans la liste « Rendu affiché ») : dans
   cette liste, plein devant la version par défaut (devant l'original s'il n'y en a pas),

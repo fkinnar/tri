@@ -1289,6 +1289,8 @@ pub struct TriApp {
     /// Ouvrir la liste « Rendu affiché » à son prochain dessin (étape de capture
     /// `view_render`).
     open_view_render: bool,
+    /// La liste des versions de la photo à ouvrir (bouton « Autre », #647).
+    open_versions_list: bool,
     /// Boîte du clic droit sur une image d'une sélection multiple : agir sur toute la
     /// sélection (case de la boîte, cochée à l'ouverture ; retour du 12/11/2026).
     rating_dialog_all: bool,
@@ -2899,6 +2901,7 @@ impl TriApp {
             versions_clicked: false,
             rating_dialog: None,
             open_view_render: false,
+            open_versions_list: false,
             rating_dialog_all: true,
             conflict_dialog: None,
             mark_picker: None,
@@ -35821,7 +35824,7 @@ mod tests {
         // Le signet de la liste des versions du bandeau : plein pour la version par défaut,
         // un clic sur celui de Post en fait la version par défaut.
         h.query_all_by_role(egui::accesskit::Role::ComboBox)
-            .filter(|n| n.value().is_some_and(|v| v.starts_with("Versions")))
+            .filter(|n| n.value().is_some_and(|v| v == "Story"))
             .max_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
             .expect("liste des versions")
             .click();
@@ -35896,6 +35899,28 @@ mod tests {
                 .next()
                 .is_some()
         );
+        // Le bouton allumé dit ce qui est à l'écran : en « Dernière » (Post), Story montrée
+        // est la version par défaut ; sans version par défaut, ni l'une ni l'autre :
+        // « Autre » (retour du 04/12/2026).
+        {
+            let app = h.state_mut();
+            app.version_choice = Shown::Latest;
+            app.version_shown = Some((image.clone(), 0));
+            let v = app.versions.get(&image).cloned();
+            assert_eq!(
+                app.version_lit(Some(&image), v.as_ref()),
+                Some(Shown::Default)
+            );
+            let mut none = v.clone().unwrap();
+            none.set_default(None);
+            assert_eq!(app.version_lit(Some(&image), Some(&none)), None);
+            app.version_shown = Some((image.clone(), 1));
+            assert_eq!(
+                app.version_lit(Some(&image), v.as_ref()),
+                Some(Shown::Latest)
+            );
+            assert_eq!(app.version_lit(None, None), Some(Shown::Latest), "grille");
+        }
         // Les trois boutons de « Version montrée », le même contrôle en grille (retour du
         // 04/12/2026) : « Dernière ».
         h.get_by_label(&t!("version-shown-latest-short"))
@@ -51967,7 +51992,10 @@ mod tests {
         // du tri, et celle de la balance des réglages) : celle qui montre une version.
         let versions_list = |h: &Harness<'_, TriApp>| {
             h.query_all_by_role(egui::accesskit::Role::ComboBox)
-                .filter(|n| n.value().is_some_and(|v| v.starts_with("Versions")))
+                .filter(|n| {
+                    n.value()
+                        .is_some_and(|v| v == t!("versions-original") || v == "3:2")
+                })
                 .max_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
                 .expect("liste des versions")
                 .click();
