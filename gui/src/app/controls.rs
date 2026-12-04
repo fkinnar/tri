@@ -572,9 +572,12 @@ impl TriApp {
             if c == self.version_choice {
                 self.version_arrived = None;
                 self.version_shown = None;
+                self.arrive_version();
                 self.request_zoom();
             }
             self.set_version_choice(c);
+            // L'image du plein écran est peut-être déjà dessinée : une de plus, tout de suite.
+            ui.ctx().request_repaint();
         }
         if other {
             self.open_versions_list = true;

@@ -19610,6 +19610,10 @@ impl TriApp {
             tri::versions::Shown::Latest => "version-shown-latest",
         });
         self.notice = Some((format!("{} : {label}", t!("panel-version-shown")), false));
+        // Appliqué tout de suite (retour du 04/12/2026, vidéo : remise à zéro ici, la
+        // version voulue n'arrivait qu'à l'image suivante, et l'image entière restait à
+        // l'écran jusqu'au prochain mouvement de souris).
+        self.arrive_version();
         self.request_zoom();
     }
 
@@ -35895,6 +35899,12 @@ mod tests {
         h.run_steps(2);
         h.state_mut().select(index);
         h.run_steps(2);
+        assert_eq!(h.state().version_shown, Some((image.clone(), 0)));
+        // Le choix appliqué tout de suite, sans attendre l'image suivante (retour du
+        // 04/12/2026, vidéo : l'image entière restait un instant à l'écran).
+        h.state_mut().set_version_choice(Shown::Latest);
+        assert_eq!(h.state().version_shown, Some((image.clone(), 1)));
+        h.state_mut().set_version_choice(Shown::Default);
         assert_eq!(h.state().version_shown, Some((image.clone(), 0)));
         // Dernière : Post, et une photo sans version montre l'image entière.
         act(&mut h, Action::ShownVersionNext);
