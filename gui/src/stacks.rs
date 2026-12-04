@@ -302,6 +302,20 @@ impl Stacks {
         ))
     }
 
+    /// Image de la photo de rang `rank` (à partir de 0, développements comptés avec leur
+    /// photo, comme [`Stacks::photo_number`]) : sa couverture (#650, barre de position).
+    pub fn photo_at(&self, rank: usize) -> Option<usize> {
+        if self.photos.is_empty() {
+            return (rank < self.of.len()).then_some(rank);
+        }
+        self.photo_covers.get(rank).copied()
+    }
+
+    /// Couverture de la pile de rang `rank` (à partir de 0, une photo seule comprise).
+    pub fn stack_cover(&self, rank: usize) -> Option<usize> {
+        self.covers.get(rank).copied()
+    }
+
     /// Nombre de photos de chaque groupe, dans l'ordre (développements comptés avec leur
     /// photo, comme [`Stacks::stack_number`]) : les segments de la barre de position
     /// (#537).

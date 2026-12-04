@@ -13,9 +13,12 @@
 //! (`place`). Position seulement pour l'instant (décidé le 21/11/2026 : les couleurs du
 //! tri viendront quand on saura quoi y montrer d'utile).
 //!
+//! La barre se pointe et se tire à la souris (#650, demandé le 04/12/2026) : on va à la
+//! photo (ou à la pile) sous le pointeur ([`Position::target`]).
+//!
 //! Ici, la géométrie (testable sans rien dessiner) et le dessin sur un `Painter`.
 
-use eframe::egui::{Color32, Painter, Rect};
+use eframe::egui::{Color32, Painter, Pos2, Rect};
 
 use crate::settings::BarShape;
 
@@ -40,6 +43,16 @@ pub struct Layout {
     pub current: Option<usize>,
     /// Début et fin de la tranche de la photo.
     pub photo: (f32, f32),
+}
+
+/// Où mène un clic (ou un glisser) sur la barre.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// La photo de ce rang dans la liste (à partir de 0, développements comptés avec leur
+    /// photo).
+    Photo(usize),
+    /// La pile de ce rang (à partir de 0) : sa couverture.
+    Stack(usize),
 }
 
 /// Les trois barres : chacune un rang (à partir de 0) parmi un nombre.
@@ -100,6 +113,46 @@ impl Position {
             stack: stacks.map(|s| s.1),
             photo: (self.photo, total),
         })
+    }
+
+    /// Ce que désigne le pointeur à l'abscisse `x` sur la barre dessinée dans `rect` par
+    /// la forme `shape` (épaisseur `thickness`). La barre visée est celle où le geste a
+    /// commencé (`origin`) : en glissant, on reste sur elle même si le pointeur en sort
+    /// (trois barres : la photo dans la pile, la pile dans la liste, ou la photo dans la
+    /// liste). `None` sans photo.
+    pub fn target(
+        &self,
+        shape: BarShape,
+        rect: Rect,
+        thickness: f32,
+        origin: Pos2,
+        x: f32,
+    ) -> Option<Target> {
+        let total: usize = self.segments.iter().sum();
+        if total == 0 || rect.width() <= 0.0 {
+            return None;
+        }
+        // Rang parmi `n` à l'abscisse `x` d'une barre de `left` à `right`.
+        let rank = |left: f32, right: f32, n: usize| -> usize {
+            let f = ((x - left) / (right - left).max(1.0)).clamp(0.0, 1.0);
+            ((f * n as f32) as usize).min(n.saturating_sub(1))
+        };
+        let split = shape == BarShape::Split && self.stacked;
+        if split && origin.y < rect.top() + thickness + ROW_GAP / 2.0 {
+            let half = (rect.width() - ROW_GAP) / 2.0;
+            let s = self.split()?;
+            if origin.x < rect.left() + half + ROW_GAP / 2.0 {
+                // La photo dans sa pile.
+                let (at, n) = s.in_stack?;
+                let start = self.photo - at;
+                return Some(Target::Photo(
+                    start + rank(rect.left(), rect.left() + half, n),
+                ));
+            }
+            let (_, n) = s.stack?;
+            return Some(Target::Stack(rank(rect.right() - half, rect.right(), n)));
+        }
+        Some(Target::Photo(rank(rect.left(), rect.right(), total)))
     }
 
     /// Hauteur dessinée par la forme `shape` avec des barres d'épaisseur `thickness`.
@@ -222,6 +275,67 @@ mod tests {
             stacked,
             photo,
         }
+    }
+
+    #[test]
+    fn a_click_on_the_bar_goes_to_the_photo_or_stack_under_the_pointer() {
+        use eframe::egui::pos2;
+        // Piles de 1, 3 et 4 photos (8), la 6e photo (rang 5, 2e de la pile de 4).
+        let p = at(vec![1, 3, 4], true, 5);
+        let rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(206.0, 2.0 * 4.0 + ROW_GAP));
+        let t = 4.0;
+        // Segmentée : une seule barre, la photo sous le pointeur ; bornée aux deux bouts.
+        let flat = Rect::from_min_max(pos2(0.0, 0.0), pos2(80.0, 4.0));
+        let o = pos2(5.0, 2.0);
+        assert_eq!(
+            p.target(BarShape::Segmented, flat, t, o, 35.0),
+            Some(Target::Photo(3))
+        );
+        assert_eq!(
+            p.target(BarShape::Segmented, flat, t, o, -50.0),
+            Some(Target::Photo(0))
+        );
+        assert_eq!(
+            p.target(BarShape::Segmented, flat, t, o, 500.0),
+            Some(Target::Photo(7))
+        );
+        // Trois barres : en haut à gauche la photo dans sa pile (rangs 4 à 7), en haut à
+        // droite la pile, en bas la photo dans la liste ; le geste reste sur la barre où il
+        // a commencé.
+        let top_left = pos2(10.0, 2.0);
+        assert_eq!(
+            p.target(BarShape::Split, rect, t, top_left, 99.0),
+            Some(Target::Photo(7))
+        );
+        assert_eq!(
+            p.target(BarShape::Split, rect, t, top_left, 300.0),
+            Some(Target::Photo(7)),
+            "reste sur sa barre"
+        );
+        assert_eq!(
+            p.target(BarShape::Split, rect, t, top_left, 0.0),
+            Some(Target::Photo(4))
+        );
+        let top_right = pos2(150.0, 2.0);
+        assert_eq!(
+            p.target(BarShape::Split, rect, t, top_right, 110.0),
+            Some(Target::Stack(0))
+        );
+        assert_eq!(
+            p.target(BarShape::Split, rect, t, top_right, 205.0),
+            Some(Target::Stack(2))
+        );
+        let bottom = pos2(10.0, 12.0);
+        assert_eq!(
+            p.target(BarShape::Split, rect, t, bottom, 103.0),
+            Some(Target::Photo(4))
+        );
+        // Sans piles, les trois barres n'en font qu'une.
+        let single = at(vec![10], false, 3);
+        assert_eq!(
+            single.target(BarShape::Split, flat, t, o, 79.0),
+            Some(Target::Photo(9))
+        );
     }
 
     #[test]
