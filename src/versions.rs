@@ -812,8 +812,9 @@ impl<'de> Deserialize<'de> for Shown {
 pub struct Versions {
     /// Versions lues.
     pub list: Vec<Version>,
-    /// Éléments illisibles (écrits par une version plus récente de `tri` ?), réécrits
-    /// tels quels à la fin de la liste.
+    /// Éléments gardés tels quels, réécrits à la fin de la liste : illisibles (écrits par
+    /// une version plus récente de `tri` ?), ou versions de l'autre image qui partage le
+    /// sidecar (une photo et son développement darktable principal, [`read`]).
     pub unknown: Vec<String>,
 }
 
@@ -891,11 +892,47 @@ impl Versions {
 }
 
 /// Versions de `image`, lues dans son sidecar (aucune sans sidecar).
+///
+/// Une photo et son développement darktable principal (`IMG.RAF` et `IMG@dt.RAF`)
+/// partagent le sidecar `IMG.RAF.xmp`, donc la liste `tri:Versions` (retour du
+/// 04/12/2026 : les versions faites sur le développement apparaissaient aussi sur la
+/// photo, sur un rendu qu'elle n'a pas). Chacune n'y voit que les siennes : le
+/// développement celles cadrées sur un rendu développé, la photo les autres ; celles de
+/// l'autre restent dans [`Versions::unknown`], réécrites telles quelles par [`write`].
 pub fn read(image: &Path) -> Result<Versions, xmp::XmpError> {
-    Ok(Versions::from_items(&xmp::read_list_of(
-        image,
-        xmp::VERSIONS,
-    )?))
+    let mut versions = Versions::from_items(&xmp::read_list_of(image, xmp::VERSIONS)?);
+    if let Some(developed) = shared_with_development(image) {
+        let (mine, theirs): (Vec<Version>, Vec<Version>) = versions
+            .list
+            .into_iter()
+            .partition(|v| (v.source == Source::Developed) == developed);
+        versions.list = mine;
+        let mut others: Vec<String> = theirs
+            .iter()
+            .map(|v| serde_json::to_string(v).expect("version sérialisable"))
+            .collect();
+        others.append(&mut versions.unknown);
+        versions.unknown = others;
+    }
+    Ok(versions)
+}
+
+/// `image` partage son sidecar avec l'autre moitié d'une paire photo / développement
+/// darktable principal : `Some(true)` pour le développement (ses versions sont sur un
+/// rendu développé), `Some(false)` pour la photo ; `None` sinon (clone, autre logiciel,
+/// autre convention de sidecar, développements pas encore connus).
+fn shared_with_development(image: &Path) -> Option<bool> {
+    use crate::develop::Engine;
+    use crate::developments::{self, Copy};
+    let main =
+        |d: &developments::Development| d.engine == Engine::Darktable && d.copy == Copy::Main;
+    if let Some(d) = developments::get(image) {
+        return main(&d).then_some(true);
+    }
+    developments::of(image)
+        .iter()
+        .any(|d| main(d) && d.sidecar == xmp::sidecar_path(image, Convention::Darktable))
+        .then_some(false)
 }
 
 /// Les images de `images` qui ont au moins une version, d'après leurs sidecars (résumé
@@ -946,6 +983,51 @@ mod tests {
         let turned = left.largest_around(Ratio::Fixed(9, 16), aspect);
         assert_eq!(turned.x, 0.0);
         assert!((turned.h - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_photo_and_its_darktable_development_keep_their_own_versions() {
+        // Retour du 04/12/2026 (#648) : `IMG.RAF` et `IMG@dt.RAF` partagent `IMG.RAF.xmp` ;
+        // les versions du développement apparaissaient sur la photo, sans leur rendu.
+        let dir = tempfile::tempdir().unwrap();
+        let photo = dir.path().join("B.RAF");
+        let sidecar = dir.path().join("B.RAF.xmp");
+        let darktable = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:darktable="http://darktable.sf.net/" darktable:history_end="1"/></rdf:RDF></x:xmpmeta>"#;
+        std::fs::write(&sidecar, darktable).unwrap();
+        let development = crate::developments::Development {
+            engine: crate::develop::Engine::Darktable,
+            copy: crate::developments::Copy::Main,
+            photo: photo.clone(),
+            sidecar: sidecar.clone(),
+        };
+        crate::developments::register(&development);
+        let dev = development.path();
+        let version = |name: &str, source| Version {
+            name: name.into(),
+            crop: Rect::FULL,
+            ratio: Ratio::Free,
+            source,
+            profile: None,
+            tiles: Tiles::ONE,
+            default: false,
+        };
+        // Une version de chaque, écrites par chacun : l'autre n'en perd rien.
+        let mut mine = read(&dev).unwrap();
+        mine.list.push(version("Story", Source::Developed));
+        write(&dev, &mine, Convention::Darktable).unwrap();
+        let mut theirs = read(&photo).unwrap();
+        assert!(theirs.list.is_empty(), "pas celle du développement");
+        theirs.list.push(version("Post", Source::Embedded));
+        write(&photo, &theirs, Convention::Darktable).unwrap();
+        let names = |v: Versions| v.list.into_iter().map(|v| v.name).collect::<Vec<_>>();
+        assert_eq!(names(read(&dev).unwrap()), ["Story"]);
+        assert_eq!(names(read(&photo).unwrap()), ["Post"]);
+        // Supprimer celle de la photo garde celle du développement.
+        let mut theirs = read(&photo).unwrap();
+        theirs.list.clear();
+        write(&photo, &theirs, Convention::Darktable).unwrap();
+        assert_eq!(names(read(&dev).unwrap()), ["Story"]);
+        assert!(read(&photo).unwrap().list.is_empty());
     }
 
     #[test]

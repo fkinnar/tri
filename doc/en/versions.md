@@ -63,6 +63,12 @@ The interface only draws; all the computation is here.
 
 ## Storage
 
+- **Shared sidecar** (feedback of 2026-12-04): a photo and its main darktable development
+  (`IMG.RAF` and `IMG@dt.RAF`) have the same sidecar, `IMG.RAF.xmp`, hence the same list.
+  Each one only sees its own (`versions::read`): the development those framed on a
+  developed render (`source = developed`), the photo the others; the other's are written
+  back as they are. Before, the versions made on the development also showed on the
+  photo, on a render it does not have.
 - In the photo's XMP sidecar, list `tri:Versions` (namespace `urn:tri:xmp:1.0`): an
   `rdf:Seq` whose every item is a **JSON object** (`serde_json`). Example:
 

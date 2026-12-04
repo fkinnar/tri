@@ -65,6 +65,12 @@ L'interface ne fait que dessiner ; tout le calcul est ici.
 
 ## Stockage
 
+- **Sidecar partagé** (retour du 04/12/2026) : une photo et son développement darktable
+  principal (`IMG.RAF` et `IMG@dt.RAF`) ont le même sidecar, `IMG.RAF.xmp`, donc la même
+  liste. Chacun n'y voit que les siennes (`versions::read`) : le développement celles
+  cadrées sur un rendu développé (`source = developed`), la photo les autres ; celles de
+  l'autre sont réécrites telles quelles. Avant, les versions faites sur le développement
+  apparaissaient aussi sur la photo, sur un rendu qu'elle n'a pas.
 - Dans le sidecar XMP de la photo, liste `tri:Versions` (espace de noms `urn:tri:xmp:1.0`) :
   un `rdf:Seq` dont chaque élément est un **objet JSON** (`serde_json`). Exemple :
 

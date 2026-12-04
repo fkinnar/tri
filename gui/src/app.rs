@@ -22643,12 +22643,19 @@ impl TriApp {
 
     /// Niveau montré par la vignette `index` (lu dans les sidecars une fois).
     fn grid_level(&mut self, index: usize) -> Level {
-        let file = &self.files[index];
         // Une version montrée (#647) : son rendu, jamais retenu (le choix et les versions
-        // changent sans relire les sidecars).
-        if let Some(version) = self.grid_version(&file.path) {
-            return self.version_level(file, version);
+        // changent sans relire les sidecars) ; pas encore dans le cache, la vignette
+        // habituelle, entière (retour du 04/12/2026 : le repli sur le rendu LibRaw changeait
+        // les couleurs, sans recadrage).
+        let file = &self.files[index];
+        if let Some(level) = self
+            .grid_version(&file.path)
+            .map(|v| self.version_level(file, v))
+            && self.grid_render_ready(index, level)
+        {
+            return level;
         }
+        let file = &self.files[index];
         if let Some(&level) = self.grid_levels.get(&file.path) {
             return level;
         }
@@ -35793,6 +35800,13 @@ mod tests {
             None,
             "un autre rendu : l'image entière"
         );
+        // Grille, son rendu (développé) absent du cache : la vignette habituelle, pas un
+        // rendu de repli (retour du 04/12/2026 : le rendu LibRaw, couleurs changées).
+        act(&mut h, Action::ShownVersion(tri::versions::Shown::Latest));
+        press(&mut h, Key::Escape, Modifiers::NONE);
+        h.run_steps(3);
+        assert!(h.state().grid_version(&image).is_some());
+        assert_eq!(h.state_mut().grid_level(0), Level::Thumbnail);
     }
 
     #[test]
