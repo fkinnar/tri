@@ -211,6 +211,10 @@ versions dans la grille était bizarre.
   une fois par arrivée : Maj+V change ensuite la version à l'écran, et une version tout
   juste enregistrée ou venue de la comparaison reste). En « Dernière version », revenir
   sur la photo précédente ramène donc sur la version qu'on vient d'y créer.
+- **Signet** (04/12/2026, comme la couverture dans la liste « Rendu affiché ») : dans la
+  liste « Versions » du bandeau du bas, plein devant la version par défaut (devant
+  l'original s'il n'y en a pas), en creux devant les autres, cliquable pour la changer ;
+  plein à côté de la liste quand la version montrée est celle par défaut.
 - **Maj+Entrée** sur une version montrée : elle devient la **version par défaut** de sa
   photo (champ `default` du sidecar, annulable) ; sur l'image entière, plus de version par
   défaut, et la couverture de la pile suit comme avant (Maj+Entrée garde son rôle sur une

@@ -19620,6 +19620,14 @@ impl TriApp {
             .as_ref()
             .filter(|(p, _)| *p == path)
             .map(|(_, i)| *i);
+        self.set_default_version(&path, index);
+        true
+    }
+
+    /// La version n° `index` de `path` devient sa version par défaut (`None` : aucune) ;
+    /// annulable, dit dans la barre d'état (Maj+Entrée, signet de la liste des versions).
+    fn set_default_version(&mut self, path: &Path, index: Option<usize>) {
+        let path = path.to_path_buf();
         let convention = self.settings.xmp.sidecar;
         let result = tri::versions::read(&path).and_then(|mut versions| {
             let before = versions.items();
@@ -19631,11 +19639,14 @@ impl TriApp {
                 .map(|v| v.name.clone())
                 .unwrap_or_default();
             tri::versions::write(&path, &versions, convention)?;
-            Ok(Some((before, versions.items(), name)))
+            Ok(Some((before, versions.items(), name, versions)))
         });
         match result {
-            Ok(Some((before, after, name))) => {
-                self.versions.remove(&path);
+            Ok(Some((before, after, name, versions))) => {
+                // Les versions à jour tout de suite (retour du 04/12/2026, vidéo : retirées
+                // puis relues, la version montrée perdait son cadre une image, un clin
+                // d'œil de l'image entière).
+                self.versions.insert(path.clone(), versions);
                 self.versions_epoch += 1;
                 self.history.push(tri::history::Step::Versions {
                     image: path.clone(),
@@ -19663,7 +19674,6 @@ impl TriApp {
             }
             Err(e) => self.notice = Some((t!("crop-failed", error = e.to_string()), true)),
         }
-        true
     }
 
     /// Version montrée en plein écran (image et version), s'il y en a une.
@@ -26198,6 +26208,9 @@ impl TriApp {
         } else {
             Vec::new()
         };
+        // Version par défaut (#647) : un signet plein devant elle (devant l'original s'il
+        // n'y en a pas), en creux devant les autres, cliquable.
+        let default = self.versions.get(&path).and_then(|v| v.default_index());
         let shown = self
             .version_shown
             .as_ref()
@@ -26225,19 +26238,46 @@ impl TriApp {
                 let current = shown
                     .and_then(|i| versions.get(i).cloned())
                     .unwrap_or_else(|| t!("versions-original"));
+                let mark = ui.spacing().interact_size.y * 0.8;
+                let (accent, weak) = (
+                    Color32::from(self.gui.colors.accent),
+                    ui.visuals().weak_text_color(),
+                );
+                let mark_tip = self.keymap.with_keys(&t!("versions-default-tip"));
                 egui::ComboBox::from_id_salt("versions")
                     .selected_text(t!("versions-current", name = current))
                     .show_ui(ui, |ui| {
-                        if ui
-                            .selectable_label(shown.is_none(), t!("versions-original"))
-                            .clicked()
-                        {
-                            version_action = Some(VersionAction::Show(None));
-                        }
-                        for (i, name) in versions.iter().enumerate() {
-                            if ui.selectable_label(shown == Some(i), name).clicked() {
-                                version_action = Some(VersionAction::Show(Some(i)));
-                            }
+                        let original = t!("versions-original");
+                        let rows = std::iter::once((None, original.as_str())).chain(
+                            versions
+                                .iter()
+                                .enumerate()
+                                .map(|(i, n)| (Some(i), n.as_str())),
+                        );
+                        for (i, name) in rows {
+                            ui.horizontal(|ui| {
+                                let on = default == i;
+                                let (rect, mark_response) = marks::clickable_named(
+                                    ui,
+                                    mark,
+                                    &t!("versions-default"),
+                                    &mark_tip,
+                                );
+                                let color = if on { accent } else { weak };
+                                marks::cover_mark(ui.painter(), rect, on, color);
+                                if mark_response.clicked() {
+                                    version_action = Some(VersionAction::Default(i));
+                                }
+                                let width = ui.available_width();
+                                let button = egui::Button::selectable(
+                                    shown == i,
+                                    (name, egui::Atom::grow()),
+                                )
+                                .min_size(egui::vec2(width, 0.0));
+                                if ui.add(button).clicked() {
+                                    version_action = Some(VersionAction::Show(i));
+                                }
+                            });
                         }
                         if let Some(i) = shown {
                             ui.separator();
@@ -26251,6 +26291,15 @@ impl TriApp {
                             }
                         }
                     });
+                // La version montrée est celle par défaut : son signet, plein, à côté.
+                if default.is_some() && default == shown {
+                    let (rect, hover) =
+                        ui.allocate_exact_size(egui::vec2(mark, mark), Sense::hover());
+                    marks::cover_mark(ui.painter(), rect, true, accent);
+                    let text = t!("versions-is-default");
+                    hover.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &text));
+                    hover.on_hover_text(&text);
+                }
             }
             // Brûlée, bouchée (clic : grand histogramme), floue (clic : carte de netteté).
             let mut badges: Vec<(String, Option<bool>, Action)> = Vec::new();
@@ -26571,6 +26620,7 @@ impl TriApp {
             }
             Some(VersionAction::Edit(i)) => self.edit_version(&path, i),
             Some(VersionAction::Delete(i)) => self.ask_delete_versions(&path, vec![i], false),
+            Some(VersionAction::Default(i)) => self.set_default_version(&path, i),
             None => {}
         }
     }
@@ -33843,6 +33893,8 @@ enum VersionAction {
     Edit(usize),
     /// La supprimer.
     Delete(usize),
+    /// En faire la version par défaut (`None` : aucune, l'original ; #647).
+    Default(Option<usize>),
 }
 
 /// Nom du fichier de la mémoire des piles, dans le cache du dossier (#416).
@@ -35752,7 +35804,18 @@ mod tests {
         // Maj+V : Story ; Maj+Entrée : elle devient la version par défaut (sidecar, annulable).
         act(&mut h, Action::VersionNext);
         assert_eq!(h.state().version_shown, Some((image.clone(), 0)));
-        act(&mut h, Action::StackChoose);
+        let ctx = h.ctx.clone();
+        h.state_mut().perform(&ctx, Action::StackChoose);
+        // Les versions restent connues (retour du 04/12/2026 : relues après coup, la
+        // version perdait son cadre une image, un clin d'œil de l'image entière).
+        assert_eq!(
+            h.state()
+                .versions
+                .get(&image)
+                .and_then(|v| v.default_index()),
+            Some(0)
+        );
+        h.run_steps(3);
         assert_eq!(
             tri::versions::read(&image).unwrap().default_index(),
             Some(0)
@@ -35761,6 +35824,28 @@ mod tests {
             h.state().version_shown,
             Some((image.clone(), 0)),
             "elle reste"
+        );
+        // Le signet de la liste des versions du bandeau : plein pour la version par défaut,
+        // un clic sur celui de Post en fait la version par défaut.
+        h.query_all_by_role(egui::accesskit::Role::ComboBox)
+            .filter(|n| n.value().is_some_and(|v| v.starts_with("Versions")))
+            .max_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
+            .expect("liste des versions")
+            .click();
+        h.run_steps(2);
+        h.query_all_by_label(&t!("versions-default"))
+            .nth(2)
+            .expect("signet de Post")
+            .click();
+        h.run_steps(2);
+        assert_eq!(
+            tri::versions::read(&image).unwrap().default_index(),
+            Some(1)
+        );
+        act(&mut h, Action::Undo);
+        assert_eq!(
+            tri::versions::read(&image).unwrap().default_index(),
+            Some(0)
         );
         // Version par défaut : ailleurs puis retour, Story revient.
         act(&mut h, Action::ShownVersion(Shown::Default));
