@@ -268,7 +268,7 @@ pub fn thumbnail_notes(
         // Même cercle que la pastille de couleur vide au-dessus (#394) : le cercle du
         // neutre des contrôles (`neutral_ring`) a un trait proportionnel au rayon, plus
         // épais à la taille d'une vignette.
-        painter.circle_stroke(flag_at, outer - rim / 2.0, empty);
+        painter.circle_stroke(flag_at, outer - rim - empty.width / 2.0, empty);
     }
     let color_at = |k: usize| pos2(first.x - k as f32 * (size + gap), first.y);
     for (k, &color) in notes.colors.iter().enumerate() {
@@ -277,7 +277,9 @@ pub fn thumbnail_notes(
         painter.circle_filled(c, outer - rim, color_of(colors, color));
     }
     if notes.colors.is_empty() && placeholders {
-        painter.circle_stroke(color_at(0), outer - rim / 2.0, empty);
+        // Le bord extérieur du contour sur le bord de la couleur (retour du 31/10/2026,
+        // mesuré à l'écran : la pastille colorée paraissait 1 pixel plus petite).
+        painter.circle_stroke(color_at(0), outer - rim - empty.width / 2.0, empty);
     }
 }
 
@@ -298,17 +300,20 @@ pub fn colour_dot_geometry(area: Rect, size: f32) -> (Pos2, f32) {
     )
 }
 
-/// Carré de la bobine des développements (ou de l'icône « replier ») d'une vignette :
-/// sous la première pastille de couleur, le cercle de la bobine centré sur elle et de son
-/// rayon (retour du 31/10/2026 : même taille apparente, centrées l'une sur l'autre). La
-/// bobine dessine son cercle à 36 % du côté, décalé de 6 % vers la gauche pour laisser
-/// place à la pellicule ([`film_reel`]).
-pub fn development_mark_rect(area: Rect, size: f32) -> Rect {
+/// Carré de la bobine des développements (`reel`) ou de l'icône « replier » d'une
+/// vignette : sous la première pastille de couleur, centré sur elle, le cercle de la
+/// bobine de son rayon (retour du 31/10/2026 : même taille apparente, centrées l'une sur
+/// l'autre). La bobine dessine son cercle à 36 % du côté, décalé de 6 % vers la gauche
+/// pour laisser place à la pellicule ([`film_reel`]) : son carré est poussé d'autant vers
+/// la droite ; l'icône « replier », dessinée au centre, ne l'est pas (retour du même
+/// soir, repris le 04/12/2026 : le commit était resté sur sa branche après la fusion).
+pub fn development_mark_rect(area: Rect, size: f32, reel: bool) -> Rect {
     let (dot, outer) = colour_dot_geometry(area, size);
     let side = outer / 0.36;
     let gap = size * 0.25;
+    let shift = if reel { side * 0.06 } else { 0.0 };
     Rect::from_center_size(
-        pos2(dot.x + side * 0.06, dot.y + outer + gap + side / 2.0),
+        pos2(dot.x + shift, dot.y + outer + gap + side / 2.0),
         vec2(side, side),
     )
 }
@@ -2308,6 +2313,20 @@ pub fn eyedropper_icon(painter: &Painter, rect: Rect, color: Color32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fold_icon_is_centred_on_the_colour_dot_the_reel_leaves_room_for_its_film() {
+        // Retour du 31/10/2026, repris le 04/12/2026 : l'icône « replier », dessinée au
+        // centre de son carré, héritait du décalage que la bobine réserve à sa pellicule.
+        let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(200.0, 150.0));
+        let (dot, _) = colour_dot_geometry(area, 12.0);
+        let fold = development_mark_rect(area, 12.0, false);
+        let reel = development_mark_rect(area, 12.0, true);
+        assert!((fold.center().x - dot.x).abs() < 1e-4, "{fold:?} / {dot:?}");
+        assert!((reel.center().x - dot.x - reel.width() * 0.06).abs() < 1e-4);
+        assert_eq!(fold.size(), reel.size());
+        assert_eq!(fold.center().y, reel.center().y);
+    }
 
     #[test]
     fn width_counts_every_mark() {
