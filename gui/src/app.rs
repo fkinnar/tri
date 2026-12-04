@@ -9152,6 +9152,24 @@ impl TriApp {
         })
     }
 
+    /// Coche ou décoche « Passer en revue les développements ». Décochée en plein écran
+    /// sur un développement qui n'est pas la couverture de sa photo : retour sur la
+    /// couverture, là où ← / → ramènent désormais (retour du 04/12/2026 : on restait sur
+    /// le développement, puis → et ← tombaient sur la couverture).
+    fn set_review_developments(&mut self, on: bool) {
+        self.review_developments = on;
+        if on || self.mode != Mode::View || self.files.is_empty() {
+            return;
+        }
+        if self.stacks_dirty {
+            self.regroup();
+        }
+        let cover = self.stacks.photo_cover(self.selected);
+        if cover != self.selected {
+            self.select(cover);
+        }
+    }
+
     /// Passer en revue les développements, en vigueur : la case cochée, sauf source
     /// « JPEG boîtier » (grisée alors).
     fn reviewing(&self) -> bool {
@@ -15896,7 +15914,7 @@ impl TriApp {
                     self.notice = Some((why, false));
                     return;
                 }
-                self.review_developments = !self.review_developments;
+                self.set_review_developments(!self.review_developments);
                 self.notice = Some((
                     t!(if self.review_developments {
                         "review-on"
@@ -39453,6 +39471,66 @@ mod tests {
         assert_eq!(h.state().grid_render, render);
         press(&mut h, Key::R, Modifiers::NONE);
         assert!(!h.state().dev_before);
+    }
+
+    #[test]
+    fn unticking_the_review_goes_back_to_the_cover() {
+        // Retour du 04/12/2026 (vidéo) : en passant en revue, ← mène à la photo elle-même
+        // (rendu LibRaw) ; décocher la case laissait dessus, alors que → puis ←
+        // ramenaient sur la couverture, le développement darktable.
+        let (mut h, dir) = harness();
+        h.run_steps(3);
+        let photos = dir.path().join("photos");
+        for name in ["img0.jpg.xmp", "img0_01.jpg.xmp"] {
+            std::fs::write(
+                photos.join(name),
+                r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:darktable="http://darktable.sf.net/" darktable:xmp_version="5" darktable:history_end="1" xmp:Rating="2"/></rdf:RDF></x:xmpmeta>"#,
+            )
+            .unwrap();
+        }
+        h.state_mut().developers = fake_darktable();
+        h.state_mut().reload_folder(None);
+        run_until(&mut h, |app| app.loading.is_none() && app.files.len() == 5);
+        // Le rendu darktable : la couverture d'img0 est un de ses développements.
+        h.state_mut()
+            .set_grid_render(crate::grid_render::GridRender::Engine(
+                tri::develop::Engine::Darktable,
+            ));
+        h.run_steps(2);
+        // Le clic sur la case donne le clavier au panneau : la navigation par les actions.
+        let nav = |h: &mut Harness<'_, TriApp>, a: Action| {
+            let ctx = h.ctx.clone();
+            h.state_mut().perform(&ctx, a);
+            h.run_steps(1);
+        };
+        press(&mut h, Key::Enter, Modifiers::NONE);
+        h.run_steps(3);
+        let cover = selected_name(&h);
+        assert_eq!(cover, "img0@dt.jpg", "darktable : son principal");
+        // Cochée au clic, ← jusqu'à la photo elle-même.
+        click_settled(&mut h, &t!("panel-view-review"));
+        h.run_steps(2);
+        assert!(h.state().review_developments);
+        while selected_name(&h) != "img0.jpg" {
+            nav(&mut h, Action::NavPrev);
+        }
+        // Décochée : retour sur la couverture.
+        click_settled(&mut h, &t!("panel-view-review"));
+        h.run_steps(2);
+        assert!(!h.state().review_developments);
+        assert_eq!(selected_name(&h), cover);
+        // Là où → puis ← ramènent.
+        nav(&mut h, Action::NavNext);
+        assert_eq!(selected_name(&h), "img1.jpg");
+        nav(&mut h, Action::NavPrev);
+        assert_eq!(selected_name(&h), cover);
+        // Par l'action aussi (palette).
+        nav(&mut h, Action::ReviewDevelopments);
+        while selected_name(&h) != "img0.jpg" {
+            nav(&mut h, Action::NavPrev);
+        }
+        nav(&mut h, Action::ReviewDevelopments);
+        assert_eq!(selected_name(&h), cover);
     }
 
     #[test]

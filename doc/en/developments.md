@@ -109,7 +109,9 @@ included, 2026-11-05; greyed out, with no effect, when the source is the camera 
 review the developments, show the RAW or the developed), and hides the
 list of the development of each photo, placed below it without a title (the grid's render: changing it in full screen changes
 the grid too). At the end of the developments of a photo in a burst, the next photo of
-the burst (#285).
+the burst (#285). Unticking it on another development than the cover, or on the photo
+itself, goes back to the cover, where ← / → come back afterwards (2026-12-04 feedback,
+`set_review_developments`).
 
 ## Export
 
