@@ -576,8 +576,8 @@ impl Crop {
         label_scale: f32,
     ) -> Option<BarAction> {
         let mut action = None;
-        // Enregistrer et Annuler à droite, à part (retour du 20/10/2026) ; le reste à gauche,
-        // dans la place qui reste.
+        // Enregistrer et Annuler à droite (retour du 20/10/2026), le préréglage juste avant
+        // (retour du 04/12/2026 : seul à gauche, il semblait « puni »).
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button(t!("cancel")).clicked() {
                 action = Some(BarAction::Cancel);
@@ -601,55 +601,23 @@ impl Crop {
                 }
             }
             ui.add_space(ui.spacing().item_spacing.x * 4.0);
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.horizontal_wrapped(|ui| self.bar_left(ui, presets, label_scale, &mut action));
-            });
+            self.bar_preset(ui, presets, label_scale, &mut action);
         });
         self.fresh = false;
         action
     }
 
-    /// Partie gauche de la barre, titrée d'un libellé à l'accent (retour du 07/11/2026) :
-    /// Version (préréglage), puis la disquette (enregistrer comme préréglage).
-    fn bar_left(
+    /// Le préréglage de la barre, à droite contre Enregistrer (dessiné de droite à gauche :
+    /// la disquette, la liste, son libellé à l'accent comme ceux des autres barres) ;
+    /// la disquette enregistre comme préréglage (nom, rapport, export, réglés dans le
+    /// panneau de droite), grisée sans nom (retour du 07/11/2026).
+    fn bar_preset(
         &mut self,
         ui: &mut Ui,
         presets: &[(String, String)],
         label_scale: f32,
         action: &mut Option<BarAction>,
     ) {
-        // Le libellé d'une partie reste avec ce qui le suit (à la ligne ensemble).
-        // À l'accent, en majuscules, comme les libellés des autres barres (retour du
-        // 07/11/2026).
-        let section = |ui: &mut Ui, label: &str, first: f32| {
-            keep_together(ui, label, first);
-            crate::app::bar_label(ui, label, label_scale);
-        };
-        // Version : le préréglage.
-        if !presets.is_empty() {
-            section(ui, &t!("crop-bar-title"), ui.spacing().combo_width);
-            let none = t!("crop-preset-none");
-            let current = self
-                .preset
-                .as_ref()
-                .and_then(|id| presets.iter().find(|(p, _)| p == id))
-                .map_or(none, |(_, name)| name.clone());
-            egui::ComboBox::from_id_salt("crop_preset")
-                .selected_text(current)
-                .show_ui(ui, |ui| {
-                    for (i, (id, name)) in presets.iter().enumerate() {
-                        let on = self.preset.as_deref() == Some(id.as_str());
-                        if ui.selectable_label(on, name).clicked() {
-                            *action = Some(BarAction::Preset(i));
-                        }
-                    }
-                })
-                .response
-                .on_hover_text(&self.preset_tip);
-        }
-        // Enregistrer comme préréglage (rapport, nom, export, réglés dans le panneau de
-        // droite) : la disquette, à côté de la liste des préréglages (04/12/2026 ; collée
-        // au nom avant), grisée sans nom (retour du 07/11/2026).
         let named = !self.name.trim().is_empty();
         ui.add_enabled_ui(named, |ui| {
             let size = ui.text_style_height(&egui::TextStyle::Body) + 6.0;
@@ -665,6 +633,28 @@ impl Crop {
                 *action = Some(BarAction::SavePreset);
             }
         });
+        if presets.is_empty() {
+            return;
+        }
+        let none = t!("crop-preset-none");
+        let current = self
+            .preset
+            .as_ref()
+            .and_then(|id| presets.iter().find(|(p, _)| p == id))
+            .map_or(none, |(_, name)| name.clone());
+        egui::ComboBox::from_id_salt("crop_preset")
+            .selected_text(current)
+            .show_ui(ui, |ui| {
+                for (i, (id, name)) in presets.iter().enumerate() {
+                    let on = self.preset.as_deref() == Some(id.as_str());
+                    if ui.selectable_label(on, name).clicked() {
+                        *action = Some(BarAction::Preset(i));
+                    }
+                }
+            })
+            .response
+            .on_hover_text(&self.preset_tip);
+        crate::app::bar_label(ui, &t!("crop-bar-title"), label_scale);
     }
 
     /// Section « Version » du panneau de droite pendant l'édition d'une version (décidé le
@@ -971,21 +961,6 @@ fn dashes(a: Pos2, b: Pos2, dash: f32) -> Vec<[Pos2; 2]> {
         t = end;
     }
     out
-}
-
-/// Dans une ligne qui passe à la ligne : passe à la suivante si le libellé `label` et un
-/// champ de largeur `width` qui le suit ne tiennent pas ensemble sur celle-ci.
-fn keep_together(ui: &mut Ui, label: &str, width: f32) {
-    let text = egui::WidgetText::from(label).into_galley(
-        ui,
-        Some(egui::TextWrapMode::Extend),
-        f32::INFINITY,
-        egui::TextStyle::Body,
-    );
-    let need = text.size().x + width + 3.0 * ui.spacing().item_spacing.x;
-    if ui.available_size_before_wrap().x < need {
-        ui.end_row();
-    }
 }
 
 /// Pointeur d'une poignée.
