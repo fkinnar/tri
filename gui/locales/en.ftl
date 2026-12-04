@@ -550,6 +550,7 @@ crop-ratio-custom-bad = A ratio such as 17:23, 4/5 or 1.91:1
 crop-ratio-add-tip = Add this ratio to the list (kept in the configuration: [versions] ratios)
 crop-ratio-added = ratio { $ratio } added to the list
 crop-name = Name
+crop-render = Render
 crop-profile = Export
 crop-profile-none = None
 crop-save = Save

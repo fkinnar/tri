@@ -550,6 +550,7 @@ crop-ratio-custom-bad = Un rapport comme 17:23, 4/5 ou 1.91:1
 crop-ratio-add-tip = Ajouter ce rapport à la liste (gardé dans la configuration : [versions] ratios)
 crop-ratio-added = rapport { $ratio } ajouté à la liste
 crop-name = Nom
+crop-render = Rendu
 crop-profile = Export
 crop-profile-none = Aucun
 crop-save = Enregistrer
