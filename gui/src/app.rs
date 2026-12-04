@@ -17177,6 +17177,10 @@ impl TriApp {
             // (retour du 23/11/2026 : la roue du panneau doit changer).
             // L'image du plein écran au cran choisi (idée du 24/11/2026).
             Action::ColoursOnImage => self.colours_on_image = !self.colours_on_image,
+            // Sous 2 couleurs, N&B et masses n'ont pas de sens : dit, rien ne change (#649).
+            Action::ColoursMasses | Action::ColoursGrey if self.palette_view_k < 2 => {
+                self.notice = Some((t!("palette-view-needs-two"), false));
+            }
             Action::ColoursMasses => self.palette_view_masses = !self.palette_view_masses,
             Action::ColoursGrey => self.palette_view_grey = !self.palette_view_grey,
             Action::ColoursStep(_) | Action::ColoursPerceived => {
@@ -23840,12 +23844,20 @@ impl TriApp {
                                 },
                             );
                         });
-                        ui.checkbox(&mut grey, t!("palette-view-grey"))
-                            .on_hover_text(t!("palette-view-grey-tip"));
+                        // Couleurs perçues d'abord ; N&B et masses ensuite, grisées sous 2
+                        // couleurs, où elles n'ont pas de sens (#649).
                         ui.checkbox(&mut perceived, t!("palette-view-perceived"))
                             .on_hover_text(t!("palette-view-perceived-tip"));
+                        let two = k >= 2;
+                        let needs = t!("palette-view-needs-two");
+                        ui.add_enabled(
+                            two,
+                            egui::Checkbox::new(&mut grey, t!("palette-view-grey")),
+                        )
+                        .on_hover_text(t!("palette-view-grey-tip"))
+                        .on_disabled_hover_text(&needs);
                         // Le mode « masses » et ses deux curseurs (idée du 24/11/2026).
-                        self.palette_view_masses_controls(ui);
+                        ui.add_enabled_ui(two, |ui| self.palette_view_masses_controls(ui, two));
                         // La superposition de composition, à la souris aussi (au clavier,
                         // `o` agit derrière la boîte).
                         self.palette_view_overlay(ui);
@@ -23919,11 +23931,13 @@ impl TriApp {
 
     /// Case « Masses » des couleurs en grand et, cochée, ses curseurs : taille minimale
     /// d'une tache et lissage des bords (double-clic : valeur de départ).
-    fn palette_view_masses_controls(&mut self, ui: &mut Ui) {
+    fn palette_view_masses_controls(&mut self, ui: &mut Ui, two: bool) {
         let s = self.gui.palette_view.clone();
         ui.checkbox(&mut self.palette_view_masses, t!("palette-view-masses"))
-            .on_hover_text(t!("palette-view-masses-tip"));
-        if !self.palette_view_masses {
+            .on_hover_text(t!("palette-view-masses-tip"))
+            .on_disabled_hover_text(t!("palette-view-needs-two"));
+        // Sous 2 couleurs : la case seule, grisée (#649).
+        if !self.palette_view_masses || !two {
             return;
         }
         let slider = |ui: &mut Ui, value: &mut f32, max: f32, start: f32, name, tip| {
@@ -51314,8 +51328,19 @@ mod tests {
         press(&mut h, Key::C, Modifiers::NONE);
         press(&mut h, Key::V, Modifiers::NONE);
         assert_ne!(h.state().colours_on_image, image, "<leader> c v");
-        // Masses et N&B, que le menu des suites propose aussi.
+        // Masses et N&B, que le menu des suites propose aussi ; sous 2 couleurs, refusés
+        // et dits (#649).
+        h.state_mut().palette_view_k = 1;
         let (masses, grey) = (h.state().palette_view_masses, h.state().palette_view_grey);
+        press(&mut h, Key::B, Modifiers::CTRL);
+        press(&mut h, Key::C, Modifiers::NONE);
+        press(&mut h, Key::M, Modifiers::NONE);
+        assert_eq!(h.state().palette_view_masses, masses, "1 couleur");
+        assert_eq!(
+            h.state().notice.as_ref().map(|n| n.0.clone()),
+            Some(t!("palette-view-needs-two"))
+        );
+        h.state_mut().palette_view_k = 3;
         for key in [Key::M, Key::G] {
             press(&mut h, Key::B, Modifiers::CTRL);
             press(&mut h, Key::C, Modifiers::NONE);
