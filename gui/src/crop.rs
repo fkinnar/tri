@@ -295,16 +295,13 @@ impl Crop {
         self.rename();
     }
 
-    /// Le cadre à la forme en cours : même centre, au plus grand qui tienne (ou le plus
-    /// grand de cette forme si le cadre couvre toute l'image). Proportions encore
-    /// inconnues : le cadre sera calculé au premier dessin.
+    /// Le cadre à la forme en cours : le plus grand qui tienne dans l'image, centré autant
+    /// que possible sur le centre actuel, comme un changement de rapport (retour du
+    /// 04/12/2026, vidéo : 8 morceaux puis 1 laissaient une petite bande, le cadre gardait
+    /// sa largeur). Proportions encore inconnues : le cadre sera calculé au premier dessin.
     fn refit(&mut self) {
         if let Some(aspect) = self.aspect {
-            self.rect = if self.rect == Rect::FULL {
-                Rect::fit(self.frame(), aspect)
-            } else {
-                self.rect.with_ratio(self.frame(), aspect)
-            };
+            self.rect = self.rect.largest_around(self.frame(), aspect);
         }
     }
 
@@ -1067,6 +1064,29 @@ mod tests {
             tall.choose_ratio(ratio);
             assert!(fills(&tall), "{ratio:?} : {:?}", tall.rect);
         }
+    }
+
+    #[test]
+    fn changing_the_tiles_takes_the_largest_frame_that_fits() {
+        // Retour du 04/12/2026 (vidéo) : 2, puis 8 morceaux, puis 1 : le cadre gardait sa
+        // largeur et finissait en petite bande au milieu de la photo.
+        crate::i18n::ensure();
+        let mut tall = Crop::new(
+            PathBuf::from("/photos/a.jpg"),
+            Source::Embedded,
+            Some(2.0 / 3.0),
+            Versions::default(),
+        );
+        let fills = |c: &Crop| (c.rect.w - 1.0).abs() < 1e-9 || (c.rect.h - 1.0).abs() < 1e-9;
+        for n in [2, 8, 1, 3] {
+            tall.set_tiles(Tiles::strip(n));
+            assert!(fills(&tall), "{n} morceaux : {:?}", tall.rect);
+        }
+        tall.set_tiles(Tiles::ONE);
+        assert!(
+            (tall.rect.h - 1.0).abs() < 1e-9,
+            "1 morceau, photo verticale : toute la hauteur"
+        );
     }
 
     #[test]

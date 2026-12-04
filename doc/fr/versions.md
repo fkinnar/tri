@@ -316,8 +316,9 @@ toujours justes.
   (actions `core.version.tiles_next` / `tiles_prev`, `rows_next` / `rows_prev`) ; `0`
   (cadre d'origine) revient à un seul morceau. Les coupes sont tracées sur le cadre. Nom
   proposé : « 4:5 × 2 » pour une bande horizontale, « 1:1 3×3 » sinon. Changer le
-  nombre de morceaux garde l'aire du cadre autour de son centre, comme un changement de
-  rapport.
+  nombre de morceaux prend le plus grand cadre qui tienne, autour du centre actuel, comme
+  un changement de rapport (retour du 04/12/2026 : 8 morceaux puis 1 laissaient une petite
+  bande).
 - **Export** : un fichier par morceau, dans l'ordre de lecture, numéroté
   (`DSCF0001-Pano_1.jpg`, `DSCF0001-Pano_2.jpg`). Le côté maximal du préréglage d'export
   vaut **pour un morceau** (1080 × 1350 pour Instagram) ; réduction et accentuation sont
