@@ -148,6 +148,14 @@ pub const COMMANDS: &[Command] = &[
         example: "tri <folder> --sidecars xmp --dry-run",
     },
     Command {
+        id: "remove-sidecars",
+        theme: Theme::Notes,
+        syntax: "tri <folder> --remove-sidecars rapidraw|rawtherapee|art|darktable [--developments] [--dry-run] [--raw|--flat] [--depth N]",
+        main: &["--remove-sidecars"],
+        options: opts!["--developments", "--dry-run", "--raw", "--flat", "--depth"],
+        example: "tri <folder> --remove-sidecars rapidraw --dry-run",
+    },
+    Command {
         id: "embed-notes",
         theme: Theme::Notes,
         syntax: "tri <folder> --embed-notes [--dry-run] [--raw|--flat] [--depth N]",

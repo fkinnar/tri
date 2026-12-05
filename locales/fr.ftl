@@ -314,6 +314,20 @@ cli-sidecars-summary = { $n } images : { $created } sidecars { $mode ->
     [dry-run] à réécrire
    *[write] réécrits
 }, { $unchanged } laissées (déjà pourvues), { $skipped } passées (sans notes, ou développements), { $errors } erreurs
+cli-unknown-software = logiciel inconnu : { $value } (rapidraw, rawtherapee, art ou darktable)
+cli-sidecar-removed = { $mode ->
+    [dry-run] à supprimer
+   *[write] supprimé
+}
+cli-sidecar-stripped = { $mode ->
+    [dry-run] à réécrire sans le développement
+   *[write] réécrit sans le développement
+}
+cli-sidecar-kept = gardé (des notes absentes du XMP)
+cli-remove-sidecars-summary = { $removed } sidecars { $mode ->
+    [dry-run] à supprimer ou réécrire
+   *[write] supprimés ou réécrits
+}, { $kept } gardés (des notes absentes du XMP), { $developments } développements laissés (--developments pour les supprimer aussi)
 cli-embed-written = { $mode ->
     [dry-run] à inscrire
    *[write] inscrites
@@ -477,6 +491,7 @@ cli-cmd-list = Liste les images du dossier, par nature.
 cli-cmd-previews = Calcule en fond vignettes, aperçus et analyses du dossier, avec la progression.
 cli-cmd-convert-xmp = Recopie les notes dans les sidecars de l'autre convention (darktable : IMAGE.RAF.xmp, Adobe : IMAGE.xmp).
 cli-cmd-sidecars = Crée les sidecars manquants des photos notées, pour un logiciel qu'on n'utilise qu'à l'occasion.
+cli-cmd-remove-sidecars = Supprime les sidecars d'un logiciel dont on ne se sert plus : ceux de notes seules, ses développements avec --developments ; jamais le XMP.
 cli-cmd-embed-notes = Inscrit les notes dans les images elles-mêmes (JPEG, PNG, WebP, TIFF, HEIC ; les RAW sont passés).
 cli-cmd-import-notes = Recopie dans les sidecars les notes inscrites dans les images (changées dans un autre logiciel).
 cli-cmd-conflicts = Liste les images dont les sources de notes se contredisent, et les fusions faites.
@@ -533,6 +548,7 @@ cli-opt-workers = nombre de calculs légers en parallèle
 cli-opt-mixed = aperçus sans attendre la fin des vignettes
 cli-opt-cache = dossier du cache, à la place de celui des réglages
 cli-opt-dry-run = montre ce qui serait fait, sans rien changer
+cli-opt-remove-sidecars-developments = supprime aussi ses développements (clones, copies virtuelles, profils ; le développement principal darktable retiré de son XMP, notes gardées)
 cli-opt-rewrite = réécrit aussi les notes des sidecars existants
 cli-opt-permanent = suppression définitive, sans corbeille
 cli-opt-no-cache = sans reprendre les aperçus déjà calculés (`[files] carry_cache`)
