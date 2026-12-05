@@ -108,25 +108,28 @@ impl RemoveScope {
     }
 }
 
+/// Les sidecars trouvés, par logiciel.
+type Found = Vec<(tri::develop::Engine, tri::sidecars::EngineSidecars)>;
+
 /// Recherche des sidecars en cours, dans un fil à part (beaucoup de dossiers).
 struct Search {
     stop: Arc<std::sync::atomic::AtomicBool>,
     done: Arc<AtomicUsize>,
     total: usize,
-    handle: Option<JoinHandle<std::io::Result<tri::sidecars::EngineSidecars>>>,
+    handle: Option<JoinHandle<std::io::Result<Found>>>,
 }
 
 impl Search {
-    fn start(ctx: &egui::Context, engine: tri::develop::Engine, scope: &RemoveScope) -> Search {
+    fn start(ctx: &egui::Context, engines: &[tri::develop::Engine], scope: &RemoveScope) -> Search {
         let dirs = scope.dirs();
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let done = Arc::new(AtomicUsize::new(0));
-        let (s, d, ctx) = (stop.clone(), done.clone(), ctx.clone());
+        let (s, d, ctx, engines) = (stop.clone(), done.clone(), ctx.clone(), engines.to_vec());
         let total = dirs.len();
         let handle = std::thread::Builder::new()
             .name("tri-sidecars".into())
             .spawn(move || {
-                let found = tri::sidecars::EngineSidecars::find_in(engine, &dirs, &s, &|n, _| {
+                let found = tri::sidecars::EngineSidecars::find_in(&engines, &dirs, &s, &|n, _| {
                     d.store(n, Ordering::Relaxed);
                     ctx.request_repaint();
                 });
@@ -156,16 +159,19 @@ impl Drop for Search {
 pub struct RemoveSidecars {
     /// Où chercher.
     pub scope: RemoveScope,
-    /// Le logiciel choisi.
-    pub engine: tri::develop::Engine,
-    /// Ouverte parce qu'on vient de désactiver `engine` (titre, pas de choix).
+    /// Les logiciels cherchés, dans l'ordre de préférence (le premier qui a des sidecars
+    /// est choisi d'abord).
+    engines: Vec<tri::develop::Engine>,
+    /// Le logiciel choisi (`None` : aucun n'a de sidecars, ou pas encore cherché).
+    pub engine: Option<tri::develop::Engine>,
+    /// Ouverte parce qu'on vient de désactiver le logiciel (titre, pas de choix).
     disabled: bool,
     /// Supprimer aussi ses développements.
     pub developments: bool,
     /// Recherche en cours.
     search: Option<Search>,
-    /// Ses sidecars, une fois cherchés.
-    pub found: Option<tri::sidecars::EngineSidecars>,
+    /// Les sidecars de chaque logiciel, une fois cherchés.
+    pub found: Option<Found>,
     /// Ce qui partirait.
     pub plan: DeletePlan,
     at: Pos2,
@@ -177,14 +183,15 @@ impl RemoveSidecars {
     fn new(
         ctx: &egui::Context,
         scope: RemoveScope,
-        engine: tri::develop::Engine,
+        engines: Vec<tri::develop::Engine>,
         disabled: bool,
         at: Pos2,
     ) -> RemoveSidecars {
-        let search = Some(Search::start(ctx, engine, &scope));
+        let search = Some(Search::start(ctx, &engines, &scope));
         RemoveSidecars {
             scope,
-            engine,
+            engine: disabled.then(|| engines.first().copied()).flatten(),
+            engines,
             disabled,
             developments: false,
             search,
@@ -195,7 +202,28 @@ impl RemoveSidecars {
         }
     }
 
-    /// Recherche finie : ses résultats.
+    /// Les sidecars du logiciel choisi.
+    pub fn current(&self) -> Option<&tri::sidecars::EngineSidecars> {
+        let engine = self.engine?;
+        self.found
+            .as_ref()?
+            .iter()
+            .find(|(e, _)| *e == engine)
+            .map(|(_, f)| f)
+    }
+
+    /// Les logiciels qui ont des sidecars là où l'on cherche (la liste de la boîte).
+    pub fn available(&self) -> Vec<tri::develop::Engine> {
+        self.found
+            .iter()
+            .flatten()
+            .filter(|(_, f)| !f.is_empty())
+            .map(|(e, _)| *e)
+            .collect()
+    }
+
+    /// Recherche finie : ses résultats ; le logiciel choisi reste s'il a des sidecars,
+    /// sinon le premier qui en a.
     fn poll(&mut self) {
         let Some(search) = &mut self.search else {
             return;
@@ -210,8 +238,17 @@ impl RemoveSidecars {
             .and_then(Result::ok)
             .unwrap_or_default();
         self.search = None;
-        self.plan = found.plan(self.developments);
         self.found = Some(found);
+        if !self.disabled {
+            let available = self.available();
+            if !self.engine.is_some_and(|e| available.contains(&e)) {
+                self.engine = available.first().copied();
+            }
+        }
+        self.plan = self
+            .current()
+            .map(|f| f.plan(self.developments))
+            .unwrap_or_default();
     }
 
     fn show(&mut self, ctx: &egui::Context, settings: &FileSettings) -> Outcome {
@@ -226,20 +263,23 @@ impl RemoveSidecars {
             RemoveScope::Known { with_network, .. } => (false, *with_network),
         };
         let (mut confirm, mut cancel) = (false, false);
+        let name = engine.map(|e| e.name()).unwrap_or_default();
         let title = if self.disabled {
-            t!("remove-sidecars-disabled-title", engine = engine.name())
+            t!("remove-sidecars-disabled-title", engine = name)
         } else {
             t!("remove-sidecars-title")
         };
         let modal = crate::app::modal_at("remove_sidecars_dialog", self.at)
             .title(title)
             .show(ctx, |ui| {
-                if !self.disabled {
+                // Seulement les logiciels qui ont des sidecars ici (retour du 05/12/2026).
+                let available = self.available();
+                if !self.disabled && !available.is_empty() {
                     egui::ComboBox::from_id_salt("remove_sidecars_engine")
-                        .selected_text(engine.name())
+                        .selected_text(name)
                         .show_ui(ui, |ui| {
-                            for e in tri::develop::Engine::ALL {
-                                ui.selectable_value(&mut engine, e, e.name());
+                            for e in available {
+                                ui.selectable_value(&mut engine, Some(e), e.name());
                             }
                         });
                     ui.add_space(6.0);
@@ -261,7 +301,7 @@ impl RemoveSidecars {
                     }
                 }
                 ui.add_space(6.0);
-                match (&self.search, &self.found) {
+                match (&self.search, self.current()) {
                     (Some(search), _) => {
                         let done = search.done.load(Ordering::Relaxed);
                         ui.add(
@@ -273,6 +313,9 @@ impl RemoveSidecars {
                                 ),
                             ),
                         );
+                    }
+                    (None, None) if self.found.is_some() => {
+                        ui.weak(t!("remove-sidecars-none"));
                     }
                     (None, Some(found)) if found.is_empty() => {
                         ui.weak(t!("remove-sidecars-none"));
@@ -288,17 +331,11 @@ impl RemoveSidecars {
                                 &mut developments,
                                 t!("remove-sidecars-developments", n = found.developments.len()),
                             )
-                            .on_hover_text(t!(
-                                "remove-sidecars-developments-tip",
-                                engine = engine.name()
-                            ));
+                            .on_hover_text(t!("remove-sidecars-developments-tip", engine = name));
                             if developments {
                                 ui.colored_label(
                                     ui.visuals().warn_fg_color,
-                                    t!(
-                                        "remove-sidecars-developments-warning",
-                                        engine = engine.name()
-                                    ),
+                                    t!("remove-sidecars-developments-warning", engine = name),
                                 );
                             }
                         }
@@ -342,16 +379,18 @@ impl RemoveSidecars {
             }
             _ => false,
         };
-        if engine != self.engine || scope_changed {
-            self.engine = engine;
+        if scope_changed {
             self.found = None;
             self.plan = DeletePlan::default();
-            self.search = Some(Search::start(ctx, engine, &self.scope));
-        } else if developments != self.developments {
+            self.search = Some(Search::start(ctx, &self.engines, &self.scope));
+        } else if engine != self.engine || developments != self.developments {
+            // Un autre logiciel : ses résultats sont déjà là.
+            self.engine = engine;
             self.developments = developments;
-            if let Some(found) = &self.found {
-                self.plan = found.plan(developments);
-            }
+            self.plan = self
+                .current()
+                .map(|f| f.plan(developments))
+                .unwrap_or_default();
         }
         Outcome::Open
     }
@@ -566,15 +605,17 @@ impl FileDialog {
 
     /// Boîte « Supprimer les sidecars d'un logiciel » : cherchés dans `scope` ;
     /// `disabled` : ouverte parce qu'on vient de désactiver `engine`.
+    /// `engines` : les logiciels cherchés, dans l'ordre de préférence (un seul quand on
+    /// vient de le désactiver).
     pub fn remove_sidecars(
         ctx: &egui::Context,
         scope: RemoveScope,
-        engine: tri::develop::Engine,
+        engines: Vec<tri::develop::Engine>,
         disabled: bool,
         at: Pos2,
     ) -> FileDialog {
         FileDialog::RemoveSidecars(Box::new(RemoveSidecars::new(
-            ctx, scope, engine, disabled, at,
+            ctx, scope, engines, disabled, at,
         )))
     }
 

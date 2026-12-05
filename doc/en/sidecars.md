@@ -83,10 +83,11 @@ to `[files] trash`.
 In the interface: the **"Purge the sidecars of a software"** dialog
 (`files::RemoveSidecars`). **Right-click any folder** of the panel › "Purge the sidecars
 of a software…", or the palette (`core.file.sidecars_remove`, no default key) on the open
-folder: that folder, "Subfolders included" ticked by default. It starts on the first
-inactive software (darktable last) and lets you choose another. The sidecars are looked
-for in the background (`EngineSidecars::find_in`, progress, stopped when the dialog
-closes); then it says how many rating-only sidecars go and how many are kept, offers
+folder: that folder, "Subfolders included" ticked by default. The sidecars of every
+software are looked for at once in the background (`EngineSidecars::find_in`, one walk,
+progress, stopped when the dialog closes); its list then shows **only the software that
+has sidecars there**, the first inactive one chosen (darktable last), another one chosen
+without searching again; then it says how many rating-only sidecars go and how many are kept, offers
 "Also delete its developments" (unticked by default, warning when ticked), and recalls
 that the XMP is never deleted; to the trash, one undo step.
 

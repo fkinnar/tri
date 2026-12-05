@@ -330,18 +330,23 @@ impl EngineSidecars {
         found
     }
 
-    /// Comme [`EngineSidecars::find`], pour les photos de dossiers entiers : chaque
-    /// (dossier, profondeur) parcouru comme [`crate::media::scan`] (1 : le dossier seul),
-    /// ses développements notés au passage. `stop` interrompt (erreur `Interrupted`) ;
-    /// `progress` reçoit (dossiers faits, total). Un dossier illisible est passé.
+    /// Comme [`EngineSidecars::find`], pour les photos de dossiers entiers et plusieurs
+    /// logiciels d'un coup (un seul parcours) : chaque (dossier, profondeur) parcouru
+    /// comme [`crate::media::scan`] (1 : le dossier seul), ses développements notés au
+    /// passage. Un résultat par logiciel de `engines`, dans l'ordre. `stop` interrompt
+    /// (erreur `Interrupted`) ; `progress` reçoit (dossiers faits, total). Un dossier
+    /// illisible est passé.
     pub fn find_in(
-        engine: Engine,
+        engines: &[Engine],
         dirs: &[(PathBuf, usize)],
         stop: &std::sync::atomic::AtomicBool,
         progress: &dyn Fn(usize, usize),
-    ) -> std::io::Result<EngineSidecars> {
+    ) -> std::io::Result<Vec<(Engine, EngineSidecars)>> {
         use std::sync::atomic::{AtomicUsize, Ordering};
-        let mut all = EngineSidecars::default();
+        let mut all: Vec<(Engine, EngineSidecars)> = engines
+            .iter()
+            .map(|&e| (e, EngineSidecars::default()))
+            .collect();
         for (i, (dir, depth)) in dirs.iter().enumerate() {
             let files = match crate::media::scan_counting(
                 dir,
@@ -362,25 +367,31 @@ impl EngineSidecars {
                 .map(|f| f.path)
                 .filter(|p| !crate::media::is_development(p))
                 .collect();
-            let found = EngineSidecars::find(engine, &photos);
-            for path in found.notes {
-                if !all.notes.contains(&path) {
-                    all.notes.push(path);
-                }
-            }
-            for path in found.kept {
-                if !all.kept.contains(&path) {
-                    all.kept.push(path);
-                }
-            }
-            for d in found.developments {
-                if !all.developments.iter().any(|k| k.sidecar == d.sidecar) {
-                    all.developments.push(d);
-                }
+            for (engine, into) in &mut all {
+                into.merge(EngineSidecars::find(*engine, &photos));
             }
             progress(i + 1, dirs.len());
         }
         Ok(all)
+    }
+
+    /// Ajoute `other`, sans doublon (dossiers parcourus qui se recouvrent).
+    fn merge(&mut self, other: EngineSidecars) {
+        for path in other.notes {
+            if !self.notes.contains(&path) {
+                self.notes.push(path);
+            }
+        }
+        for path in other.kept {
+            if !self.kept.contains(&path) {
+                self.kept.push(path);
+            }
+        }
+        for d in other.developments {
+            if !self.developments.iter().any(|k| k.sidecar == d.sidecar) {
+                self.developments.push(d);
+            }
+        }
     }
 
     /// Ce qu'on supprimerait : les sidecars de notes seules, et si `developments` les
@@ -540,36 +551,34 @@ mod tests {
             .unwrap();
         Rrdata.create(&sub.join("s.jpg.rrdata"), &one).unwrap();
         let stop = std::sync::atomic::AtomicBool::new(false);
-        let only_here = EngineSidecars::find_in(
-            Engine::RapidRaw,
-            &[(dir.path().into(), 1)],
-            &stop,
-            &|_, _| {},
-        )
-        .unwrap();
-        assert!(only_here.notes.is_empty(), "le dossier seul : déjà purgé");
+        let rapidraw = |depth: usize, stop: &std::sync::atomic::AtomicBool| {
+            EngineSidecars::find_in(
+                &[Engine::RapidRaw, Engine::Art],
+                &[(dir.path().into(), depth)],
+                stop,
+                &|_, _| {},
+            )
+        };
+        let only_here = rapidraw(1, &stop).unwrap();
+        assert_eq!(only_here[0].0, Engine::RapidRaw);
+        assert!(
+            only_here[0].1.notes.is_empty(),
+            "le dossier seul : déjà purgé"
+        );
+        assert!(only_here[1].1.is_empty(), "ART : rien");
         let steps = std::sync::Mutex::new(Vec::new());
         let below = EngineSidecars::find_in(
-            Engine::RapidRaw,
+            &[Engine::RapidRaw],
             &[(dir.path().into(), 2)],
             &stop,
             &|done, total| steps.lock().unwrap().push((done, total)),
         )
         .unwrap();
-        assert_eq!(below.notes, [sub.join("s.jpg.rrdata")]);
-        assert_eq!(below.kept, [p("more.jpg.rrdata")]);
+        assert_eq!(below[0].1.notes, [sub.join("s.jpg.rrdata")]);
+        assert_eq!(below[0].1.kept, [p("more.jpg.rrdata")]);
         assert_eq!(*steps.lock().unwrap(), [(1, 1)]);
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
-        assert!(
-            EngineSidecars::find_in(
-                Engine::RapidRaw,
-                &[(dir.path().into(), 2)],
-                &stop,
-                &|_, _| {}
-            )
-            .is_err(),
-            "interrompu"
-        );
+        assert!(rapidraw(2, &stop).is_err(), "interrompu");
     }
 
     #[test]

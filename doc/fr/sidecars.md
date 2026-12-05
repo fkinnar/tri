@@ -83,9 +83,10 @@ Dans l'interface : la boîte **« Purger les sidecars d'un logiciel »**
 (`files::RemoveSidecars`). **Clic droit sur n'importe quel dossier** du panneau › « Purger
 les sidecars d'un logiciel… », ou la palette (`core.file.sidecars_remove`, sans touche par
 défaut) sur le dossier ouvert : ce dossier, « Sous-dossiers compris » coché par défaut.
-Elle s'ouvre sur le premier logiciel inactif (darktable en dernier) et en laisse choisir
-un autre. Les sidecars sont cherchés en fond (`EngineSidecars::find_in`, progression,
-arrêt à la fermeture) ; elle dit ensuite combien de sidecars de notes seules partent et
+Les sidecars de tous les logiciels sont cherchés d'un coup en fond
+(`EngineSidecars::find_in`, un seul parcours, progression, arrêt à la fermeture) ; sa liste
+ne montre ensuite **que les logiciels qui ont des sidecars là**, le premier inactif choisi
+(darktable en dernier), un autre choisi sans chercher à nouveau ; elle dit ensuite combien de sidecars de notes seules partent et
 combien sont gardés, propose « Supprimer aussi ses développements » (décochée par défaut,
 prévenu quand on la coche) et rappelle que le XMP ne part jamais ; à la corbeille, un pas
 d'annulation.
