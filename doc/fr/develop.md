@@ -160,6 +160,15 @@ l'attendre).
   son éditeur (`launch_request.rs` de RapidRAW : un chemin = `OpenFile`, vérifié le
   28/10/2026).
 
+## Un seul rendu à la fois (05/12/2026)
+
+Un seul rendu par un logiciel de développement à la fois, **tous logiciels confondus**,
+rendus et exports (`develop_turn`, d'abord pour darktable seul, qui verrouille sa base) :
+deux exports Greycard lancés ensemble (la grille et le développement du dossier en fond),
+chacun avec ses modèles, figeaient une petite machine jusqu'à ce que le système tue un
+processus. Une attente s'abandonne si le rendu est annulé. Avec la priorité basse
+(`[develop] nice`, voir `process.md`).
+
 ## Cache et calcul
 
 Niveau `Level::Developed(engine)`, un par logiciel (dossier `developed` pour darktable,

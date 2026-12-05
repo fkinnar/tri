@@ -155,6 +155,15 @@ for it).
 - **RapidRAW**: no folder opening; as an argument, it only opens an image in its editor
   (RapidRAW's `launch_request.rs`: a path = `OpenFile`, checked on 2026-10-28).
 
+## One render at a time (2026-12-05)
+
+One render by a development software at a time, **all software together**, renders and
+exports (`develop_turn`, at first for darktable alone, which locks its database): two
+Greycard exports started together (the grid and the folder development in the background),
+each with its models, froze a small machine until the system killed a process. A wait is
+given up if the render is cancelled. Along with the low priority (`[develop] nice`, see
+`process.md`).
+
 ## Cache and computation
 
 Level `Level::Developed(engine)`, one per software (folder `developed` for darktable,
