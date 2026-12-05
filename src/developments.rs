@@ -78,14 +78,16 @@ impl Development {
         self.engine.notes_in_own_sidecar()
     }
 
-    /// Les sidecars où vivent les notes de ce développement : le sien, sauf pour greycard
-    /// (#624) : le XMP de la photo, que greycard relit et fait passer devant le `meta` de
-    /// son `.gcd` dès qu'il a changé (lu dans son code le 05/12/2026) ; `tri` n'écrit
-    /// jamais dans un `.gcd`.
+    /// Les sidecars où vivent les notes de ce développement : le sien, sauf pour Greycard
+    /// (#624) : le XMP de la photo et son `.gcd`.
     pub fn notes_sidecars(&self, index: &crate::xmp::SidecarIndex) -> Vec<PathBuf> {
         match self.engine {
+            // Le XMP de la photo, et le `.gcd` (Greycard n'y relit pas un XMP déjà vu).
             Engine::Greycard => {
-                crate::sidecars::Format::existing_all(&crate::sidecars::Xmp, &self.photo, index)
+                use crate::sidecars::Format;
+                let mut all = crate::sidecars::Xmp.existing_all(&self.photo, index);
+                all.extend(crate::sidecars::Gcd.existing_all(&self.photo, index));
+                all
             }
             _ => vec![self.sidecar.clone()],
         }

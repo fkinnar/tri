@@ -168,6 +168,9 @@ create = "auto"
 [sidecars.art]
 create = "auto"
 
+[sidecars.greycard]
+create = "auto"
+
 [sort]
 # Order of the colours when sorting by colour.
 #

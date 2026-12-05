@@ -359,8 +359,6 @@ fn read_notes(
         });
     }
     let name = file_name(image);
-    // Le `.gcd` de Greycard (#624), source en lecture seule.
-    let gcd = gcd_of(image, index);
     // Les sources telles qu'elles sont (date, taille), sans les ouvrir.
     let dir = dir_of(image);
     let start = std::time::Instant::now();
@@ -368,7 +366,6 @@ fn read_notes(
         .iter()
         .map(|p| (p.parent() == Some(dir.as_path())).then_some(p.as_path()))
         .chain(crate::embedded::supports(image).then_some(Some(image)))
-        .chain(gcd.as_deref().map(Some))
         .map(|p| {
             let p = p?;
             let stamp = if cache.shared_stamps && p == image {
@@ -419,7 +416,7 @@ fn read_notes(
         return (entry, None);
     }
     let start = std::time::Instant::now();
-    let (entry, merged) = reconcile_notes(image, &name, sidecars, gcd.as_deref(), memory);
+    let (entry, merged) = reconcile_notes(image, &name, sidecars, memory);
     cache.stats.reading += start.elapsed();
     // Sans source (RAW sans sidecar), rien n'est ouvert : rien à garder.
     let cached = stamped
@@ -442,11 +439,10 @@ fn reconcile_notes(
     image: &Path,
     name: &str,
     sidecars: Vec<PathBuf>,
-    gcd: Option<&Path>,
     memory: &mut crate::reconcile::Memory,
 ) -> (Entry, Option<Vec<String>>) {
     use crate::reconcile::{Outcome, reconcile};
-    let sources = match sources_of(image, &sidecars, gcd) {
+    let sources = match sources_of(image, &sidecars) {
         Ok(sources) => sources,
         Err(error) => {
             let entry = Entry {
@@ -495,36 +491,28 @@ fn file_name(path: &Path) -> String {
 
 /// Sources des notes de `image` telles qu'elles sont : ses sidecars, et l'image elle-même
 /// si elle en porte. Un sidecar illisible : erreur (rien n'est fusionné).
-fn sources_of(
-    image: &Path,
-    sidecars: &[PathBuf],
-    gcd: Option<&Path>,
-) -> Result<Vec<crate::reconcile::Source>, String> {
+fn sources_of(image: &Path, sidecars: &[PathBuf]) -> Result<Vec<crate::reconcile::Source>, String> {
     use crate::reconcile::{Source, Stamp};
     let mut sources = Vec::new();
     for sidecar in sidecars {
         let notes = read_sidecar(sidecar)?;
+        // Le `.gcd` de Greycard (#624) : muet sans bloc `meta` (un export seul) ; écrit en
+        // connaissance du XMP actuel, une décision ([`crate::reconcile::Source::informed`]).
+        let (silent, informed) = if sidecars::Gcd.owns(sidecar) {
+            let text = std::fs::read_to_string(sidecar).unwrap_or_default();
+            (
+                !crate::gcd::has_meta(&text),
+                crate::gcd::saw_current_xmp(&text, &dir_of(&gcd_dir_photo(sidecar))),
+            )
+        } else {
+            (false, false)
+        };
         sources.push(Source {
             name: file_name(sidecar),
             stamp: Stamp::of(sidecar).unwrap_or_default(),
             notes,
-            silent: false,
-            informed: false,
-        });
-    }
-    // Le `.gcd` de Greycard (#624), en lecture seule : les notes posées dans Greycard
-    // (qui n'écrit de XMP que sur option) ; muet sans bloc `meta`. `tri` ne l'écrit
-    // jamais : Greycard relit le XMP et le fait passer devant dès qu'il a changé.
-    if let Some(gcd) = gcd
-        && let Ok(text) = std::fs::read_to_string(gcd)
-        && let Ok(notes) = crate::gcd::parse(&text)
-    {
-        sources.push(Source {
-            name: file_name(gcd),
-            stamp: Stamp::of(gcd).unwrap_or_default(),
-            silent: !crate::gcd::has_meta(&text),
-            informed: crate::gcd::saw_current_xmp(&text, &dir_of(&gcd_dir_photo(gcd))),
-            notes,
+            silent,
+            informed,
         });
     }
     // L'image elle-même (issue n° 276), si elle peut porter des notes : muette sans notes
@@ -554,16 +542,6 @@ fn gcd_dir_photo(gcd: &Path) -> PathBuf {
     }
 }
 
-/// Le `.gcd` de Greycard de la photo de `image` (#624), d'après l'index du dossier (pas de
-/// lecture du disque de plus pour un dossier sans Greycard) ; le plus récent des deux
-/// emplacements s'il y en a deux ([`crate::gcd::find`]).
-fn gcd_of(image: &Path, index: &SidecarIndex) -> Option<PathBuf> {
-    let photo = crate::media::source(image);
-    index
-        .setting_file(&photo, ".gcd")
-        .and_then(|_| crate::gcd::find(&photo))
-}
-
 /// Après une écriture par `tri` : les sources de `image` retenues telles qu'elles sont
 /// maintenant, avec `notes` (ce que `tri` vient d'écrire fait foi ; une source restée en
 /// retard, l'image non réécrite, n'est pas un changement).
@@ -577,8 +555,7 @@ fn remember(image: &Path, notes: &Notes) {
             .flat_map(|f| f.existing_all(image, &index))
             .collect(),
     };
-    let gcd = gcd_of(image, &index);
-    let Ok(sources) = sources_of(image, &sidecars, gcd.as_deref()) else {
+    let Ok(sources) = sources_of(image, &sidecars) else {
         return;
     };
     let mut memory = crate::reconcile::Memory::open(&dir);
@@ -2107,10 +2084,10 @@ mod tests {
     }
 
     #[test]
-    fn ratings_set_in_greycard_are_read_from_its_gcd_never_written() {
+    fn ratings_set_in_greycard_are_read_from_its_gcd_and_written_there() {
         // #624 : Greycard n'écrit de XMP que sur option ; ses notes sont dans le `meta` de
-        // son `.gcd`, lu comme une source (en lecture seule : tri écrit le XMP, que
-        // Greycard relit et fait passer devant).
+        // son `.gcd`, lu comme une source, et écrit par tri aussi (Greycard ne relit pas un
+        // XMP dont il a déjà l'empreinte).
         let dir = tempfile::tempdir().unwrap();
         let a = dir.path().join("A.RAF");
         std::fs::write(&a, b"raw").unwrap();
@@ -2135,17 +2112,18 @@ mod tests {
             "lu dans le .gcd"
         );
         assert!(book.conflict(&a).is_none());
-        // Noté dans tri : le XMP, jamais le `.gcd` ; relu sans faux désaccord.
-        let before = std::fs::read(&gcd).unwrap();
+        // Noté dans tri : le XMP **et** le `.gcd` (Greycard ne relit pas un XMP dont il a
+        // l'empreinte, retour du 05/12/2026) ; relu sans faux désaccord.
         book.edit(&a, |n| n.stars = 2).unwrap();
-        assert_eq!(std::fs::read(&gcd).unwrap(), before, ".gcd intact");
         assert_eq!(xmp::read(&a).unwrap().stars, 2);
+        assert_eq!(
+            crate::gcd::read(&gcd).unwrap().stars,
+            2,
+            "écrit dans le .gcd"
+        );
         let mut again = NoteBook::load_files(&files, Convention::Darktable);
         assert_eq!(again.notes(&a).stars, 2);
-        assert!(
-            again.conflict(&a).is_none(),
-            "le .gcd en retard n'est pas un désaccord"
-        );
+        assert!(again.conflict(&a).is_none(), "relu d'accord");
         // Puis noté dans Greycard : relu.
         std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(&gcd, rated(5, "pick")).unwrap();
@@ -2231,11 +2209,13 @@ mod tests {
         assert_eq!(book.notes(&raw).stars, 5, "noté dans Greycard");
         book.edit(&raw, |n| n.stars = 4).unwrap();
         let xmp_path = dir.path().join("DSCF7115.RAF.xmp");
-        // Greycard réenregistre sans avoir relu le XMP : le `.gcd` reste en retard.
+        // tri écrit aussi le `.gcd` ; un `.gcd` resté en retard (écrit avant par un tri
+        // plus ancien, ou en lecture seule) : remis à 5 tel quel, sans l'empreinte, il ne
+        // l'emporte pas.
+        assert_eq!(crate::gcd::read(&gcd).unwrap().stars, 4);
         std::thread::sleep(std::time::Duration::from_millis(20));
-        std::fs::write(&gcd, rated(5, "")).unwrap();
         let book = NoteBook::load_files(&files, Convention::Darktable);
-        assert_eq!(book.notes(&raw).stars, 4, "pas vu la note de tri");
+        assert_eq!(book.notes(&raw).stars, 4);
         // Puis après l'avoir relu : l'empreinte du XMP actuel, sa décision.
         let bytes = std::fs::read(&xmp_path).unwrap();
         let mut hash: u64 = 0xcbf2_9ce4_8422_2325;

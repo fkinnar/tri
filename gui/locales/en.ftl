@@ -1409,6 +1409,7 @@ settings-section-sidecars = Software sidecars (missing)
 settings-section-sidecars-rapidraw = RapidRAW sidecars (ratings)
 settings-section-sidecars-rawtherapee = RawTherapee sidecars (ratings)
 settings-section-sidecars-art = ART sidecars (ratings)
+settings-section-sidecars-greycard = Greycard sidecars (ratings)
 settings-section-keys = Shortcuts
 settings-section-develop = Development software
 settings-found-none = No supported development software was found ({ $list }).

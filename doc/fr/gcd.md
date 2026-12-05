@@ -34,18 +34,27 @@ rend pas « à refaire » (retour du 05/12/2026).
 ## Notes
 
 `parse` / `read` : le bloc `meta` (`rating` 0 à 5, `flag` `"pick"` / `"reject"`, `label`
-`"red"`…, une couleur). **`tri` n'écrit jamais dans un `.gcd`** : greycard relit le XMP à
-chaque ouverture et le fait passer devant son `meta` dès que les octets du XMP ont changé
-(empreinte gardée dans le `.gcd`). Les notes d'un développement Greycard sont donc celles
-du XMP de la photo (`Development::notes_sidecars`), avec `greycard:Flag` pour l'accepté /
-rejeté, le seul que Greycard lise dans un XMP (`[xmp.fields] greycard`, voir `xmp.md`).
+`"red"`…, une couleur). Le `.gcd` est un **format de sidecar** comme le `.rrdata`
+(`sidecars::Gcd`, `[sidecars.greycard] create`) : lu comme source de notes (muet sans bloc
+`meta`, `has_meta` ; une couleur seulement, comme le `.rrdata`), et **écrit** quand on note
+dans `tri`, avec le XMP de la photo (`greycard:Flag` pour l'accepté / rejeté, le seul que
+Greycard lise dans un XMP, `[xmp.fields] greycard`).
 
-Dans l'autre sens, Greycard n'écrit de XMP que sur option : **le `meta` du `.gcd` est lu
-comme une source de notes**, en lecture seule (`notes::sources_of`, trouvé par l'index du
-dossier sans lecture de plus, `gcd_of`), muette sans bloc `meta` (`has_meta`) ; une note
-posée dans Greycard arrive dans `tri` comme celle d'un autre logiciel (fusion, conflits,
-`reconcile.md`), une couleur seulement comme le `.rrdata`. Après une note posée dans `tri`,
-le `.gcd` resté en retard n'est pas un désaccord (`notes::remember`).
+**Pourquoi l'écrire** (retour du 05/12/2026) : Greycard garde en mémoire les photos qu'il a
+lues (sa grille ne les relit pas, ni en relisant le dossier) et ne relit pas un XMP dont il
+a déjà l'empreinte (`"xmp": {file, len, hash}`). **Comment** (`write`, `apply`, recette
+lue dans son code) : une nouvelle révision à la fin de `revisions` (32 chiffres
+hexadécimaux uniques, la machine), `meta_at` de chaque champ changé (`"<secondes>
+<révision> <empreinte de l'ancienne valeur>"`, BLAKE3 du JSON, 8 chiffres : `4` →
+`e67a9c45`), `saved` + 1, et **le reste du fichier intact octet pour octet** (seules ces
+valeurs sont remplacées dans le texte, `splice` ; `floors` reste en tête). Greycard ouvert
+sur la photo fusionne alors note par note à son prochain enregistrement, la plus récente
+gagnant ; sa grille ne la montre qu'au passage en développement. Un fichier d'une version
+plus récente de Greycard (`floors` > 10) n'est pas touché.
+
+**Greycard décide en connaissance de cause** : un `.gcd` qui porte l'empreinte du XMP
+actuel a été enregistré en voyant la note de `tri` (`saw_current_xmp`) ; sa note, même
+égale à celle qu'on croyait en retard, est reprise (`reconcile.md`).
 
 ## Tests
 
