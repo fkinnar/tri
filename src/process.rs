@@ -26,6 +26,66 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
     command
 }
 
+/// Priorité des logiciels de développement lancés en fond (`[develop] nice`, 05/12/2026 :
+/// sur une petite machine Linux, un développement en fond figeait tout) : 0 normale,
+/// jusqu'à 19 la plus basse. Réglée au lancement ([`set_background_nice`]).
+static BACKGROUND_NICE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(10);
+
+/// Règle la priorité des rendus et exports par un logiciel externe ([`background`]).
+pub fn set_background_nice(nice: i32) {
+    BACKGROUND_NICE.store(nice.clamp(0, 19), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// La priorité réglée ([`set_background_nice`]).
+pub fn background_nice() -> i32 {
+    BACKGROUND_NICE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `BELOW_NORMAL_PRIORITY_CLASS` (Windows).
+#[cfg(windows)]
+const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+
+/// Fait tourner `command` avec une priorité basse ([`background_nice`] ; 0 : rien) : le
+/// reste du système et `tri` gardent la main, le rendu prend ce qui reste. macOS et
+/// Linux : `nice` ; Linux aussi : la priorité d'entrées-sorties la plus basse de sa classe
+/// (`ioprio_set`, au mieux) ; Windows : « en dessous de la normale ». Ne change rien à la
+/// vitesse quand la machine est libre.
+pub fn background(command: &mut Command) {
+    let nice = background_nice();
+    if nice == 0 {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY : entre `fork` et `exec`, seulement des appels système sûrs à ce moment
+        // (aucune allocation) ; un échec est ignoré, le programme tourne alors normalement.
+        unsafe {
+            command.pre_exec(move || {
+                libc::setpriority(libc::PRIO_PROCESS, 0, nice);
+                #[cfg(target_os = "linux")]
+                {
+                    // IOPRIO_CLASS_BE (2) << 13 | niveau 7 (le plus bas) ; IOPRIO_WHO_PROCESS.
+                    const IOPRIO_WHO_PROCESS: libc::c_long = 1;
+                    const IOPRIO_LOWEST_BE: libc::c_long = (2 << 13) | 7;
+                    libc::syscall(
+                        libc::SYS_ioprio_set,
+                        IOPRIO_WHO_PROCESS,
+                        0,
+                        IOPRIO_LOWEST_BE,
+                    );
+                }
+                Ok(())
+            });
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
+    }
+}
+
 /// Essais de plus quand l'exécutable est « occupé » ([`spawn`]), et l'attente avant le
 /// premier (doublée à chaque essai : 5, 10, 20, 40, 80 ms, 155 ms en tout). Pas un
 /// réglage : une parade à une course du système, pas un potard (`doc/en/settings.md`).
@@ -85,6 +145,33 @@ fn tasklist_lists(output: &str, image: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn a_background_program_runs_with_a_lower_priority() {
+        // 05/12/2026 : les rendus en fond ne figent plus une petite machine. Le programme
+        // lancé dit sa propre priorité (`ps`, sous macOS et Linux).
+        let niceness = |low: bool| {
+            let mut c = command("sh");
+            c.args(["-c", "ps -o nice= -p $$"]);
+            if low {
+                background(&mut c);
+            }
+            let out = c.output().expect("sh");
+            String::from_utf8_lossy(&out.stdout)
+                .trim()
+                .parse::<i32>()
+                .unwrap()
+        };
+        let mine = unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) };
+        set_background_nice(7);
+        // Absolue, jamais plus haute que celle de `tri` (on ne peut pas la remonter).
+        assert_eq!(niceness(true), mine.max(7));
+        assert_eq!(niceness(false), mine, "sans `background` : inchangée");
+        set_background_nice(0);
+        assert_eq!(niceness(true), mine, "0 : rien");
+        set_background_nice(10);
+    }
 
     #[cfg(unix)]
     #[test]

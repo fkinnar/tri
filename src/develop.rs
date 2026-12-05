@@ -309,6 +309,7 @@ impl Developers {
     /// Les logiciels trouvés d'après `settings`, leurs fichiers de travail sous `work_dir`
     /// (dans le cache de `tri` : jamais la configuration de l'utilisateur).
     pub fn find(settings: &DevelopSettings, work_dir: &Path, high_quality: bool) -> Developers {
+        crate::process::set_background_nice(settings.nice);
         let mut found = Vec::new();
         let mut tools: Vec<Arc<dyn Developer>> = Vec::new();
         let mut keep = |engine: Engine, cli: &Cli, tool: Arc<dyn Developer>| {
@@ -461,6 +462,11 @@ pub struct DevelopSettings {
     pub darktable: String,
     /// Rendu darktable en haute qualité (`--hq`) : un peu plus fidèle, un peu plus lent.
     pub high_quality: bool,
+    /// Priorité des rendus et exports par un logiciel de développement : 0 normale,
+    /// jusqu'à 19 la plus basse (`nice` sous Linux et macOS, avec la priorité
+    /// d'entrées-sorties la plus basse sous Linux ; Windows : en dessous de la normale).
+    /// 05/12/2026 : sur une petite machine, un développement en fond figeait tout.
+    pub nice: i32,
     /// RapidRAW (≥ 1.6, commande `export`) : `"auto"` (cherché dans le `PATH`, aux
     /// emplacements habituels, puis sous Linux en AppImage et en Flatpak), un chemin
     /// (l'exécutable de RapidRAW ou son AppImage), `"flatpak"`, ou `""` (pas de rendu
@@ -511,6 +517,7 @@ impl Default for DevelopSettings {
         Self {
             darktable: "auto".into(),
             high_quality: false,
+            nice: 10,
             rapidraw: "auto".into(),
             rawtherapee: "auto".into(),
             art: "auto".into(),
@@ -583,6 +590,8 @@ impl Cli {
                 cmd.args(&self.args);
             }
         }
+        // Un rendu ou un export : en priorité basse (`[develop] nice`, 05/12/2026).
+        crate::process::background(&mut cmd);
         cmd
     }
 }
@@ -2193,6 +2202,7 @@ impl ProfileTool {
                 appimage_cli(&self.cli.program, &name, &self.work_dir.join("appimage"))
                     .map_err(|e| failed(&e))?;
             let mut command = crate::process::command(&bin);
+            crate::process::background(&mut command);
             let path = std::env::var_os("LD_LIBRARY_PATH").unwrap_or_default();
             let mut paths = vec![lib];
             paths.extend(std::env::split_paths(&path));

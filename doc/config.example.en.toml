@@ -221,6 +221,13 @@ read_wait_ms = 150
 darktable = "auto"
 # High quality (--hq): slightly more faithful, slightly slower.
 high_quality = false
+# Priority of the renders by a development software: 0 normal, 19 the lowest.
+#
+# Priority of the renders and exports by darktable, RapidRAW, RawTherapee, ART…: 0
+# normal, up to 19 the lowest (nice on Linux and macOS, with the lowest I/O priority on
+# Linux; Windows: below normal). The rest of the system and tri keep the upper hand; on an
+# idle machine, the render is just as fast.
+nice = 10
 # RapidRAW, to see its developments: found automatically, a path, or off.
 #
 # RapidRAW (version 1.6 or later, for its "export" command): "auto" (looked up in the
