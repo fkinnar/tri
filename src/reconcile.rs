@@ -421,7 +421,9 @@ pub fn reconcile(
 /// Vrai pour un sidecar qui ne garde qu'une couleur (`.rrdata` de RapidRAW : une
 /// étiquette `color:…`).
 fn single_colour(name: &str) -> bool {
-    name.to_ascii_lowercase().ends_with(".rrdata")
+    let name = name.to_ascii_lowercase();
+    // Greycard (`.gcd`) aussi : un seul `label` (#624).
+    name.ends_with(".rrdata") || name.ends_with(".gcd")
 }
 
 /// Les couleurs d'un sidecar à une seule couleur, lues comme `reference` quand il en porte

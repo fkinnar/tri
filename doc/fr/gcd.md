@@ -29,8 +29,16 @@ l'objectif désactivé (la règle de greycard, `is_default_edit`), et le « marq
 `parse` / `read` : le bloc `meta` (`rating` 0 à 5, `flag` `"pick"` / `"reject"`, `label`
 `"red"`…, une couleur). **`tri` n'écrit jamais dans un `.gcd`** : greycard relit le XMP à
 chaque ouverture et le fait passer devant son `meta` dès que les octets du XMP ont changé
-(empreinte gardée dans le `.gcd`). Les notes d'un développement greycard sont donc celles
-du XMP de la photo (`Development::notes_sidecars`).
+(empreinte gardée dans le `.gcd`). Les notes d'un développement Greycard sont donc celles
+du XMP de la photo (`Development::notes_sidecars`), avec `greycard:Flag` pour l'accepté /
+rejeté, le seul que Greycard lise dans un XMP (`[xmp.fields] greycard`, voir `xmp.md`).
+
+Dans l'autre sens, Greycard n'écrit de XMP que sur option : **le `meta` du `.gcd` est lu
+comme une source de notes**, en lecture seule (`notes::sources_of`, trouvé par l'index du
+dossier sans lecture de plus, `gcd_of`), muette sans bloc `meta` (`has_meta`) ; une note
+posée dans Greycard arrive dans `tri` comme celle d'un autre logiciel (fusion, conflits,
+`reconcile.md`), une couleur seulement comme le `.rrdata`. Après une note posée dans `tri`,
+le `.gcd` resté en retard n'est pas un désaccord (`notes::remember`).
 
 ## Tests
 

@@ -29,8 +29,17 @@ lens turned off (greycard's own rule, `is_default_edit`), and the "stop marker"
 `parse` / `read`: the `meta` block (`rating` 0 to 5, `flag` `"pick"` / `"reject"`,
 `label` `"red"`…, one colour). **`tri` never writes into a `.gcd`**: greycard reads the
 XMP at every open and puts it before its `meta` as soon as the XMP's bytes changed (a
-fingerprint kept in the `.gcd`). The ratings of a greycard development are therefore
-those of the photo's XMP (`Development::notes_sidecars`).
+fingerprint kept in the `.gcd`). The ratings of a Greycard development are therefore
+those of the photo's XMP (`Development::notes_sidecars`), with `greycard:Flag` for
+accepted / rejected, the only one Greycard reads in an XMP (`[xmp.fields] greycard`, see
+`xmp.md`).
+
+The other way round, Greycard writes an XMP only as an option: **the `.gcd`'s `meta` is
+read as a ratings source**, read-only (`notes::sources_of`, found through the folder's
+index without extra reads, `gcd_of`), silent without a `meta` block (`has_meta`); a
+rating set in Greycard reaches `tri` like another software's (merge, conflicts,
+`reconcile.md`), one colour only like the `.rrdata`. After a rating set in `tri`, the
+`.gcd` left behind is not a disagreement (`notes::remember`).
 
 ## Tests
 

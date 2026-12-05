@@ -143,6 +143,8 @@ darktable = true
 digikam = true
 # xmpDM:pick et xmpDM:good : accepté / rejeté de Lightroom Classic.
 lightroom = true
+# greycard:Flag : accepté / rejeté de Greycard (le seul qu'il lit dans un XMP).
+greycard = true
 
 # Proposer de créer les sidecars manquants des logiciels actifs à l'ouverture d'un dossier.
 #

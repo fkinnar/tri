@@ -87,6 +87,12 @@ pub fn parse(json: &str) -> io::Result<Notes> {
     Ok(notes)
 }
 
+/// Vrai si le contenu `json` d'un `.gcd` porte des notes (un bloc `meta`) : greycard n'en
+/// écrit un que si l'on a noté la photo chez lui.
+pub fn has_meta(json: &str) -> bool {
+    object(json).is_ok_and(|m| matches!(m.get("meta"), Some(Value::Object(_))))
+}
+
 /// Notes du sidecar `path`.
 pub fn read(path: &Path) -> io::Result<Notes> {
     parse(&std::fs::read_to_string(path)?)
