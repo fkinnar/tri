@@ -80,6 +80,28 @@ trash, undoable in the interface). Command line: `tri <folder> --remove-sidecars
 rapidraw|rawtherapee|art|darktable [--developments] [--dry-run]`, to the trash according
 to `[files] trash`.
 
+In the interface: the **"Purge the sidecars of a software"** dialog
+(`files::RemoveSidecars`). **Right-click any folder** of the panel › "Purge the sidecars
+of a software…", or the palette (`core.file.sidecars_remove`, no default key) on the open
+folder: that folder, "Subfolders included" ticked by default. The menu entry is
+**greyed when there is nothing to purge** (`sidecars::probe`, checked when the menu opens:
+file names only, plus the head of an XMP for darktable, within `[places] read_wait_ms`;
+not known in time, it is offered). The sidecars of every
+software are looked for at once in the background (`EngineSidecars::find_in`, one walk,
+progress, stopped when the dialog closes); its list then shows **only the software that
+has sidecars there**, the first inactive one chosen (darktable last), another one chosen
+without searching again; then it says how many rating-only sidecars go and how many are kept, offers
+"Also delete its developments" (unticked by default, warning when ticked), and recalls
+that the XMP is never deleted; to the trash, one undo step.
+
+**When you disable a software in the settings** (`[develop] <software>` emptied,
+`DevelopSettings::disabled_by`) the same dialog opens on **the folders tri knows** (the
+index of "All photos", `SeenDirs::roots`: no search of the disk), the local ones only, a
+box "Include network disks" adding the folders on shares (`places::on_network`); the
+dialog recalls that other folders are purged by right-click. Without any known folder, a
+word in the status bar. **Never because a software is not found** (software isn't on
+every machine, an unplugged disk hides an AppImage).
+
 ## A `.rrdata` without adjustments is not a development
 
 RapidRAW writes an `IMG.RAF.rrdata` as soon as an image is rated, with null adjustments

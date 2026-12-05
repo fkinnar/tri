@@ -1741,6 +1741,37 @@ embed-level-everywhere = partout
 folder-menu-sidecars = Générer les sidecars…
 action-core-file-sidecars = Générer les sidecars de notes manquants (un logiciel, ou tous)
 kw-core-file-sidecars = sidecars rrdata xmp rapidraw notes métadonnées générer créer
+action-core-file-sidecars_remove = Purger les sidecars d'un logiciel (dossier ouvert et sous-dossiers)
+kw-core-file-sidecars-remove = sidecars rrdata pp3 arp rapidraw rawtherapee art darktable supprimer effacer nettoyer logiciel désactiver purger
+folder-menu-sidecars-remove = Purger les sidecars d'un logiciel…
+remove-sidecars-title = Purger les sidecars d'un logiciel
+remove-sidecars-disabled-title = { $engine } désactivé : supprimer ses sidecars ?
+remove-sidecars-notes = { $n ->
+    [0] Aucun sidecar de notes seules
+    [one] 1 sidecar de notes seules
+   *[other] { $n } sidecars de notes seules
+} : leurs notes sont aussi dans le XMP, rien n'est perdu.
+remove-sidecars-kept = { $n ->
+    [one] 1 sidecar gardé
+   *[other] { $n } sidecars gardés
+} : des notes que le XMP n'a pas.
+remove-sidecars-developments = Supprimer aussi ses développements ({ $n })
+remove-sidecars-developments-tip = Les réglages faits dans { $engine } : clones, copies virtuelles, profils. Le développement principal darktable est retiré de son XMP, les notes restent.
+remove-sidecars-developments-warning = Les réglages faits dans { $engine } seront perdus (annulable depuis la corbeille).
+remove-sidecars-none = Rien à supprimer.
+remove-sidecars-xmp = Le XMP des photos n'est jamais supprimé.
+remove-sidecars-no-folder = Ouvrez un dossier d'abord (ou clic droit sur un dossier du panneau).
+remove-sidecars-in-folder = Dans « { $folder } »
+remove-sidecars-below = Sous-dossiers compris
+remove-sidecars-in-known = Dans les { $n } dossiers que tri connaît sur les disques locaux
+remove-sidecars-network = Inclure les disques réseau ({ $n } dossiers)
+remove-sidecars-elsewhere = Ailleurs : clic droit sur un dossier › Purger les sidecars d'un logiciel…
+remove-sidecars-searching = Recherche : { $done } / { $total } dossiers
+remove-sidecars-disabled-notice = { $engine } désactivé : ses sidecars restent ; clic droit sur un dossier › Purger les sidecars d'un logiciel…
+remove-sidecars-nothing = Aucun sidecar de RapidRAW, RawTherapee, ART ni darktable dans ce dossier et ses sous-dossiers
+remove-sidecars-go = Supprimer
+remove-sidecars-done = { $engine } : { $n } sidecars supprimés ou réécrits
+remove-sidecars-keep = Garder
 sidecars-title-folder = Sidecars de « { $folder } »
 sidecars-title-images = Sidecars de { $n ->
     [one] l'image

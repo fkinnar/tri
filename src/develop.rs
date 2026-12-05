@@ -462,6 +462,29 @@ pub struct DevelopSettings {
     pub default: Preference,
 }
 
+impl DevelopSettings {
+    /// Le réglage du logiciel `engine` : `"auto"`, un chemin, `"flatpak"`, ou `""`
+    /// (désactivé).
+    pub fn location(&self, engine: Engine) -> &str {
+        match engine {
+            Engine::Darktable => &self.darktable,
+            Engine::RapidRaw => &self.rapidraw,
+            Engine::RawTherapee => &self.rawtherapee,
+            Engine::Art => &self.art,
+        }
+    }
+
+    /// Les logiciels que `new` désactive (réglage vidé), par rapport à ces réglages-ci
+    /// (#659 : on propose alors de supprimer leurs sidecars ; jamais parce qu'un logiciel
+    /// n'est pas trouvé, il peut manquer sur cette machine seulement).
+    pub fn disabled_by(&self, new: &DevelopSettings) -> Vec<Engine> {
+        Engine::ALL
+            .into_iter()
+            .filter(|&e| !self.location(e).trim().is_empty() && new.location(e).trim().is_empty())
+            .collect()
+    }
+}
+
 impl Default for DevelopSettings {
     fn default() -> Self {
         Self {
@@ -2033,6 +2056,21 @@ fn shrink(from: &Path, to: &Path, side: u32) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disabling_a_software_is_told_from_its_setting_emptied() {
+        // #659 : seulement un réglage vidé, pas un logiciel introuvable.
+        let old = DevelopSettings::default();
+        let mut new = old.clone();
+        assert!(old.disabled_by(&new).is_empty());
+        new.rapidraw = String::new();
+        new.art = "/opt/ART-cli".into();
+        assert_eq!(old.disabled_by(&new), [Engine::RapidRaw]);
+        assert!(
+            new.disabled_by(&old).is_empty(),
+            "réactivé : rien de désactivé"
+        );
+    }
 
     #[test]
     fn a_render_never_changes_the_sidecars() {

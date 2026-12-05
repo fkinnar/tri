@@ -79,6 +79,30 @@ annulable dans l'interface). En ligne de commande : `tri <dossier> --remove-side
 rapidraw|rawtherapee|art|darktable [--developments] [--dry-run]`, à la corbeille selon
 `[files] trash`.
 
+Dans l'interface : la boîte **« Purger les sidecars d'un logiciel »**
+(`files::RemoveSidecars`). **Clic droit sur n'importe quel dossier** du panneau › « Purger
+les sidecars d'un logiciel… », ou la palette (`core.file.sidecars_remove`, sans touche par
+défaut) sur le dossier ouvert : ce dossier, « Sous-dossiers compris » coché par défaut. L'entrée du
+menu est **grisée quand il n'y a rien à purger** (`sidecars::probe`, vérifié à l'ouverture
+du menu : les noms de fichiers seuls, plus le début d'un XMP pour darktable, dans la limite
+de `[places] read_wait_ms` ; pas su à temps, elle est proposée).
+Les sidecars de tous les logiciels sont cherchés d'un coup en fond
+(`EngineSidecars::find_in`, un seul parcours, progression, arrêt à la fermeture) ; sa liste
+ne montre ensuite **que les logiciels qui ont des sidecars là**, le premier inactif choisi
+(darktable en dernier), un autre choisi sans chercher à nouveau ; elle dit ensuite combien de sidecars de notes seules partent et
+combien sont gardés, propose « Supprimer aussi ses développements » (décochée par défaut,
+prévenu quand on la coche) et rappelle que le XMP ne part jamais ; à la corbeille, un pas
+d'annulation.
+
+**Quand on désactive un logiciel dans les réglages** (`[develop] <logiciel>` vidé,
+`DevelopSettings::disabled_by`), la même boîte s'ouvre sur **les dossiers que tri
+connaît** (l'index de « Toutes les photos », `SeenDirs::roots` : aucune recherche sur le
+disque), les locaux seulement, une case « Inclure les disques réseau » ajoutant ceux des
+partages (`places::on_network`) ; la boîte rappelle que les autres dossiers se purgent
+par le clic droit. Sans dossier connu, un mot dans la barre d'état. **Jamais parce qu'un
+logiciel est introuvable** (un logiciel n'est pas sur toutes les machines, un disque
+débranché cache une AppImage).
+
 ## Un `.rrdata` sans réglages n'est pas un développement
 
 RapidRAW écrit un `IMG.RAF.rrdata` dès qu'on note une image, avec des réglages nuls ou

@@ -330,6 +330,70 @@ impl EngineSidecars {
         found
     }
 
+    /// Comme [`EngineSidecars::find`], pour les photos de dossiers entiers et plusieurs
+    /// logiciels d'un coup (un seul parcours) : chaque (dossier, profondeur) parcouru
+    /// comme [`crate::media::scan`] (1 : le dossier seul), ses développements notés au
+    /// passage. Un résultat par logiciel de `engines`, dans l'ordre. `stop` interrompt
+    /// (erreur `Interrupted`) ; `progress` reçoit (dossiers faits, total). Un dossier
+    /// illisible est passé.
+    pub fn find_in(
+        engines: &[Engine],
+        dirs: &[(PathBuf, usize)],
+        stop: &std::sync::atomic::AtomicBool,
+        progress: &dyn Fn(usize, usize),
+    ) -> std::io::Result<Vec<(Engine, EngineSidecars)>> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let mut all: Vec<(Engine, EngineSidecars)> = engines
+            .iter()
+            .map(|&e| (e, EngineSidecars::default()))
+            .collect();
+        for (i, (dir, depth)) in dirs.iter().enumerate() {
+            let files = match crate::media::scan_counting(
+                dir,
+                *depth,
+                std::time::Duration::MAX,
+                stop,
+                &AtomicUsize::new(0),
+            ) {
+                Ok(files) => files,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Err(e),
+                Err(_) => Vec::new(),
+            };
+            if stop.load(Ordering::Relaxed) {
+                return Err(std::io::ErrorKind::Interrupted.into());
+            }
+            let photos: Vec<PathBuf> = files
+                .into_iter()
+                .map(|f| f.path)
+                .filter(|p| !crate::media::is_development(p))
+                .collect();
+            for (engine, into) in &mut all {
+                into.merge(EngineSidecars::find(*engine, &photos));
+            }
+            progress(i + 1, dirs.len());
+        }
+        Ok(all)
+    }
+
+    /// Ajoute `other`, sans doublon (dossiers parcourus qui se recouvrent).
+    fn merge(&mut self, other: EngineSidecars) {
+        for path in other.notes {
+            if !self.notes.contains(&path) {
+                self.notes.push(path);
+            }
+        }
+        for path in other.kept {
+            if !self.kept.contains(&path) {
+                self.kept.push(path);
+            }
+        }
+        for d in other.developments {
+            if !self.developments.iter().any(|k| k.sidecar == d.sidecar) {
+                self.developments.push(d);
+            }
+        }
+    }
+
     /// Ce qu'on supprimerait : les sidecars de notes seules, et si `developments` les
     /// développements aussi (leur fichier propre à la corbeille, ou le XMP du
     /// développement principal darktable réécrit sans l'historique, notes gardées,
@@ -360,6 +424,46 @@ impl EngineSidecars {
     pub fn is_empty(&self) -> bool {
         self.notes.is_empty() && self.developments.is_empty()
     }
+}
+
+/// Vérification rapide avant de proposer une purge (#659, retour du 05/12/2026 : griser
+/// l'entrée du menu quand il n'y a rien) : `Some(true)` dès qu'un sidecar d'un logiciel
+/// est vu sous `dir` (`.rrdata`, `.pp3`, `.arp`, ou un XMP de darktable), `Some(false)`
+/// s'il n'y en a aucun, `None` si `deadline` passe avant de le savoir (dossier lent,
+/// beaucoup de sous-dossiers). Les noms seuls, sauf le début d'un XMP ; `depth` comme
+/// [`crate::media::scan`] ; les dossiers cachés (`.tri`) sont passés.
+pub fn probe(dir: &Path, depth: usize, deadline: std::time::Instant) -> Option<bool> {
+    if depth == 0 {
+        return Some(false);
+    }
+    let entries = std::fs::read_dir(dir).ok()?;
+    let mut subdirs = Vec::new();
+    for entry in entries.flatten() {
+        if std::time::Instant::now() > deadline {
+            return None;
+        }
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        if name.starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            subdirs.push(path);
+        } else if [".rrdata", ".pp3", ".arp"]
+            .iter()
+            .any(|x| name.ends_with(x))
+            || (name.ends_with(".xmp") && crate::developments::file_is_darktable(&path))
+        {
+            return Some(true);
+        }
+    }
+    for sub in subdirs {
+        match probe(&sub, depth - 1, deadline) {
+            Some(false) => {}
+            other => return other,
+        }
+    }
+    Some(false)
 }
 
 /// Le sidecar `sidecar` de `engine` porte des réglages (un développement).
@@ -479,6 +583,68 @@ mod tests {
             assert!(p(kept).exists(), "{kept}");
         }
         assert!(EngineSidecars::find(Engine::Art, &photos).is_empty());
+        // Des dossiers entiers, sous-dossiers compris (#659 : on purge un logiciel partout).
+        let sub = p("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(sub.join("s.jpg"), b"jpeg").unwrap();
+        Xmp.create(&Convention::Darktable.sidecar(&sub.join("s.jpg")), &red)
+            .unwrap();
+        Rrdata.create(&sub.join("s.jpg.rrdata"), &one).unwrap();
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let rapidraw = |depth: usize, stop: &std::sync::atomic::AtomicBool| {
+            EngineSidecars::find_in(
+                &[Engine::RapidRaw, Engine::Art],
+                &[(dir.path().into(), depth)],
+                stop,
+                &|_, _| {},
+            )
+        };
+        let only_here = rapidraw(1, &stop).unwrap();
+        assert_eq!(only_here[0].0, Engine::RapidRaw);
+        assert!(
+            only_here[0].1.notes.is_empty(),
+            "le dossier seul : déjà purgé"
+        );
+        assert!(only_here[1].1.is_empty(), "ART : rien");
+        let steps = std::sync::Mutex::new(Vec::new());
+        let below = EngineSidecars::find_in(
+            &[Engine::RapidRaw],
+            &[(dir.path().into(), 2)],
+            &stop,
+            &|done, total| steps.lock().unwrap().push((done, total)),
+        )
+        .unwrap();
+        assert_eq!(below[0].1.notes, [sub.join("s.jpg.rrdata")]);
+        assert_eq!(below[0].1.kept, [p("more.jpg.rrdata")]);
+        assert_eq!(*steps.lock().unwrap(), [(1, 1)]);
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(rapidraw(2, &stop).is_err(), "interrompu");
+    }
+
+    #[test]
+    fn a_quick_probe_says_whether_there_is_anything_to_purge() {
+        let dir = tempfile::tempdir().unwrap();
+        let later = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        std::fs::write(dir.path().join("a.jpg"), b"jpeg").unwrap();
+        Xmp.create(&dir.path().join("a.jpg.xmp"), &Notes::default())
+            .unwrap();
+        assert_eq!(
+            probe(dir.path(), usize::MAX, later),
+            Some(false),
+            "XMP de tri"
+        );
+        let sub = dir.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(sub.join("b.jpg.pp3"), "[General]\nRank=2\n").unwrap();
+        assert_eq!(probe(dir.path(), 1, later), Some(false), "le dossier seul");
+        assert_eq!(
+            probe(dir.path(), 2, later),
+            Some(true),
+            "sous-dossier compris"
+        );
+        // Plus le temps : on ne sait pas.
+        let past = std::time::Instant::now() - std::time::Duration::from_secs(1);
+        assert_eq!(probe(dir.path(), 2, past), None);
     }
 
     #[test]

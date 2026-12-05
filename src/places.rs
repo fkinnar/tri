@@ -96,6 +96,14 @@ impl PlaceKind {
     }
 }
 
+/// Vrai si `path` est sur un partage réseau parmi `places` (section « Réseau » du
+/// panneau) : de quoi laisser les disques réseau de côté (#659).
+pub fn on_network(path: &Path, places: &[Place]) -> bool {
+    places
+        .iter()
+        .any(|p| p.kind.section() == Section::Network && path.starts_with(&p.path))
+}
+
 /// Un emplacement : point de départ d'une arborescence.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Place {
@@ -2294,6 +2302,22 @@ impl Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_on_a_share_is_told_from_a_local_one() {
+        let place = |path: &str, kind| Place {
+            name: path.into(),
+            path: path.into(),
+            kind,
+        };
+        let places = [
+            place("/Volumes/share", PlaceKind::Network),
+            place("/Volumes/Card", PlaceKind::Volume),
+        ];
+        assert!(on_network(Path::new("/Volumes/share/2026"), &places));
+        assert!(!on_network(Path::new("/Volumes/Card/DCIM"), &places));
+        assert!(!on_network(Path::new("/Users/me/Pictures"), &places));
+    }
 
     #[test]
     fn a_busy_volume_is_told_apart_from_other_refusals() {

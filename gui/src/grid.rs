@@ -198,6 +198,7 @@ pub fn navigate(
         | Action::DevFoldAll
         | Action::PairsToggle
         | Action::Sidecars
+        | Action::SidecarsRemove
         | Action::EmbedNotes
         | Action::ImportNotes
         | Action::Compute(_)
