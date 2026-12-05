@@ -1769,14 +1769,14 @@ folder-menu-sidecars-remove = Purger les sidecars d'un logiciel…
 remove-sidecars-title = Purger les sidecars d'un logiciel
 remove-sidecars-disabled-title = { $engine } désactivé : supprimer ses sidecars ?
 remove-sidecars-notes = { $n ->
-    [0] Aucun sidecar de notes seules
-    [one] 1 sidecar de notes seules
-   *[other] { $n } sidecars de notes seules
-} : leurs notes sont aussi dans le XMP, rien n'est perdu.
+    [0] Aucun sidecar sans réglages à supprimer.
+    [one] 1 sidecar sans réglages : ses notes, s'il en a, sont déjà dans le XMP. Le supprimer ne perd rien.
+   *[other] { $n } sidecars sans réglages : leurs notes, s'ils en ont, sont déjà dans le XMP. Les supprimer ne perd rien.
+}
 remove-sidecars-kept = { $n ->
-    [one] 1 sidecar gardé
-   *[other] { $n } sidecars gardés
-} : des notes que le XMP n'a pas.
+    [one] 1 sidecar gardé : il a des notes que le XMP n'a pas.
+   *[other] { $n } sidecars gardés : ils ont des notes que le XMP n'a pas.
+}
 remove-sidecars-developments = Supprimer aussi ses développements ({ $n })
 remove-sidecars-developments-tip = Les réglages faits dans { $engine } : clones, copies virtuelles, profils. Le développement principal darktable est retiré de son XMP, les notes restent.
 remove-sidecars-developments-warning = Les réglages faits dans { $engine } seront perdus (annulable depuis la corbeille).
