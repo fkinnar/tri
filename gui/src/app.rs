@@ -2054,6 +2054,9 @@ pub struct TriApp {
     /// Développement montré à la place de la couverture d'une pile repliée (Maj+W /
     /// Maj+Q le font défiler sur place) : photo → chemin propre.
     dev_shown: HashMap<PathBuf, PathBuf>,
+    /// Vérification rapide du menu d'un dossier (#659) : (dossier, passe où elle a servi,
+    /// résultat de [`tri::sidecars::probe`]) ; refaite quand le menu s'ouvre à nouveau.
+    purge_probe: std::cell::RefCell<Option<(PathBuf, u64, Option<bool>)>>,
     /// Développements préférés (couverture de la pile de leur photo), chemins propres ;
     /// `tri::developments::preferred`.
     dev_preferred: HashSet<PathBuf>,
@@ -3238,6 +3241,7 @@ impl TriApp {
             chosen: HashSet::new(),
             dev_unfolded: HashSet::new(),
             dev_shown: HashMap::new(),
+            purge_probe: Default::default(),
             dev_preferred: HashSet::new(),
             dev_before: false,
             grouping_preview: false,
@@ -10238,11 +10242,23 @@ impl TriApp {
                                         }
                                         // Purger les sidecars d'un logiciel (#659) : de n'importe
                                         // quel dossier, sous-dossiers compris.
-                                        entry(
-                                            ui,
-                                            Action::SidecarsRemove,
-                                            t!("folder-menu-sidecars-remove"),
-                                        );
+                                        // Grisée s'il n'y a rien à purger (retour du
+                                        // 05/12/2026) ; pas su à temps : proposée.
+                                        if self.purge_probe(ui.ctx(), &row.path) == Some(false) {
+                                            ui.add_enabled(
+                                                false,
+                                                egui::Button::new(t!(
+                                                    "folder-menu-sidecars-remove"
+                                                )),
+                                            )
+                                            .on_disabled_hover_text(t!("remove-sidecars-nothing"));
+                                        } else {
+                                            entry(
+                                                ui,
+                                                Action::SidecarsRemove,
+                                                t!("folder-menu-sidecars-remove"),
+                                            );
+                                        }
                                         // Notes dans les images, propre à ce dossier (issue n° 368 :
                                         // « ce support amovible-là, oui ») ; pas ses sous-dossiers.
                                         if row.depth > 0 {
@@ -11595,6 +11611,26 @@ impl TriApp {
             rewrite: false,
             preview,
         });
+    }
+
+    /// Y a-t-il quelque chose à purger sous `dir`, sous-dossiers compris (#659 : l'entrée
+    /// du menu grisée sinon) ? Vérifiée vite ([`tri::sidecars::probe`], dans la limite de
+    /// `[places] read_wait_ms`) quand le menu s'ouvre, gardée tant qu'il reste ouvert ;
+    /// `None` : pas su à temps.
+    fn purge_probe(&self, ctx: &egui::Context, dir: &Path) -> Option<bool> {
+        let pass = ctx.cumulative_pass_nr();
+        let mut cached = self.purge_probe.borrow_mut();
+        if let Some((path, seen, found)) = cached.as_mut()
+            && path == dir
+            && *seen + 1 >= pass
+        {
+            *seen = pass;
+            return *found;
+        }
+        let wait = Duration::from_millis(self.settings.places.read_wait_ms);
+        let found = tri::sidecars::probe(dir, usize::MAX, Instant::now() + wait);
+        *cached = Some((dir.to_path_buf(), pass, found));
+        found
     }
 
     /// Logiciels cherchés par la boîte « Purger les sidecars d'un logiciel » (#659),
@@ -47143,6 +47179,54 @@ mod tests {
                 .as_ref()
                 .is_some_and(|(t, _)| t.contains("séance"))
         );
+    }
+
+    #[test]
+    fn the_purge_entry_is_greyed_when_a_folder_has_nothing_to_purge() {
+        // Retour du 05/12/2026 (#659) : « Purger les sidecars d'un logiciel… » grisée au
+        // clic droit d'un dossier (sous-dossiers compris) qui n'en a aucun.
+        let (mut h, dir) = harness();
+        h.run_steps(3);
+        let session = dir.path().join("séance");
+        let sub = session.join("jour 2");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join("a.jpg"), b"jpeg").unwrap();
+        tri::sidecars::Format::create(
+            &tri::sidecars::Xmp,
+            &sub.join("a.jpg.xmp"),
+            &tri::xmp::Notes::default(),
+        )
+        .unwrap();
+        let place = tri::places::Place {
+            name: "Test".into(),
+            path: dir.path().to_path_buf(),
+            kind: tri::places::PlaceKind::Home,
+        };
+        h.state_mut().tree = Tree::with_places(vec![place], false);
+        h.state_mut().tree.expand(dir.path());
+        h.state_mut().gui.folders.menu_inline = vec!["open".into(), "files".into(), "notes".into()];
+        h.run_steps(2);
+        let entry_disabled = |h: &mut Harness<'_, TriApp>| {
+            use egui_kittest::kittest::NodeT;
+            h.get_by_label("séance").click_secondary();
+            h.run_steps(2);
+            let disabled = h
+                .get_by_label(&t!("folder-menu-sidecars-remove"))
+                .accesskit_node()
+                .is_disabled();
+            h.key_press(egui::Key::Escape);
+            h.state_mut().file_dialog = None;
+            h.run_steps(2);
+            disabled
+        };
+        assert!(entry_disabled(&mut h), "un XMP de tri seulement : grisée");
+        // Un .rrdata dans le sous-dossier : proposée.
+        std::fs::write(
+            sub.join("a.jpg.rrdata"),
+            r#"{"rating": 0, "adjustments": null}"#,
+        )
+        .unwrap();
+        assert!(!entry_disabled(&mut h));
     }
 
     #[test]

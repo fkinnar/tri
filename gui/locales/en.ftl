@@ -1768,6 +1768,7 @@ remove-sidecars-network = Include network disks ({ $n } folders)
 remove-sidecars-elsewhere = Elsewhere: right-click a folder › Purge the sidecars of a software…
 remove-sidecars-searching = Searching: { $done } / { $total } folders
 remove-sidecars-disabled-notice = { $engine } disabled: its sidecars stay; right-click a folder › Purge the sidecars of a software…
+remove-sidecars-nothing = No RapidRAW, RawTherapee, ART or darktable sidecar in this folder and its subfolders
 remove-sidecars-go = Delete
 remove-sidecars-done = { $engine }: { $n } sidecars deleted or rewritten
 remove-sidecars-keep = Keep

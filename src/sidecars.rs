@@ -426,6 +426,46 @@ impl EngineSidecars {
     }
 }
 
+/// Vérification rapide avant de proposer une purge (#659, retour du 05/12/2026 : griser
+/// l'entrée du menu quand il n'y a rien) : `Some(true)` dès qu'un sidecar d'un logiciel
+/// est vu sous `dir` (`.rrdata`, `.pp3`, `.arp`, ou un XMP de darktable), `Some(false)`
+/// s'il n'y en a aucun, `None` si `deadline` passe avant de le savoir (dossier lent,
+/// beaucoup de sous-dossiers). Les noms seuls, sauf le début d'un XMP ; `depth` comme
+/// [`crate::media::scan`] ; les dossiers cachés (`.tri`) sont passés.
+pub fn probe(dir: &Path, depth: usize, deadline: std::time::Instant) -> Option<bool> {
+    if depth == 0 {
+        return Some(false);
+    }
+    let entries = std::fs::read_dir(dir).ok()?;
+    let mut subdirs = Vec::new();
+    for entry in entries.flatten() {
+        if std::time::Instant::now() > deadline {
+            return None;
+        }
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        if name.starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            subdirs.push(path);
+        } else if [".rrdata", ".pp3", ".arp"]
+            .iter()
+            .any(|x| name.ends_with(x))
+            || (name.ends_with(".xmp") && crate::developments::file_is_darktable(&path))
+        {
+            return Some(true);
+        }
+    }
+    for sub in subdirs {
+        match probe(&sub, depth - 1, deadline) {
+            Some(false) => {}
+            other => return other,
+        }
+    }
+    Some(false)
+}
+
 /// Le sidecar `sidecar` de `engine` porte des réglages (un développement).
 fn is_development(engine: Engine, sidecar: &Path) -> bool {
     match engine {
@@ -579,6 +619,32 @@ mod tests {
         assert_eq!(*steps.lock().unwrap(), [(1, 1)]);
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         assert!(rapidraw(2, &stop).is_err(), "interrompu");
+    }
+
+    #[test]
+    fn a_quick_probe_says_whether_there_is_anything_to_purge() {
+        let dir = tempfile::tempdir().unwrap();
+        let later = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        std::fs::write(dir.path().join("a.jpg"), b"jpeg").unwrap();
+        Xmp.create(&dir.path().join("a.jpg.xmp"), &Notes::default())
+            .unwrap();
+        assert_eq!(
+            probe(dir.path(), usize::MAX, later),
+            Some(false),
+            "XMP de tri"
+        );
+        let sub = dir.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(sub.join("b.jpg.pp3"), "[General]\nRank=2\n").unwrap();
+        assert_eq!(probe(dir.path(), 1, later), Some(false), "le dossier seul");
+        assert_eq!(
+            probe(dir.path(), 2, later),
+            Some(true),
+            "sous-dossier compris"
+        );
+        // Plus le temps : on ne sait pas.
+        let past = std::time::Instant::now() - std::time::Duration::from_secs(1);
+        assert_eq!(probe(dir.path(), 2, past), None);
     }
 
     #[test]

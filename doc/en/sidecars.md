@@ -83,7 +83,10 @@ to `[files] trash`.
 In the interface: the **"Purge the sidecars of a software"** dialog
 (`files::RemoveSidecars`). **Right-click any folder** of the panel › "Purge the sidecars
 of a software…", or the palette (`core.file.sidecars_remove`, no default key) on the open
-folder: that folder, "Subfolders included" ticked by default. The sidecars of every
+folder: that folder, "Subfolders included" ticked by default. The menu entry is
+**greyed when there is nothing to purge** (`sidecars::probe`, checked when the menu opens:
+file names only, plus the head of an XMP for darktable, within `[places] read_wait_ms`;
+not known in time, it is offered). The sidecars of every
 software are looked for at once in the background (`EngineSidecars::find_in`, one walk,
 progress, stopped when the dialog closes); its list then shows **only the software that
 has sidecars there**, the first inactive one chosen (darktable last), another one chosen

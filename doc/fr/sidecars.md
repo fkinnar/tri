@@ -82,7 +82,10 @@ rapidraw|rawtherapee|art|darktable [--developments] [--dry-run]`, à la corbeill
 Dans l'interface : la boîte **« Purger les sidecars d'un logiciel »**
 (`files::RemoveSidecars`). **Clic droit sur n'importe quel dossier** du panneau › « Purger
 les sidecars d'un logiciel… », ou la palette (`core.file.sidecars_remove`, sans touche par
-défaut) sur le dossier ouvert : ce dossier, « Sous-dossiers compris » coché par défaut.
+défaut) sur le dossier ouvert : ce dossier, « Sous-dossiers compris » coché par défaut. L'entrée du
+menu est **grisée quand il n'y a rien à purger** (`sidecars::probe`, vérifié à l'ouverture
+du menu : les noms de fichiers seuls, plus le début d'un XMP pour darktable, dans la limite
+de `[places] read_wait_ms` ; pas su à temps, elle est proposée).
 Les sidecars de tous les logiciels sont cherchés d'un coup en fond
 (`EngineSidecars::find_in`, un seul parcours, progression, arrêt à la fermeture) ; sa liste
 ne montre ensuite **que les logiciels qui ont des sidecars là**, le premier inactif choisi
