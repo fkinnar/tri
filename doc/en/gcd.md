@@ -24,13 +24,36 @@ own: `version`, `process`, `placed_under`, `lift`, the learned denoiser's streng
 lens turned off (greycard's own rule, `is_default_edit`), and the "stop marker"
 `"history":[{"version":10}]` of older builds.
 
+## Render key
+
+`development_content(json)`: what is developed only (`current` of the original and of each
+version), for the render's cache key (`develop::render_stamp`): a rating set in Greycard
+(`meta`, `meta_at`, revisions, counters) or an export (`last_export`) does not make it "to
+redo" (2026-12-05 feedback).
+
 ## Ratings
 
 `parse` / `read`: the `meta` block (`rating` 0 to 5, `flag` `"pick"` / `"reject"`,
-`label` `"red"`…, one colour). **`tri` never writes into a `.gcd`**: greycard reads the
-XMP at every open and puts it before its `meta` as soon as the XMP's bytes changed (a
-fingerprint kept in the `.gcd`). The ratings of a greycard development are therefore
-those of the photo's XMP (`Development::notes_sidecars`).
+`label` `"red"`…, one colour). The `.gcd` is a **sidecar format** like the `.rrdata`
+(`sidecars::Gcd`, `[sidecars.greycard] create`): read as a ratings source (silent without
+a `meta` block, `has_meta`; one colour only, like the `.rrdata`), and **written** when
+rating in `tri`, along with the photo's XMP (`greycard:Flag` for accepted / rejected, the
+only one Greycard reads in an XMP, `[xmp.fields] greycard`).
+
+**Why write it** (2026-12-05 feedback): Greycard keeps the photos it read in memory (its
+grid does not re-read them, not even when the folder is re-read) and does not re-read an
+XMP whose fingerprint it already has (`"xmp": {file, len, hash}`). **How** (`write`,
+`apply`, recipe read in its code): a new revision at the end of `revisions` (32 unique
+hex digits, the machine), `meta_at` for each changed field (`"<seconds> <revision>
+<fingerprint of the old value>"`, BLAKE3 of the JSON, 8 digits: `4` → `e67a9c45`), `saved`
++ 1, and **the rest of the file untouched byte for byte** (only these values are replaced
+in the text, `splice`; `floors` stays first). Greycard open on the photo then merges
+rating by rating at its next save, the latest winning; its grid shows it only when going
+to develop. A file from a newer Greycard (`floors` > 10) is not touched.
+
+**Greycard deciding knowingly**: a `.gcd` carrying the current XMP's fingerprint was saved
+while seeing `tri`'s rating (`saw_current_xmp`); its rating, even equal to the one
+thought left behind, is taken (`reconcile.md`).
 
 ## Tests
 

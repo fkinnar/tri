@@ -36,6 +36,7 @@ par événement** (`quick-xml`) et réécrit **à l'identique**, sauf nos champs
 | Accepté / rejeté | `xmpDM:pick` | 1 / 0 / -1 | Lightroom Classic ≥ 13.2 |
 | | `xmpDM:good` | `True` / absent / `False` | Lightroom Classic ≥ 13.2 |
 | | `digiKam:PickLabel` | 3 / 0 / 1 (2 = en attente, lu comme « rien ») | digiKam |
+| | `greycard:Flag` | `pick` / absent / `reject` | Greycard (le seul qu'il lit dans un XMP ; #624) |
 | Couleurs | `xmp:Label` | `Red`, `Yellow`, `Green`, `Blue`, `Purple` | Lightroom, Capture One, darktable |
 | | `darktable:colorlabels` | séquence de 0 (rouge) à 4 (violet) | darktable |
 | | `digiKam:ColorLabel` | 1 rouge, 3 jaune, 4 vert, 5 bleu, 6 magenta | digiKam |
@@ -83,8 +84,9 @@ couleurs (« garder le XMP » au démarrage sans effet ; constaté par un utilis
 que l'ordre des éléments n'ait pas de sens en XMP). Sans historique, la liste va à la fin
 de la description.
 
-Règles de lecture : rejeté si `xmp:Rating = -1`, `xmpDM:pick = -1` ou
-`digiKam:PickLabel = 1` ; accepté si `xmpDM:pick = 1` ou `digiKam:PickLabel = 3`. Les
+Règles de lecture : rejeté si `xmp:Rating = -1`, `xmpDM:pick = -1`,
+`digiKam:PickLabel = 1` ou `greycard:Flag = reject` ; accepté si `xmpDM:pick = 1`,
+`digiKam:PickLabel = 3` ou `greycard:Flag = pick`. Les
 étoiles écrites « 3.0 » (certains logiciels) sont acceptées. Les règles (mode, priorité,
 champs) valent pour tout le processus : `xmp::set_rules`, réglées au démarrage et à chaud
 depuis la fenêtre de réglages (le dossier est relu).

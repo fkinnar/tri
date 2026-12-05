@@ -87,6 +87,378 @@ pub fn parse(json: &str) -> io::Result<Notes> {
     Ok(notes)
 }
 
+/// Vrai si le contenu `json` d'un `.gcd` porte des notes (un bloc `meta`) : greycard n'en
+/// écrit un que si l'on a noté la photo chez lui.
+pub fn has_meta(json: &str) -> bool {
+    object(json).is_ok_and(|m| matches!(m.get("meta"), Some(Value::Object(_))))
+}
+
+/// Ce qui décrit le développement dans le contenu `json` d'un `.gcd`, pour la clé de
+/// cache du rendu : l'état en cours de l'original et de chaque version (`current`), sans
+/// les notes (`meta`, `meta_at`), les exports, les révisions ni les compteurs (retour du
+/// 05/12/2026 : une note posée dans Greycard rendait le développement « à refaire »).
+/// `None` si le JSON est illisible.
+pub fn development_content(json: &str) -> Option<String> {
+    let map = object(json).ok()?;
+    let versions: Vec<Value> = map
+        .get("versions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|v| {
+            serde_json::json!({
+                "id": v.get("id"),
+                "current": v.get("line").and_then(|l| l.get("current")),
+            })
+        })
+        .collect();
+    Some(
+        serde_json::json!({
+            "current": map.get("current"),
+            "versions": versions,
+        })
+        .to_string(),
+    )
+}
+
+// --- Écriture des notes (#624, retour du 05/12/2026) -----------------------------------
+//
+// Greycard garde en mémoire les photos qu'il a lues et ne relit pas un XMP dont il a déjà
+// pris l'empreinte : `tri` écrit donc aussi la note dans le `.gcd`. Recette lue dans son
+// code (`greycard-edit/src/meta.rs`, `sync.rs`, `sidecar.rs`, `sidecar/checked.rs`) :
+// une **nouvelle révision** ajoutée à la fin de `revisions`, `meta_at` de chaque champ
+// changé daté et lié à elle, `saved` + 1, et **tout le reste du fichier intact octet pour
+// octet** (Greycard compare les octets de ses lignes de retouche : un fichier réécrit en
+// entier serait mis de côté en `.gcd.other` par sa fenêtre ouverte). Avec la révision,
+// une fenêtre de Greycard ouverte sur la photo fusionne note par note à son prochain
+// enregistrement, la plus récente gagnant.
+
+/// Révisions gardées au plus (Greycard retire les plus anciennes au-delà).
+const MAX_REVISIONS: usize = 200;
+
+/// Plage d'octets de la valeur de chaque clé du premier niveau de l'objet `text`.
+fn top_level(text: &str) -> Option<Vec<(String, std::ops::Range<usize>)>> {
+    let b = text.as_bytes();
+    let mut i = text.find('{')? + 1;
+    let mut out = Vec::new();
+    let skip_ws = |i: &mut usize| {
+        while *i < b.len() && (b[*i] as char).is_ascii_whitespace() {
+            *i += 1;
+        }
+    };
+    let string_end = |mut i: usize| -> Option<usize> {
+        // `i` sur le guillemet ouvrant ; renvoie l'indice après le guillemet fermant.
+        i += 1;
+        while i < b.len() {
+            match b[i] {
+                b'\\' => i += 2,
+                b'"' => return Some(i + 1),
+                _ => i += 1,
+            }
+        }
+        None
+    };
+    loop {
+        skip_ws(&mut i);
+        match b.get(i)? {
+            b'}' => return Some(out),
+            b',' => {
+                i += 1;
+                continue;
+            }
+            b'"' => {}
+            _ => return None,
+        }
+        let key_end = string_end(i)?;
+        let key: String = serde_json::from_str(&text[i..key_end]).ok()?;
+        i = key_end;
+        skip_ws(&mut i);
+        (b.get(i)? == &b':').then_some(())?;
+        i += 1;
+        skip_ws(&mut i);
+        let start = i;
+        let mut depth = 0usize;
+        while i < b.len() {
+            match b[i] {
+                b'"' => {
+                    i = string_end(i)?;
+                    continue;
+                }
+                b'{' | b'[' => depth += 1,
+                b'}' | b']' if depth > 0 => depth -= 1,
+                b',' | b'}' if depth == 0 => break,
+                _ => {}
+            }
+            i += 1;
+        }
+        let mut end = i;
+        while end > start && (b[end - 1] as char).is_ascii_whitespace() {
+            end -= 1;
+        }
+        out.push((key, start..end));
+    }
+}
+
+/// Le texte `text` avec les valeurs des clés `values` du premier niveau remplacées (les
+/// clés absentes ajoutées à la fin), le reste intact.
+fn splice(text: &str, values: &[(&str, String)]) -> Option<String> {
+    let spans = top_level(text)?;
+    let mut out = text.to_string();
+    let mut missing = Vec::new();
+    // De la fin vers le début : les plages restent justes.
+    let mut found: Vec<(std::ops::Range<usize>, &String)> = Vec::new();
+    for (key, value) in values {
+        match spans.iter().find(|(k, _)| k == key) {
+            Some((_, range)) => found.push((range.clone(), value)),
+            None => missing.push((*key, value)),
+        }
+    }
+    found.sort_by_key(|(r, _)| std::cmp::Reverse(r.start));
+    for (range, value) in found {
+        out.replace_range(range, value);
+    }
+    if !missing.is_empty() {
+        let close = out.rfind('}')?;
+        let mut tail = out[..close].trim_end().to_string();
+        for (key, value) in missing {
+            tail.push_str(&format!(
+                ",\n  {}: {value}",
+                serde_json::to_string(key).ok()?
+            ));
+        }
+        tail.push_str("\n}");
+        tail.push_str(&out[close + 1..]);
+        out = tail;
+    }
+    Some(out)
+}
+
+/// Les 8 premiers chiffres hexadécimaux de BLAKE3 du JSON compact de `value` : l'ancienne
+/// valeur d'un champ, dans `meta_at` (`"4"` → `e67a9c45`).
+fn was(value: &Value) -> String {
+    let json = serde_json::to_string(value).unwrap_or_default();
+    blake3::hash(json.as_bytes()).to_hex()[..8].to_string()
+}
+
+/// Nom de la machine, comme Greycard le note dans ses révisions.
+fn host() -> String {
+    #[cfg(unix)]
+    {
+        let mut buf = [0u8; 256];
+        // SAFETY : tampon local de la taille donnée.
+        if unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) } == 0 {
+            let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+            return String::from_utf8_lossy(&buf[..end]).trim().to_string();
+        }
+    }
+    std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_else(|_| "tri".into())
+}
+
+/// Une révision nouvelle : 32 chiffres hexadécimaux, uniques (Greycard ne les vérifie pas
+/// dans ses versions publiées).
+fn new_revision(path: &Path, now: u64) -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let seed = format!(
+        "tri;{};{now};{nanos};{};{}",
+        path.display(),
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    );
+    blake3::hash(seed.as_bytes()).to_hex()[..32].to_string()
+}
+
+/// Les valeurs des notes `notes` dans le `meta` de Greycard.
+fn meta_values(notes: &Notes) -> [(&'static str, Value); 3] {
+    let flag = match notes.flag {
+        Flag::None => "none",
+        Flag::Accepted => "pick",
+        Flag::Rejected => "reject",
+    };
+    let label = notes.colors.first().map_or("none", |c| color_name(*c));
+    [
+        ("rating", Value::from(notes.stars.min(5))),
+        ("flag", Value::from(flag)),
+        ("label", Value::from(label)),
+    ]
+}
+
+/// Le contenu `json` d'un `.gcd` avec `notes` (étoiles, drapeau, première couleur) dans
+/// son `meta`, selon la recette de Greycard ; `None` s'il n'y a rien à changer. `path`
+/// sert à rendre la révision unique.
+pub fn apply(json: &str, notes: &Notes, path: &Path) -> io::Result<Option<String>> {
+    let map = object(json)?;
+    // Un fichier d'une version de Greycard plus récente : pas touché.
+    let floor = |k: &str| {
+        map.get("floors")
+            .and_then(|f| f.get(k))
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+    };
+    if floor("read") > 10 || floor("write") > 10 {
+        return Err(invalid("gcd : version de Greycard plus récente"));
+    }
+    let mut meta = match map.get("meta") {
+        Some(Value::Object(m)) => m.clone(),
+        _ => Map::new(),
+    };
+    let defaults = [
+        ("rating", Value::from(0)),
+        ("flag", Value::from("none")),
+        ("label", Value::from("none")),
+        ("keywords", Value::Array(Vec::new())),
+        ("title", Value::from("")),
+        ("caption", Value::from("")),
+    ];
+    let old = |k: &str| {
+        meta.get(k).cloned().unwrap_or_else(|| {
+            defaults
+                .iter()
+                .find(|(d, _)| *d == k)
+                .map(|(_, v)| v.clone())
+                .unwrap_or(Value::Null)
+        })
+    };
+    let changed: Vec<(&str, Value, Value)> = meta_values(notes)
+        .into_iter()
+        .map(|(k, v)| (k, old(k), v))
+        .filter(|(_, was, now)| was != now)
+        .collect();
+    if changed.is_empty() {
+        return Ok(None);
+    }
+    // L'heure : après toutes celles du fichier.
+    let mut meta_at = match map.get("meta_at") {
+        Some(Value::Object(m)) => m.clone(),
+        _ => Map::new(),
+    };
+    let first_number = |s: &str| {
+        s.split_whitespace()
+            .next()
+            .and_then(|n| n.parse::<u64>().ok())
+    };
+    let mut revisions: Vec<Value> = map
+        .get("revisions")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let latest = meta_at
+        .values()
+        .filter_map(Value::as_str)
+        .filter_map(first_number)
+        .chain(
+            revisions
+                .last()
+                .and_then(Value::as_str)
+                .and_then(|r| r.split_whitespace().nth(1))
+                .and_then(|n| n.parse::<u64>().ok()),
+        )
+        .max()
+        .unwrap_or(0);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+        .max(latest + 1);
+    let revision = new_revision(path, now);
+    // Les six champs de base, toujours ensemble.
+    for (k, v) in defaults {
+        meta.entry(k).or_insert(v);
+    }
+    for (k, was_value, now_value) in &changed {
+        meta.insert(k.to_string(), now_value.clone());
+        meta_at.insert(
+            k.to_string(),
+            Value::from(format!("{now} {revision} {}", was(was_value))),
+        );
+    }
+    revisions.push(Value::from(format!("{revision} {now} {}", host())));
+    if revisions.len() > MAX_REVISIONS {
+        revisions.drain(..revisions.len() - MAX_REVISIONS);
+    }
+    let saved = map.get("saved").and_then(Value::as_u64).unwrap_or(0) + 1;
+    let pretty = |v: &Value| serde_json::to_string(v).map_err(invalid);
+    let values = [
+        ("meta", pretty(&Value::Object(meta))?),
+        ("meta_at", pretty(&Value::Object(meta_at))?),
+        ("saved", saved.to_string()),
+        ("revisions", pretty(&Value::Array(revisions))?),
+    ];
+    splice(json, &values)
+        .map(Some)
+        .ok_or_else(|| invalid("gcd : JSON illisible"))
+}
+
+/// Écrit `notes` dans le `.gcd` existant `path` ([`apply`]) : remplacé d'un coup (fichier
+/// temporaire dans le même dossier, renommé). Vrai si le fichier a changé.
+pub fn write(path: &Path, notes: &Notes) -> io::Result<bool> {
+    let json = std::fs::read_to_string(path)?;
+    let Some(new) = apply(&json, notes, path)? else {
+        return Ok(false);
+    };
+    crate::store::write_atomic(path, new.as_bytes())?;
+    crate::cache::forget_stamps([path]);
+    Ok(true)
+}
+
+/// Crée le `.gcd` `path` avec `notes` seules, comme Greycard pour une photo notée sans
+/// être retouchée.
+pub fn create(path: &Path, notes: &Notes) -> io::Result<()> {
+    let empty = r#"{
+  "floors": {
+    "read": 10,
+    "write": 10
+  },
+  "saved": 0
+}
+"#;
+    let json = apply(empty, notes, path)?.unwrap_or_else(|| empty.to_string());
+    crate::store::write_atomic(path, json.as_bytes())?;
+    crate::cache::forget_stamps([path]);
+    Ok(())
+}
+
+/// FNV-1a sur 64 bits, en 16 chiffres hexadécimaux : l'empreinte que Greycard garde du
+/// XMP qu'il a lu (`greycard-edit/src/xmp.rs`).
+fn fnv1a(bytes: &[u8]) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
+/// Vrai si le `.gcd` (contenu `json`) a été enregistré après lecture du XMP **actuel**
+/// de sa photo (dans le dossier `dir`) : son empreinte `xmp` (`file`, `len`, `hash`)
+/// correspond au fichier (#624, retour du 05/12/2026). Sa note est alors une décision
+/// prise dans Greycard en voyant celle de `tri`.
+pub fn saw_current_xmp(json: &str, dir: &Path) -> bool {
+    let Ok(map) = object(json) else {
+        return false;
+    };
+    let Some(Value::Object(seen)) = map.get("xmp") else {
+        return false;
+    };
+    let (Some(file), Some(len), Some(hash)) = (
+        seen.get("file").and_then(Value::as_str),
+        seen.get("len").and_then(Value::as_u64),
+        seen.get("hash").and_then(Value::as_str),
+    ) else {
+        return false;
+    };
+    // Un nom seul, dans le dossier de la photo.
+    if file.contains(['/', '\\']) {
+        return false;
+    }
+    std::fs::read(dir.join(file))
+        .is_ok_and(|bytes| bytes.len() as u64 == len && fnv1a(&bytes) == hash)
+}
+
 /// Notes du sidecar `path`.
 pub fn read(path: &Path) -> io::Result<Notes> {
     parse(&std::fs::read_to_string(path)?)
@@ -231,6 +603,197 @@ mod tests {
             r#"{"versions": [{"id": "ab", "name": "V", "line": {}}]}"#
         ));
         assert!(!is_development("pas du json"));
+    }
+
+    #[test]
+    fn a_rating_does_not_change_what_is_developed() {
+        // Retour du 05/12/2026 : noter dans Greycard rendait le rendu « à refaire ».
+        let rated = r#"{"meta": {"rating": 5}, "meta_at": {"rating": "2"}, "saved": 4, "revisions": ["b"], "current": {"light": {"exposure": -0.1}, "version": 10}}"#;
+        assert_eq!(
+            development_content(DEVELOPED).map(|c| c.contains("exposure")),
+            Some(true)
+        );
+        let base = r#"{"meta": {"rating": 3}, "saved": 3, "current": {"light": {"exposure": -0.1}, "version": 10}}"#;
+        assert_eq!(development_content(rated), development_content(base));
+        let edited = base.replace("-0.1", "0.4");
+        assert_ne!(development_content(&edited), development_content(base));
+        assert_eq!(development_content("pas du json"), None);
+    }
+
+    /// Un `.gcd` tel que Greycard l'écrit (forme d'un vrai fichier, schéma 10).
+    const WRITTEN: &str = r#"{
+  "floors": {
+    "read": 10,
+    "write": 10
+  },
+  "current": {
+    "bw": {
+      "enabled": true,
+      "weights": [0.0,0.0,0.0,-0.51915437,0.0,0.0,0.0,0.0]
+    },
+    "process": 4,
+    "version": 10
+  },
+  "id": "94e0184823df7f7e",
+  "history": [
+    {
+      "process": 4,
+      "version": 10,
+      "id": "46222939f68f7e0f"
+    }
+  ],
+  "snapshots": [],
+  "meta": {
+    "rating": 4,
+    "flag": "none",
+    "label": "none",
+    "keywords": [
+      "raf"
+    ],
+    "title": "",
+    "caption": ""
+  },
+  "meta_at": {
+    "rating": "1796484307 bd6849d0f8b979fd7c6b266bd8a13ecc 4d067153"
+  },
+  "xmp": {
+    "file": "A.RAF.xmp",
+    "len": 17573,
+    "hash": "afb51e43ed10f8ac"
+  },
+  "saved": 10,
+  "revisions": [
+    "bd6849d0f8b979fd7c6b266bd8a13ecc 1796484307 machine"
+  ]
+}
+"#;
+
+    #[test]
+    fn a_rating_is_written_the_way_greycard_merges_it() {
+        // Retour du 05/12/2026 : Greycard ne relit pas un XMP dont il a l'empreinte ; la
+        // note va dans le `.gcd`, avec une révision, `meta_at` daté, `saved` + 1, le reste
+        // intact octet pour octet.
+        let five = Notes {
+            stars: 5,
+            flag: Flag::Accepted,
+            colors: vec![Color::Red],
+        };
+        let out = apply(WRITTEN, &five, Path::new("/p/A.RAF.gcd"))
+            .unwrap()
+            .expect("changé");
+        let read = parse(&out).unwrap();
+        assert_eq!(
+            (read.stars, read.flag, read.colors),
+            (5, Flag::Accepted, vec![Color::Red])
+        );
+        let map = object(&out).unwrap();
+        let old = object(WRITTEN).unwrap();
+        // Le reste, octet pour octet : les lignes de retouche et l'empreinte du XMP.
+        let spans = |text: &str| top_level(text).unwrap();
+        for key in ["floors", "current", "id", "history", "snapshots", "xmp"] {
+            let value = |text: &str| {
+                let (_, r) = spans(text).into_iter().find(|(k, _)| k == key).unwrap();
+                text[r].to_string()
+            };
+            assert_eq!(value(&out), value(WRITTEN), "{key}");
+        }
+        assert!(
+            out.trim_start().starts_with("{\n  \"floors\""),
+            "floors en tête"
+        );
+        assert_eq!(map["saved"], 11);
+        let revisions = map["revisions"].as_array().unwrap();
+        assert_eq!(revisions.len(), 2);
+        let last = revisions[1].as_str().unwrap();
+        let (rev, rest) = last.split_once(' ').unwrap();
+        assert_eq!(rev.len(), 32);
+        assert!(
+            rev.bytes()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        );
+        let secs: u64 = rest.split_whitespace().next().unwrap().parse().unwrap();
+        assert!(secs > 1796484307);
+        // Chaque champ changé : daté, lié à la révision, l'ancienne valeur en empreinte
+        // (`4` → `e67a9c45`, `"none"` → `32f48bf1`, lus dans les fichiers de Greycard).
+        let at = |k: &str| map["meta_at"][k].as_str().unwrap().to_string();
+        assert_eq!(at("rating"), format!("{secs} {rev} e67a9c45"));
+        assert_eq!(at("flag"), format!("{secs} {rev} 32f48bf1"));
+        assert_eq!(at("label"), format!("{secs} {rev} 32f48bf1"));
+        // Les autres champs de `meta` gardés.
+        assert_eq!(map["meta"]["keywords"], old["meta"]["keywords"]);
+        // Rien de changé : rien d'écrit.
+        let same = Notes {
+            stars: 4,
+            ..Notes::default()
+        };
+        assert_eq!(
+            apply(WRITTEN, &same, Path::new("/p/A.RAF.gcd")).unwrap(),
+            None
+        );
+        // Une version plus récente de Greycard : pas touché.
+        let newer = WRITTEN.replace("\"read\": 10", "\"read\": 11");
+        assert!(apply(&newer, &five, Path::new("/p/A.RAF.gcd")).is_err());
+    }
+
+    #[test]
+    fn a_rated_only_gcd_is_created_like_greycard_s() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("A.RAF.gcd");
+        let three = Notes {
+            stars: 3,
+            ..Notes::default()
+        };
+        create(&path, &three).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.trim_start().starts_with("{\n  \"floors\""));
+        assert_eq!(read(&path).unwrap().stars, 3);
+        assert!(!is_development(&text), "notes seules");
+        let map = object(&text).unwrap();
+        assert_eq!(map["saved"], 1);
+        assert_eq!(map["revisions"].as_array().unwrap().len(), 1);
+        assert!(
+            map["meta_at"].get("flag").is_none(),
+            "seulement ce qui a changé"
+        );
+        // Puis écrit : changé, relu.
+        let four = Notes {
+            stars: 4,
+            ..Notes::default()
+        };
+        assert!(write(&path, &four).unwrap());
+        assert_eq!(read(&path).unwrap().stars, 4);
+        assert!(!write(&path, &four).unwrap(), "inchangé : pas réécrit");
+    }
+
+    #[test]
+    fn greycard_s_fingerprint_of_the_xmp_is_recomputed() {
+        // Retour du 05/12/2026, valeurs réelles : le XMP de 17 573 octets du dossier de
+        // l'utilisateur, `afb51e43ed10f8ac` dans son `.gcd`. Ici, un contenu connu.
+        assert_eq!(fnv1a(b""), "cbf29ce484222325");
+        assert_eq!(fnv1a(b"a"), "af63dc4c8601ec8c");
+        let dir = tempfile::tempdir().unwrap();
+        let xmp = br#"<x:xmpmeta xmlns:x="adobe:ns:meta/"/>"#;
+        std::fs::write(dir.path().join("A.RAF.xmp"), xmp).unwrap();
+        let gcd = |len: usize, hash: &str| {
+            format!(r#"{{"xmp": {{"file": "A.RAF.xmp", "len": {len}, "hash": "{hash}"}}}}"#)
+        };
+        assert!(saw_current_xmp(&gcd(xmp.len(), &fnv1a(xmp)), dir.path()));
+        assert!(
+            !saw_current_xmp(&gcd(xmp.len(), "0000000000000000"), dir.path()),
+            "autre contenu"
+        );
+        assert!(!saw_current_xmp(
+            &gcd(xmp.len() + 1, &fnv1a(xmp)),
+            dir.path()
+        ));
+        assert!(
+            !saw_current_xmp(r#"{"meta": {}}"#, dir.path()),
+            "sans empreinte"
+        );
+        assert!(!saw_current_xmp(
+            r#"{"xmp": {"file": "../x.xmp", "len": 1, "hash": "0"}}"#,
+            dir.path()
+        ));
     }
 
     #[test]

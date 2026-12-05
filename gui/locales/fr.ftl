@@ -1409,6 +1409,7 @@ settings-section-sidecars = Sidecars des logiciels (manquants)
 settings-section-sidecars-rapidraw = Sidecars RapidRAW (notes)
 settings-section-sidecars-rawtherapee = Sidecars RawTherapee (notes)
 settings-section-sidecars-art = Sidecars ART (notes)
+settings-section-sidecars-greycard = Sidecars Greycard (notes)
 settings-section-places = Emplacements
 settings-section-keys = Raccourcis
 settings-section-develop = Logiciels de développement

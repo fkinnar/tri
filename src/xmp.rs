@@ -31,6 +31,8 @@ pub mod ns {
     pub const DARKTABLE: &str = "http://darktable.sf.net/";
     /// tri : étoiles d'une photo rejetée (`RatingBeforeReject`).
     pub const TRI: &str = "urn:tri:xmp:1.0";
+    /// greycard : `Flag` (`pick` / `reject` ; #624, lu dans son code le 05/12/2026).
+    pub const GREYCARD: &str = "https://greycard.org/ns/1.0/";
 }
 
 /// Drapeau d'une photo.
@@ -371,6 +373,9 @@ pub struct Fields {
     pub digikam: bool,
     /// `xmpDM:pick` et `xmpDM:good` (Lightroom Classic).
     pub lightroom: bool,
+    /// `greycard:Flag` (`pick` / `reject`) : le seul accepté / rejeté que greycard lit
+    /// dans un XMP (#624).
+    pub greycard: bool,
 }
 
 impl Fields {
@@ -380,6 +385,7 @@ impl Fields {
         darktable: true,
         digikam: true,
         lightroom: true,
+        greycard: true,
     };
 }
 
@@ -929,10 +935,11 @@ enum Field {
     DigikamColor,
     DarktableColors,
     StarsBeforeReject,
+    GreycardFlag,
 }
 
 impl Field {
-    const ALL: [Field; 8] = [
+    const ALL: [Field; 9] = [
         Field::Rating,
         Field::Label,
         Field::Pick,
@@ -941,6 +948,7 @@ impl Field {
         Field::DigikamColor,
         Field::DarktableColors,
         Field::StarsBeforeReject,
+        Field::GreycardFlag,
     ];
 
     /// Espace de noms, nom local, préfixe usuel.
@@ -954,6 +962,7 @@ impl Field {
             Field::DigikamColor => (ns::DIGIKAM, "ColorLabel", "digiKam"),
             Field::DarktableColors => (ns::DARKTABLE, "colorlabels", "darktable"),
             Field::StarsBeforeReject => (ns::TRI, "RatingBeforeReject", "tri"),
+            Field::GreycardFlag => (ns::GREYCARD, "Flag", "greycard"),
         }
     }
 
@@ -1052,9 +1061,13 @@ impl Raw {
             .int(Field::PickLabel)
             .filter(|_| fields.digikam)
             .unwrap_or(0);
-        let flag = if rating == -1 || pick == -1 || pick_label == 1 {
+        let greycard = self
+            .get(Field::GreycardFlag)
+            .filter(|_| fields.greycard)
+            .map(str::trim);
+        let flag = if rating == -1 || pick == -1 || pick_label == 1 || greycard == Some("reject") {
             Flag::Rejected
-        } else if pick == 1 || pick_label == 3 {
+        } else if pick == 1 || pick_label == 3 || greycard == Some("pick") {
             Flag::Accepted
         } else {
             Flag::None
@@ -1288,10 +1301,10 @@ fn targets(notes: &Notes, existing: &Raw, rules: Rules) -> Vec<(Field, Option<St
         (value != 0 || existing.has(field)).then(|| value.to_string())
     };
     let rating = if rejected { -1 } else { i64::from(notes.stars) };
-    let (pick, pick_label, good) = match notes.flag {
-        Flag::None => (0, 0, None),
-        Flag::Accepted => (1, 3, Some("True")),
-        Flag::Rejected => (-1, 1, Some("False")),
+    let (pick, pick_label, good, greycard) = match notes.flag {
+        Flag::None => (0, 0, None, None),
+        Flag::Accepted => (1, 3, Some("True"), Some("pick")),
+        Flag::Rejected => (-1, 1, Some("False"), Some("reject")),
     };
     // Champ non géré (`[xmp.fields]`) : laissé tel quel.
     let kept = |field: Field| existing.get(field).map(str::to_string);
@@ -1299,6 +1312,7 @@ fn targets(notes: &Notes, existing: &Raw, rules: Rules) -> Vec<(Field, Option<St
         Field::Label => rules.fields.label,
         Field::DigikamColor | Field::PickLabel => rules.fields.digikam,
         Field::Pick | Field::Good => rules.fields.lightroom,
+        Field::GreycardFlag => rules.fields.greycard,
         _ => true,
     };
     // Champs d'une seule couleur (Label, digiKam) : laissés tels quels en mode plusieurs
@@ -1325,6 +1339,7 @@ fn targets(notes: &Notes, existing: &Raw, rules: Rules) -> Vec<(Field, Option<St
         (Field::PickLabel, keep_zero(Field::PickLabel, pick_label)),
         (Field::Label, label),
         (Field::DigikamColor, digikam),
+        (Field::GreycardFlag, greycard.map(str::to_string)),
     ];
     fields
         .into_iter()
@@ -3061,6 +3076,25 @@ mod tests {
     }
 
     #[test]
+    fn greycard_reads_its_own_flag() {
+        // #624 : greycard ne lit l'accepté / rejeté que dans `greycard:Flag`.
+        let empty = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="2"/></rdf:RDF></x:xmpmeta>"#;
+        let picked = apply(empty, &notes(2, Flag::Accepted, &[])).unwrap();
+        assert!(picked.contains(r#"greycard:Flag="pick""#), "{picked}");
+        assert!(picked.contains(r#"xmlns:greycard="https://greycard.org/ns/1.0/""#));
+        let rejected = apply(&picked, &notes(2, Flag::Rejected, &[])).unwrap();
+        assert!(rejected.contains(r#"greycard:Flag="reject""#), "{rejected}");
+        let none = apply(&rejected, &notes(2, Flag::None, &[])).unwrap();
+        assert!(!none.contains("greycard:Flag"), "sans drapeau : retiré");
+        // Lu aussi : un accepté posé dans greycard (XMP écrit par lui).
+        let from_greycard = empty.replace(
+            r#"xmp:Rating="2""#,
+            r#"xmp:Rating="2" xmlns:greycard="https://greycard.org/ns/1.0/" greycard:Flag="pick""#,
+        );
+        assert_eq!(parse(&from_greycard).unwrap().flag, Flag::Accepted);
+    }
+
+    #[test]
     fn unchecked_fields_are_left_as_they_are() {
         let rules = Rules {
             fields: Fields {
@@ -3068,6 +3102,7 @@ mod tests {
                 darktable: false,
                 digikam: false,
                 lightroom: false,
+                greycard: false,
             },
             ..SINGLE
         };

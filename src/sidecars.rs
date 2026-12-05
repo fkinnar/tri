@@ -169,9 +169,48 @@ impl Format for Profile {
     }
 }
 
+/// Les sidecars de Greycard (`IMG.RAF.gcd`, à côté ou dans `.greycard/` ; #624) : la note y
+/// est écrite selon sa recette ([`crate::gcd::write`]), Greycard ne relisant pas un XMP
+/// dont il a déjà l'empreinte (retour du 05/12/2026).
+pub struct Gcd;
+
+impl Format for Gcd {
+    fn id(&self) -> &'static str {
+        crate::gcd::EXTENSION
+    }
+    fn engine(&self) -> Option<Engine> {
+        Some(Engine::Greycard)
+    }
+    fn owns(&self, sidecar: &Path) -> bool {
+        sidecar
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(crate::gcd::EXTENSION))
+    }
+    fn existing(&self, image: &Path, index: &SidecarIndex) -> Option<PathBuf> {
+        // D'après l'index du dossier (rien de lu de plus sans Greycard), puis le plus récent
+        // des deux emplacements.
+        index
+            .setting_file(image, ".gcd")
+            .and_then(|_| crate::gcd::find(image))
+    }
+    fn new_path(&self, image: &Path, _convention: Convention) -> PathBuf {
+        let [beside, _] = crate::gcd::paths(image);
+        beside
+    }
+    fn read(&self, sidecar: &Path) -> Result<Notes, String> {
+        crate::gcd::read(sidecar).map_err(|e| e.to_string())
+    }
+    fn write(&self, sidecar: &Path, notes: &Notes) -> Result<bool, String> {
+        crate::gcd::write(sidecar, notes).map_err(|e| e.to_string())
+    }
+    fn create(&self, sidecar: &Path, notes: &Notes) -> Result<(), String> {
+        crate::gcd::create(sidecar, notes).map_err(|e| e.to_string())
+    }
+}
+
 /// Tous les formats, le XMP d'abord (celui que `tri` lit et écrit toujours).
 pub fn formats() -> &'static [&'static dyn Format] {
-    static ALL: [&dyn Format; 4] = [&Xmp, &Rrdata, &PP3, &ARP];
+    static ALL: [&dyn Format; 5] = [&Xmp, &Rrdata, &PP3, &ARP, &Gcd];
     &ALL
 }
 
@@ -227,6 +266,8 @@ pub struct SidecarSettings {
     pub rawtherapee: FormatSettings,
     /// ART (`.arp`, 31/10/2026).
     pub art: FormatSettings,
+    /// Greycard (`.gcd`, #624).
+    pub greycard: FormatSettings,
 }
 
 impl Default for SidecarSettings {
@@ -236,6 +277,7 @@ impl Default for SidecarSettings {
             rapidraw: FormatSettings::default(),
             rawtherapee: FormatSettings::default(),
             art: FormatSettings::default(),
+            greycard: FormatSettings::default(),
         }
     }
 }
@@ -247,7 +289,8 @@ impl SidecarSettings {
             Engine::RapidRaw => Some(self.rapidraw),
             Engine::RawTherapee => Some(self.rawtherapee),
             Engine::Art => Some(self.art),
-            Engine::Darktable | Engine::Greycard => None,
+            Engine::Greycard => Some(self.greycard),
+            Engine::Darktable => None,
         }
     }
 

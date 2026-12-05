@@ -32,7 +32,22 @@ with the file's date and size ([`Stamp`]), and the ratings it settled on. On rea
 After a write by `tri` (rating, undo, resolving), what it just wrote is authoritative
 (`notes::remember`): a source left behind (the image, not rewritten) is no disagreement.
 
-**A single colour** (feedback of 2026-11-22): RapidRAW's `.rrdata` keeps only one colour.
+**Greycard's `.gcd`, a new source** (2026-12-05): a source the memory does not know and
+that disagrees is in principle to be settled (a software sometimes creates its sidecar
+with 0 stars when opening the photo, like RawTherapee). Exception: Greycard's `.gcd`
+(a source added afterwards, which carries a `meta` block only if the photo was rated in
+Greycard) modified **after** every remembered source is a change like any other.
+
+**Greycard deciding knowingly** (2026-12-05): Greycard keeps in its `.gcd` a
+fingerprint of the XMP it read (`"xmp": {file, len, hash}`, 64-bit FNV-1a). When it
+matches the **current** XMP (`gcd::saw_current_xmp`), its rating was saved while seeing
+`tri`'s: a decision, taken even if the value is the one thought left behind
+(`Source::informed`). Real case: 5 in Greycard, 4 in `tri`, then 5 set again in
+Greycard, which saves the same 5 without changing `meta_at`. Without an up-to-date
+fingerprint, the `.gcd` left behind does not win.
+
+**A single colour** (feedback of 2026-11-22): RapidRAW's `.rrdata` (and Greycard's `.gcd`,
+#624) keeps only one colour.
 If it carries one of the known colours (the memory, or the source with the most), it is
 read as carrying them all (`widen`): yellow and green in the XMP, yellow in the
 `.rrdata`, is not a disagreement. Another colour there is still a real change.

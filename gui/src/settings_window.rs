@@ -3567,8 +3567,7 @@ mod tests {
                     .sections
                     .iter()
                     .any(|s| s.name == format!("sidecars.{}", engine.id()))
-                    // darktable et greycard : les notes dans le XMP (greycard le relit).
-                    || matches!(engine, Engine::Darktable | Engine::Greycard),
+                    || engine == Engine::Darktable,
                 "[sidecars.{}]",
                 engine.id()
             );
