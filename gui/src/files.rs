@@ -62,6 +62,8 @@ pub enum FileDialog {
     Export(Box<crate::export::ExportDialog>),
     /// Supprimer les sidecars d'un logiciel dans le dossier ouvert (#659).
     RemoveSidecars(Box<RemoveSidecars>),
+    /// Créer les sidecars d'un logiciel réactivé dans les dossiers connus (#659).
+    CreateSidecars(Box<CreateSidecars>),
     /// Confirmer la suppression des dossiers `paths` (#606 : plusieurs d'un coup) ;
     /// (fichiers, sous-dossiers) dedans.
     DeleteFolder {
@@ -396,6 +398,225 @@ impl RemoveSidecars {
     }
 }
 
+/// Création des sidecars en cours (simulation ou pour de vrai), dans un fil à part.
+struct Generating {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    done: Arc<AtomicUsize>,
+    total: usize,
+    handle: Option<JoinHandle<std::io::Result<tri::notes::Generated>>>,
+}
+
+impl Generating {
+    fn start(
+        ctx: &egui::Context,
+        format: &'static dyn tri::sidecars::Format,
+        dirs: Vec<(PathBuf, usize)>,
+        convention: tri::xmp::Convention,
+        dry_run: bool,
+    ) -> Generating {
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let done = Arc::new(AtomicUsize::new(0));
+        let (s, d, ctx) = (stop.clone(), done.clone(), ctx.clone());
+        let total = dirs.len();
+        let handle = std::thread::Builder::new()
+            .name("tri-sidecars".into())
+            .spawn(move || {
+                let result = tri::sidecars::generate_in(
+                    &[format],
+                    &dirs,
+                    convention,
+                    dry_run,
+                    &s,
+                    &|n, _| {
+                        d.store(n, Ordering::Relaxed);
+                        ctx.request_repaint();
+                    },
+                );
+                ctx.request_repaint();
+                result
+            })
+            .ok();
+        Generating {
+            stop,
+            done,
+            total,
+            handle,
+        }
+    }
+
+    /// Fini : son résultat (vide s'il a échoué).
+    fn finished(&mut self) -> Option<tri::notes::Generated> {
+        if !self.handle.as_ref().is_none_or(|h| h.is_finished()) {
+            return None;
+        }
+        Some(
+            self.handle
+                .take()
+                .and_then(|h| h.join().ok())
+                .and_then(Result::ok)
+                .unwrap_or_default(),
+        )
+    }
+}
+
+impl Drop for Generating {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Boîte « Créer les sidecars de … » (#659, 05/12/2026) : un logiciel réactivé, ses
+/// sidecars créés pour les photos notées des dossiers que `tri` connaît (disques réseau
+/// sur demande) ; d'abord le compte (simulation en fond), puis la création en fond.
+pub struct CreateSidecars {
+    /// Où créer ([`RemoveScope::Known`]).
+    pub scope: RemoveScope,
+    /// Le logiciel réactivé.
+    pub engine: tri::develop::Engine,
+    format: &'static dyn tri::sidecars::Format,
+    convention: tri::xmp::Convention,
+    /// Simulation en cours, puis création.
+    job: Option<Generating>,
+    /// Création lancée (sinon : simulation).
+    creating: bool,
+    /// Ce que la simulation annonce.
+    pub preview: Option<tri::notes::Generated>,
+    at: Pos2,
+}
+
+impl CreateSidecars {
+    fn new(
+        ctx: &egui::Context,
+        scope: RemoveScope,
+        format: &'static dyn tri::sidecars::Format,
+        convention: tri::xmp::Convention,
+        at: Pos2,
+    ) -> CreateSidecars {
+        let job = Generating::start(ctx, format, scope.dirs(), convention, true);
+        CreateSidecars {
+            scope,
+            engine: format.engine().unwrap_or(tri::develop::Engine::RapidRaw),
+            format,
+            convention,
+            job: Some(job),
+            creating: false,
+            preview: None,
+            at,
+        }
+    }
+
+    fn show(&mut self, ctx: &egui::Context) -> Outcome {
+        if let Some(job) = &mut self.job
+            && let Some(result) = job.finished()
+        {
+            self.job = None;
+            if self.creating {
+                return Outcome::Generated(result);
+            }
+            self.preview = Some(result);
+        }
+        let mut with_network = matches!(
+            &self.scope,
+            RemoveScope::Known {
+                with_network: true,
+                ..
+            }
+        );
+        let (mut confirm, mut cancel) = (false, false);
+        let mut dialog = crate::app::modal_at("create_sidecars_dialog", self.at)
+            .title(t!("create-sidecars-title", engine = self.engine.name()));
+        if self.creating {
+            dialog = dialog.busy();
+        }
+        let modal = dialog.show(ctx, |ui| {
+            if let RemoveScope::Known { local, network, .. } = &self.scope {
+                ui.label(t!("create-sidecars-in-known", n = local.len()));
+                if !network.is_empty() {
+                    ui.add_enabled_ui(!self.creating, |ui| {
+                        ui.checkbox(
+                            &mut with_network,
+                            t!("remove-sidecars-network", n = network.len()),
+                        );
+                    });
+                }
+            }
+            ui.add_space(6.0);
+            match (&self.job, &self.preview) {
+                (Some(job), _) => {
+                    let done = job.done.load(Ordering::Relaxed);
+                    let key = if self.creating {
+                        "create-sidecars-creating"
+                    } else {
+                        "remove-sidecars-searching"
+                    };
+                    ui.add(
+                        egui::ProgressBar::new(done as f32 / job.total.max(1) as f32).text(t!(
+                            key,
+                            done = done,
+                            total = job.total
+                        )),
+                    );
+                }
+                (None, Some(preview)) if preview.created.is_empty() => {
+                    ui.weak(t!("create-sidecars-none"));
+                }
+                (None, Some(preview)) => {
+                    ui.label(t!(
+                        "create-sidecars-count",
+                        n = preview.created.len(),
+                        id = self.format.id()
+                    ));
+                }
+                (None, None) => {}
+            }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let ready = self.job.is_none()
+                    && self.preview.as_ref().is_some_and(|p| !p.created.is_empty());
+                confirm = ui
+                    .add_enabled(ready, egui::Button::new(t!("sidecars-go")))
+                    .clicked();
+                cancel = ui.button(t!("sidecars-later")).clicked();
+            });
+        });
+        if self.job.is_some() {
+            ctx.request_repaint_after(crate::app::poll_interval(ctx));
+        }
+        if confirm {
+            self.creating = true;
+            self.job = Some(Generating::start(
+                ctx,
+                self.format,
+                self.scope.dirs(),
+                self.convention,
+                false,
+            ));
+            return Outcome::Open;
+        }
+        if cancel || (!self.creating && modal.should_close()) {
+            // Une création lancée s'arrête là où elle en est.
+            self.job = None;
+            return Outcome::Cancelled;
+        }
+        if let RemoveScope::Known {
+            with_network: w, ..
+        } = &mut self.scope
+            && *w != with_network
+        {
+            *w = with_network;
+            self.preview = None;
+            self.job = Some(Generating::start(
+                ctx,
+                self.format,
+                self.scope.dirs(),
+                self.convention,
+                true,
+            ));
+        }
+        Outcome::Open
+    }
+}
+
 /// Ce qu'on copie ou déplace.
 pub enum Source {
     /// Des images (paires et sidecars suivent).
@@ -544,6 +765,8 @@ pub enum Outcome {
     },
     /// Nom donné au favori `path` (vide : retiré).
     FavoriteNamed { path: PathBuf, name: String },
+    /// Sidecars créés ([`CreateSidecars`]) : le bilan.
+    Generated(tri::notes::Generated),
     /// Échec (message pour la barre d'état) ; la boîte est fermée.
     Failed(String),
     /// Export demandé (lancé en fond par l'application).
@@ -619,6 +842,20 @@ impl FileDialog {
         )))
     }
 
+    /// Boîte « Créer les sidecars de … » pour le format `format` (son logiciel vient
+    /// d'être réactivé), dans `scope`.
+    pub fn create_sidecars(
+        ctx: &egui::Context,
+        scope: RemoveScope,
+        format: &'static dyn tri::sidecars::Format,
+        convention: tri::xmp::Convention,
+        at: Pos2,
+    ) -> FileDialog {
+        FileDialog::CreateSidecars(Box::new(CreateSidecars::new(
+            ctx, scope, format, convention, at,
+        )))
+    }
+
     /// Copie mise en arrière-plan (issue n° 72) : l'application la garde à part, la
     /// boîte n'est plus affichée.
     pub fn is_hidden(&self) -> bool {
@@ -661,6 +898,7 @@ impl FileDialog {
             FileDialog::Transfer(t) => t.job.is_some(),
             FileDialog::Delete { job, .. } => job.is_some(),
             FileDialog::RemoveSidecars(r) => r.job.is_some(),
+            FileDialog::CreateSidecars(c) => c.creating,
             _ => false,
         }
     }
@@ -717,6 +955,7 @@ impl FileDialog {
             FileDialog::Transfer(t) => t.show(ctx, settings, data),
             FileDialog::RenameBatch(b) => b.show(ctx, settings),
             FileDialog::RemoveSidecars(r) => r.show(ctx, settings),
+            FileDialog::CreateSidecars(c) => c.show(ctx),
             FileDialog::Export(e) => match e.show(ctx) {
                 crate::export::Outcome::Open => Outcome::Open,
                 crate::export::Outcome::Cancelled => Outcome::Cancelled,
