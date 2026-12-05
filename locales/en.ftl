@@ -313,6 +313,20 @@ cli-sidecars-summary = { $n } images: { $created } sidecars { $mode ->
     [dry-run] to rewrite
    *[write] rewritten
 }, { $unchanged } left alone (already provided), { $skipped } skipped (unrated, or developments), { $errors } errors
+cli-unknown-software = unknown software: { $value } (rapidraw, rawtherapee, art or darktable)
+cli-sidecar-removed = { $mode ->
+    [dry-run] to delete
+   *[write] deleted
+}
+cli-sidecar-stripped = { $mode ->
+    [dry-run] to rewrite without the development
+   *[write] rewritten without the development
+}
+cli-sidecar-kept = kept (ratings missing from the XMP)
+cli-remove-sidecars-summary = { $removed } sidecars { $mode ->
+    [dry-run] to delete or rewrite
+   *[write] deleted or rewritten
+}, { $kept } kept (ratings missing from the XMP), { $developments } developments left (--developments to delete them too)
 cli-embed-written = { $mode ->
     [dry-run] to write
    *[write] written
@@ -476,6 +490,7 @@ cli-cmd-list = Lists the images of the folder, by kind.
 cli-cmd-previews = Computes the folder's thumbnails, previews and analyses in the background, with progress.
 cli-cmd-convert-xmp = Copies the ratings into the sidecars of the other convention (darktable: IMAGE.RAF.xmp, Adobe: IMAGE.xmp).
 cli-cmd-sidecars = Creates the missing sidecars of rated photos, for software used only now and then.
+cli-cmd-remove-sidecars = Deletes the sidecars of software you no longer use: the rating-only ones, its developments with --developments; never the XMP.
 cli-cmd-embed-notes = Writes the ratings into the images themselves (JPEG, PNG, WebP, TIFF, HEIC; RAW files are skipped).
 cli-cmd-import-notes = Copies into the sidecars the ratings written in the images (changed in other software).
 cli-cmd-conflicts = Lists the images whose rating sources disagree, and the merges made.
@@ -532,6 +547,7 @@ cli-opt-workers = number of light computations in parallel
 cli-opt-mixed = previews without waiting for all thumbnails
 cli-opt-cache = cache folder, instead of the settings' one
 cli-opt-dry-run = shows what would be done, without changing anything
+cli-opt-remove-sidecars-developments = also deletes its developments (clones, virtual copies, profiles; darktable's main development taken out of its XMP, ratings kept)
 cli-opt-rewrite = also rewrites the ratings of existing sidecars
 cli-opt-permanent = permanent deletion, no trash
 cli-opt-no-cache = without carrying the previews already computed (`[files] carry_cache`)

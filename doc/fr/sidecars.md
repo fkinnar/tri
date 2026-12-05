@@ -56,6 +56,29 @@ les sidecars existants » (avec avertissement : leurs notes seulement, le reste 
 annonce le compte de ce qui sera créé, réécrit, laissé ou passé (simulation), puis écrit ; le bilan va dans la barre
 d'état, et la politique « auto » est réappliquée (le dossier a maintenant ce format).
 
+## Supprimer les sidecars d'un logiciel : `EngineSidecars`, `tri --remove-sidecars`
+
+Pour un logiciel dont on ne se sert plus (#659, 05/12/2026), `EngineSidecars::find(engine,
+photos)` liste ses sidecars pour les photos données, en trois groupes :
+
+- `notes` : les sidecars de **notes seules** (`.rrdata` sans réglages, `.pp3` / `.arp`
+  réduits à `[General]`) dont toutes les notes sont aussi dans le XMP de la photo : les
+  supprimer ne perd rien ;
+- `kept` : les sidecars de notes seules qui disent quelque chose que le XMP n'a pas (notés
+  dans le logiciel, jamais relus par `tri`) : **jamais proposés** à la suppression ;
+- `developments` : ses développements (`developments::of`, tels que vus au parcours du
+  dossier).
+
+`EngineSidecars::plan(developments)` donne un `files::DeletePlan` : les sidecars de notes
+seules, et avec `developments` leurs fichiers aussi (clones, copies virtuelles, `.rrdata`
+de RapidRAW, profil de RawTherapee / ART) ou, pour le développement principal darktable,
+son XMP réécrit sans l'historique (notes gardées, `developments::Removal`). **Le XMP d'une
+photo ne part jamais** (il porte les notes pour `tri` et les autres logiciels) ; darktable
+n'a pas de sidecar de notes à lui. `files::delete_plan` l'exécute (à la corbeille,
+annulable dans l'interface). En ligne de commande : `tri <dossier> --remove-sidecars
+rapidraw|rawtherapee|art|darktable [--developments] [--dry-run]`, à la corbeille selon
+`[files] trash`.
+
 ## Un `.rrdata` sans réglages n'est pas un développement
 
 RapidRAW écrit un `IMG.RAF.rrdata` dès qu'on note une image, avec des réglages nuls ou
@@ -74,7 +97,9 @@ manquants des formats actifs ; l'annulation (`write_only`) n'écrit que les exis
 ## Tests
 
 `sidecars.rs` : format d'après le nom, politique de création selon le réglage, les
-logiciels installés et le dossier. `notes.rs` : noter une photo écrit son XMP **et** son
+logiciels installés et le dossier ; les sidecars d'un logiciel triés (notes seules, gardés
+parce qu'ils disent plus que le XMP, développements) et leur suppression prévue, jamais le
+XMP. `notes.rs` : noter une photo écrit son XMP **et** son
 `.rrdata` ; un `.rrdata` manquant est créé quand la politique le dit, pas sinon ;
 `generate` crée les manquants des photos notées seulement, simulation comprise.
 `developments.rs` / `media.rs` : un `.rrdata` sans réglages ne fait pas de développement.

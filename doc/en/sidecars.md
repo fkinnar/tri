@@ -58,6 +58,28 @@ rest is kept), announces how many will be created, rewritten, left alone or skip
 run), then writes; the summary goes to the status bar, and the "auto" policy is applied again (the
 folder now holds that format).
 
+## Deleting a software's sidecars: `EngineSidecars`, `tri --remove-sidecars`
+
+For software you no longer use (#659, 2026-12-05), `EngineSidecars::find(engine, photos)`
+lists its sidecars for the given photos, in three groups:
+
+- `notes`: **rating-only** sidecars (`.rrdata` without adjustments, `.pp3` / `.arp`
+  reduced to `[General]`) whose ratings are all in the photo's XMP too: deleting them
+  loses nothing;
+- `kept`: rating-only sidecars that say something the XMP doesn't (rated in the software,
+  never read back by `tri`): **never offered** for deletion;
+- `developments`: its developments (`developments::of`, as found when the folder was read).
+
+`EngineSidecars::plan(developments)` gives a `files::DeletePlan`: the rating-only
+sidecars, and with `developments` their files too (clones, virtual copies, the RapidRAW
+`.rrdata`, the RawTherapee / ART profile) or, for darktable's main development, its XMP
+rewritten without the history (ratings kept, `developments::Removal`). **The XMP of a
+photo is never deleted** (it carries the ratings for `tri` and the other software);
+darktable has no rating-only sidecar of its own. `files::delete_plan` runs it (to the
+trash, undoable in the interface). Command line: `tri <folder> --remove-sidecars
+rapidraw|rawtherapee|art|darktable [--developments] [--dry-run]`, to the trash according
+to `[files] trash`.
+
 ## A `.rrdata` without adjustments is not a development
 
 RapidRAW writes an `IMG.RAF.rrdata` as soon as an image is rated, with null adjustments
@@ -75,7 +97,8 @@ the missing ones of the active formats; undo (`write_only`) writes only the exis
 ## Tests
 
 `sidecars.rs`: format from the name, creation policy from the setting, the installed
-software and the folder. `notes.rs`: rating a photo writes its XMP **and** its `.rrdata`;
+software and the folder; a software's sidecars told apart (rating-only, kept because they
+say more than the XMP, developments) and planned for deletion, never the XMP. `notes.rs`: rating a photo writes its XMP **and** its `.rrdata`;
 a missing `.rrdata` is created when the policy says so, not otherwise; `generate` creates
 the missing ones of rated photos only, dry run included. `developments.rs` / `media.rs`: a
 `.rrdata` without adjustments makes no development.

@@ -158,6 +158,10 @@ struct Args {
     sidecars: Option<Vec<&'static dyn tri::sidecars::Format>>,
     /// `--rewrite` : réécrire aussi les notes des sidecars existants.
     rewrite: bool,
+    /// `--remove-sidecars <logiciel>` : supprimer les sidecars d'un logiciel (#659).
+    remove_sidecars: Option<tri::develop::Engine>,
+    /// `--developments` : avec `--remove-sidecars`, ses développements aussi.
+    developments: bool,
     dry_run: bool,
     exposure: bool,
     metadata: bool,
@@ -468,6 +472,17 @@ fn parse() -> AnyResult<Args> {
             "--import-notes" => args.import_notes = true,
             "--conflicts" => args.conflicts = true,
             "--rewrite" => args.rewrite = true,
+            "--developments" => args.developments = true,
+            "--remove-sidecars" => {
+                let wanted = value()?;
+                match tri::develop::Engine::from_id(&wanted) {
+                    Some(engine) => args.remove_sidecars = Some(engine),
+                    None => {
+                        let message = t!("cli-unknown-software", value = wanted);
+                        return Err(format!("{message}\n{}", usage()).into());
+                    }
+                }
+            }
             "--sidecars" => {
                 let wanted = value()?;
                 args.sidecars = Some(if wanted == "all" {
@@ -1712,6 +1727,62 @@ fn generate_sidecars(
     }
 }
 
+/// `--remove-sidecars <logiciel>` (#659) : supprime les sidecars de notes seules d'un
+/// logiciel dont on ne se sert plus, et ses développements avec `--developments` ; jamais
+/// le XMP d'une photo, ni un sidecar de notes qui dit plus que lui (`tri::sidecars::
+/// EngineSidecars`). À la corbeille selon `[files] trash`.
+fn remove_sidecars(
+    settings: &EngineSettings,
+    files: &[tri::media::MediaFile],
+    engine: tri::develop::Engine,
+    developments: bool,
+    dry_run: bool,
+) -> AnyResult<()> {
+    let photos: Vec<PathBuf> = files
+        .iter()
+        .map(|f| f.path.clone())
+        .filter(|p| !tri::media::is_development(p))
+        .collect();
+    let found = tri::sidecars::EngineSidecars::find(engine, &photos);
+    let plan = found.plan(developments);
+    let mode = if dry_run { "dry-run" } else { "write" };
+    for path in plan.group.files() {
+        println!(
+            "{}\t{}",
+            t!("cli-sidecar-removed", mode = mode),
+            path.display()
+        );
+    }
+    for rewrite in &plan.stripped {
+        println!(
+            "{}\t{}",
+            t!("cli-sidecar-stripped", mode = mode),
+            rewrite.sidecar.display()
+        );
+    }
+    for path in &found.kept {
+        println!("{}\t{}", t!("cli-sidecar-kept"), path.display());
+    }
+    println!(
+        "{}",
+        t!(
+            "cli-remove-sidecars-summary",
+            removed = plan.count(),
+            mode = mode,
+            kept = found.kept.len(),
+            developments = if developments {
+                0
+            } else {
+                found.developments.len()
+            }
+        )
+    );
+    if !dry_run {
+        tri::files::delete_plan(&plan, settings.files.trash, |_, _| {})?;
+    }
+    Ok(())
+}
+
 /// `--stars`, `--color`, `--flag` (issue n° 275) : note les images données (ou lues sur
 /// l'entrée standard, une par ligne), comme l'interface : la paire RAW+JPEG et les
 /// développements principaux suivent, les sidecars créés sont ceux des logiciels
@@ -2580,6 +2651,10 @@ fn run() -> AnyResult<()> {
     if args.import_notes {
         let files: Vec<_> = groups.into_iter().flatten().collect();
         return embed_notes(&settings, &files, args.dry_run, true);
+    }
+    if let Some(engine) = args.remove_sidecars {
+        let files: Vec<_> = groups.into_iter().flatten().collect();
+        return remove_sidecars(&settings, &files, engine, args.developments, args.dry_run);
     }
     if let Some(formats) = &args.sidecars {
         let files: Vec<_> = groups.into_iter().flatten().collect();

@@ -263,9 +263,223 @@ impl SidecarSettings {
     }
 }
 
+/// Le format propre au logiciel `engine` (`.rrdata`, `.pp3`, `.arp`) ; `None` pour
+/// darktable (le XMP, partagé).
+pub fn of_engine(engine: Engine) -> Option<&'static dyn Format> {
+    formats()
+        .iter()
+        .copied()
+        .find(|f| f.engine() == Some(engine))
+}
+
+/// Les sidecars d'un logiciel pour des photos (#659, 05/12/2026), pour les supprimer
+/// quand on ne s'en sert plus ([`EngineSidecars::plan`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EngineSidecars {
+    /// Sidecars de **notes seules** (sans réglages) dont tout ce qu'ils disent est aussi
+    /// dans le XMP de la photo : les supprimer ne perd rien.
+    pub notes: Vec<PathBuf>,
+    /// Sidecars de notes seules qui disent quelque chose que le XMP n'a pas (notés dans
+    /// le logiciel, jamais relus par `tri`) : **gardés**, jamais proposés.
+    pub kept: Vec<PathBuf>,
+    /// Les développements du logiciel (réglages, clones, copies virtuelles), supprimés
+    /// seulement sur demande ([`EngineSidecars::plan`] avec `developments`).
+    pub developments: Vec<crate::developments::Development>,
+}
+
+impl EngineSidecars {
+    /// Les sidecars de `engine` pour les photos `photos` (des fichiers image, pas des
+    /// chemins de développement). Les développements sont ceux vus au parcours du
+    /// dossier ([`crate::developments::of`]) ; le sidecar de notes de chaque photo est
+    /// cherché à côté d'elle et comparé à son XMP. darktable n'a pas de sidecar de notes
+    /// à lui (son XMP principal est celui de la photo, jamais supprimé).
+    pub fn find(engine: Engine, photos: &[PathBuf]) -> EngineSidecars {
+        let mut found = EngineSidecars::default();
+        let format = of_engine(engine);
+        let mut indexes: std::collections::HashMap<PathBuf, SidecarIndex> =
+            std::collections::HashMap::new();
+        for photo in photos {
+            found.developments.extend(
+                crate::developments::of(photo)
+                    .into_iter()
+                    .filter(|d| d.engine == engine),
+            );
+            let Some(format) = format else {
+                continue;
+            };
+            let sidecar = format.new_path(photo, Convention::Darktable);
+            if !sidecar.is_file()
+                || found.developments.iter().any(|d| d.sidecar == sidecar)
+                || is_development(engine, &sidecar)
+            {
+                continue;
+            }
+            let dir = photo.parent().unwrap_or(Path::new(".")).to_path_buf();
+            let index = indexes
+                .entry(dir.clone())
+                .or_insert_with(|| SidecarIndex::new(&dir));
+            let xmp = Xmp
+                .existing(photo, index)
+                .and_then(|x| Xmp.read(&x).ok())
+                .unwrap_or_default();
+            match format.read(&sidecar) {
+                Ok(own) if says_nothing_more(&own, &xmp) => found.notes.push(sidecar),
+                _ => found.kept.push(sidecar),
+            }
+        }
+        found
+    }
+
+    /// Ce qu'on supprimerait : les sidecars de notes seules, et si `developments` les
+    /// développements aussi (leur fichier propre à la corbeille, ou le XMP du
+    /// développement principal darktable réécrit sans l'historique, notes gardées,
+    /// [`crate::developments::Removal`]). Le XMP d'une photo ne part jamais.
+    pub fn plan(&self, developments: bool) -> crate::files::DeletePlan {
+        let mut plan = crate::files::DeletePlan::default();
+        plan.group.sidecars = self.notes.clone();
+        if developments {
+            for d in &self.developments {
+                match d.removal() {
+                    crate::developments::Removal::File(file) => {
+                        if !plan.group.sidecars.iter().any(|f| f == file) {
+                            plan.group.sidecars.push(file.to_path_buf());
+                        }
+                    }
+                    crate::developments::Removal::Strip(_) => {
+                        if let Ok(rewrite) = crate::developments::Rewrite::strip(d) {
+                            plan.stripped.push(rewrite);
+                        }
+                    }
+                }
+            }
+        }
+        plan
+    }
+
+    /// Vrai s'il n'y a rien à supprimer, même en comptant les développements.
+    pub fn is_empty(&self) -> bool {
+        self.notes.is_empty() && self.developments.is_empty()
+    }
+}
+
+/// Le sidecar `sidecar` de `engine` porte des réglages (un développement).
+fn is_development(engine: Engine, sidecar: &Path) -> bool {
+    match engine {
+        Engine::RapidRaw => crate::rrdata::file_is_development(sidecar),
+        Engine::RawTherapee | Engine::Art => crate::pp3::file_is_development(sidecar),
+        Engine::Darktable => true,
+    }
+}
+
+/// Vrai si les notes `own` d'un sidecar ne disent rien que `xmp` n'ait déjà : ses étoiles
+/// (s'il en a), son drapeau (s'il en a) et ses couleurs (`.rrdata` et `.pp3` n'en gardent
+/// qu'une) sont dans le XMP.
+fn says_nothing_more(own: &Notes, xmp: &Notes) -> bool {
+    (own.stars == 0 || own.stars == xmp.stars)
+        && (own.flag == crate::xmp::Flag::None || own.flag == xmp.flag)
+        && own.colors.iter().all(|c| xmp.colors.contains(c))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_software_s_sidecars_are_told_apart_and_planned_for_removal() {
+        // #659 : désactiver un logiciel propose de supprimer ses sidecars de notes
+        // seules ; ses développements seulement sur demande ; jamais le XMP, ni un
+        // sidecar de notes qui dit plus que le XMP.
+        let dir = tempfile::tempdir().unwrap();
+        let p = |n: &str| dir.path().join(n);
+        // Des images d'après leur nom seulement (le parcours ne les décode pas).
+        for name in ["same.jpg", "more.jpg", "dev.jpg", "none.jpg", "dt.jpg"] {
+            std::fs::write(p(name), b"jpeg").unwrap();
+        }
+        let red = Notes {
+            stars: 3,
+            flag: crate::xmp::Flag::None,
+            colors: vec![crate::xmp::Color::Red, crate::xmp::Color::Blue],
+        };
+        for name in ["same.jpg", "more.jpg", "dev.jpg", "none.jpg"] {
+            Xmp.create(&Convention::Darktable.sidecar(&p(name)), &red)
+                .unwrap();
+        }
+        // Les mêmes notes (une seule couleur dans le .rrdata) : supprimable.
+        let one = Notes {
+            colors: vec![crate::xmp::Color::Red],
+            ..red.clone()
+        };
+        Rrdata.create(&p("same.jpg.rrdata"), &one).unwrap();
+        // Des étoiles que le XMP n'a pas : gardé.
+        let other = Notes {
+            stars: 5,
+            ..one.clone()
+        };
+        Rrdata.create(&p("more.jpg.rrdata"), &other).unwrap();
+        // Un développement RapidRAW et une copie virtuelle.
+        std::fs::write(
+            p("dev.jpg.rrdata"),
+            r#"{"rating": 3, "adjustments": {"exposure": 0.5}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            p("dev.jpg.c33b94.rrdata"),
+            r#"{"rating": 3, "adjustments": {"exposure": 1}}"#,
+        )
+        .unwrap();
+        // Un développement darktable et son clone.
+        let darktable = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:darktable="http://darktable.sf.net/" darktable:xmp_version="5" darktable:history_end="1" xmp:Rating="2"/></rdf:RDF></x:xmpmeta>"#;
+        std::fs::write(p("dt.jpg.xmp"), darktable).unwrap();
+        std::fs::write(p("dt_01.jpg.xmp"), darktable).unwrap();
+        // Les développements, comme au parcours du dossier.
+        crate::media::scan(dir.path(), 1).unwrap();
+        let photos: Vec<PathBuf> = ["same.jpg", "more.jpg", "dev.jpg", "none.jpg", "dt.jpg"]
+            .iter()
+            .map(|n| p(n))
+            .collect();
+
+        let rapidraw = EngineSidecars::find(Engine::RapidRaw, &photos);
+        assert_eq!(rapidraw.notes, [p("same.jpg.rrdata")]);
+        assert_eq!(rapidraw.kept, [p("more.jpg.rrdata")]);
+        let mut developments: Vec<PathBuf> = rapidraw
+            .developments
+            .iter()
+            .map(|d| d.sidecar.clone())
+            .collect();
+        developments.sort();
+        assert_eq!(
+            developments,
+            [p("dev.jpg.c33b94.rrdata"), p("dev.jpg.rrdata")]
+        );
+        // Sans les développements : les notes seules.
+        let plan = rapidraw.plan(false);
+        assert_eq!(plan.group.sidecars, [p("same.jpg.rrdata")]);
+        assert!(plan.group.images.is_empty() && plan.stripped.is_empty());
+        // Avec : leurs fichiers aussi, jamais un XMP.
+        let plan = rapidraw.plan(true);
+        assert_eq!(plan.count(), 3);
+        assert!(plan.group.files().all(|f| !Xmp.owns(f)), "{plan:?}");
+
+        // darktable : pas de sidecar de notes à lui ; le principal réécrit sans
+        // l'historique (notes gardées), le clone supprimé.
+        let dt = EngineSidecars::find(Engine::Darktable, &photos);
+        assert!(dt.notes.is_empty() && dt.kept.is_empty());
+        assert_eq!(dt.developments.len(), 2);
+        assert_eq!(dt.plan(false).count(), 0);
+        let plan = dt.plan(true);
+        assert_eq!(plan.group.sidecars, [p("dt_01.jpg.xmp")]);
+        assert_eq!(plan.stripped.len(), 1);
+        assert_eq!(plan.stripped[0].sidecar, p("dt.jpg.xmp"));
+
+        // Supprimer (définitivement ici, la corbeille n'est pas touchée par les tests) :
+        // le reste est là.
+        crate::files::delete_plan(&rapidraw.plan(false), false, |_, _| {}).unwrap();
+        assert!(!p("same.jpg.rrdata").exists());
+        for kept in ["more.jpg.rrdata", "dev.jpg.rrdata", "same.jpg.xmp"] {
+            assert!(p(kept).exists(), "{kept}");
+        }
+        assert!(EngineSidecars::find(Engine::Art, &photos).is_empty());
+    }
 
     #[test]
     fn formats_are_told_from_the_sidecar_name_and_created_by_policy() {
