@@ -80,6 +80,18 @@ trash, undoable in the interface). Command line: `tri <folder> --remove-sidecars
 rapidraw|rawtherapee|art|darktable [--developments] [--dry-run]`, to the trash according
 to `[files] trash`.
 
+In the interface: the **"Delete the sidecars of a software"** dialog
+(`files::RemoveSidecars`) for the open folder, from the palette or a key
+(`core.file.sidecars_remove`, no default key) and the open folder's right-click menu; it
+starts on the first software that has sidecars there, inactive ones first, and lets you
+choose another. It says how many rating-only sidecars go and how many are kept, offers
+"Also delete its developments" (unticked by default, warning when ticked), and recalls
+that the XMP is never deleted; to the trash, one undo step. It also opens **when you
+disable a software in the settings** (`[develop] <software>` emptied,
+`DevelopSettings::disabled_by`), if it has sidecars in the open folder: **never because a
+software is not found** (software isn't on every machine, an unplugged disk hides an
+AppImage).
+
 ## A `.rrdata` without adjustments is not a development
 
 RapidRAW writes an `IMG.RAF.rrdata` as soon as an image is rated, with null adjustments

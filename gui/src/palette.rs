@@ -504,6 +504,32 @@ mod tests {
     }
 
     #[test]
+    fn the_sidecar_actions_are_found_by_software_and_format() {
+        // #659 : générer et supprimer les sidecars, sans touche, se trouvent au clavier.
+        crate::i18n::ensure();
+        for query in ["rrdata", "rapidraw sidecars", "sidecar"] {
+            let items: Vec<Item> = search(
+                &keymap(),
+                &|_| true,
+                query,
+                PREFIXES,
+                &[Place::Grid],
+                &settings(),
+                20,
+            )
+            .into_iter()
+            .map(|h| h.item)
+            .collect();
+            for action in [Action::Sidecars, Action::SidecarsRemove] {
+                assert!(
+                    items.contains(&Item::Action(action)),
+                    "{query} : {action:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_typed_key_finds_its_actions_only() {
         let hits = search(
             &keymap(),

@@ -297,6 +297,9 @@ pub enum Action {
     /// Générer les sidecars de notes manquants (un logiciel ou tous) de la sélection ou
     /// du dossier (31/10/2026, suite de #253).
     Sidecars,
+    /// Supprimer les sidecars d'un logiciel dont on ne se sert plus, dans le dossier
+    /// ouvert (#659, 05/12/2026) : ceux de notes seules, ses développements sur demande.
+    SidecarsRemove,
     /// Inscrire les notes dans les images elles-mêmes (JPEG, PNG, WebP, TIFF, HEIC), de la
     /// sélection ou du dossier (issue n° 276, 07/11/2026).
     EmbedNotes,
@@ -683,7 +686,7 @@ pub enum Action {
 
 impl Action {
     /// Toutes les actions, pour les listes (aide, fichier de raccourcis).
-    pub const ALL: [Action; 323] = [
+    pub const ALL: [Action; 324] = [
         Action::NavPrev,
         Action::NavNext,
         Action::NavUp,
@@ -785,6 +788,7 @@ impl Action {
         Action::FileEdit,
         Action::FileIptc,
         Action::Sidecars,
+        Action::SidecarsRemove,
         Action::EmbedNotes,
         Action::ImportNotes,
         Action::FileCopy,
@@ -1238,11 +1242,10 @@ impl Action {
                 Group::Panels
             }
             FileActionsAllow | FileRename | FileDelete | FileReveal | FileShowInFolder
-            | FileLocate | FileEdit | FileIptc | FileCopy | FileMove | Sidecars | EmbedNotes
-            | ImportNotes | FileDeleteStack | FileDeletePhoto | FileCopyStack | FileExport
-            | ExportReport | Send(_) | Compute(_) | ComputeAll | ComputeMissing | RecreateAll => {
-                Group::Files
-            }
+            | FileLocate | FileEdit | FileIptc | FileCopy | FileMove | Sidecars
+            | SidecarsRemove | EmbedNotes | ImportNotes | FileDeleteStack | FileDeletePhoto
+            | FileCopyStack | FileExport | ExportReport | Send(_) | Compute(_) | ComputeAll
+            | ComputeMissing | RecreateAll => Group::Files,
             Undo | Redo | History => Group::Edit,
             StackToggle | StackOpen | StackClose | StacksAll | GroupingWindow | StackMode
             | StackChoose | StackFirst | StackLast | StackEnterToggle | DevToggle | DevNext
@@ -1619,6 +1622,7 @@ impl Action {
             Action::FileEdit => "core.file.edit",
             Action::FileIptc => "core.file.iptc",
             Action::Sidecars => "core.file.sidecars",
+            Action::SidecarsRemove => "core.file.sidecars_remove",
             Action::EmbedNotes => "core.file.embed_notes",
             Action::ImportNotes => "core.file.import_notes",
             Action::ToggleFolderPanel => "core.view.folders",

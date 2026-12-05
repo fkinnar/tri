@@ -1741,6 +1741,28 @@ embed-level-everywhere = partout
 folder-menu-sidecars = Générer les sidecars…
 action-core-file-sidecars = Générer les sidecars de notes manquants (un logiciel, ou tous)
 kw-core-file-sidecars = sidecars rrdata xmp rapidraw notes métadonnées générer créer
+action-core-file-sidecars_remove = Supprimer les sidecars d'un logiciel (dossier ouvert)
+kw-core-file-sidecars-remove = sidecars rrdata pp3 arp rapidraw rawtherapee art darktable supprimer effacer nettoyer logiciel désactiver
+folder-menu-sidecars-remove = Supprimer les sidecars d'un logiciel…
+remove-sidecars-title = Supprimer les sidecars d'un logiciel
+remove-sidecars-disabled-title = { $engine } désactivé : supprimer ses sidecars ?
+remove-sidecars-notes = { $n ->
+    [0] Aucun sidecar de notes seules
+    [one] 1 sidecar de notes seules
+   *[other] { $n } sidecars de notes seules
+} : leurs notes sont aussi dans le XMP, rien n'est perdu.
+remove-sidecars-kept = { $n ->
+    [one] 1 sidecar gardé
+   *[other] { $n } sidecars gardés
+} : des notes que le XMP n'a pas.
+remove-sidecars-developments = Supprimer aussi ses développements ({ $n })
+remove-sidecars-developments-tip = Les réglages faits dans { $engine } : clones, copies virtuelles, profils. Le développement principal darktable est retiré de son XMP, les notes restent.
+remove-sidecars-developments-warning = Les réglages faits dans { $engine } seront perdus (annulable depuis la corbeille).
+remove-sidecars-none = Rien à supprimer dans ce dossier.
+remove-sidecars-xmp = Le XMP des photos n'est jamais supprimé.
+remove-sidecars-go = Supprimer
+remove-sidecars-done = { $engine } : { $n } sidecars supprimés ou réécrits
+remove-sidecars-keep = Garder
 sidecars-title-folder = Sidecars de « { $folder } »
 sidecars-title-images = Sidecars de { $n ->
     [one] l'image

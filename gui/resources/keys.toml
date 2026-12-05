@@ -346,6 +346,8 @@ loupe = "none"
 "core.file.move" = ["Cmd+x"]
 # Write the missing rating sidecars (one software, or all of them).
 "core.file.sidecars" = []
+# Delete the sidecars of software you no longer use, in the open folder.
+"core.file.sidecars_remove" = []
 # Write the ratings into the images themselves (JPEG, PNG, WebP, TIFF, HEIC).
 "core.file.embed_notes" = []
 # Compute chosen data for the selection (or the current image), in the background (#555).

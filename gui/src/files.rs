@@ -60,6 +60,8 @@ pub enum FileDialog {
     },
     /// Exporter (profil, dossier) : voir [`crate::export`].
     Export(Box<crate::export::ExportDialog>),
+    /// Supprimer les sidecars d'un logiciel dans le dossier ouvert (#659).
+    RemoveSidecars(Box<RemoveSidecars>),
     /// Confirmer la suppression des dossiers `paths` (#606 : plusieurs d'un coup) ;
     /// (fichiers, sous-dossiers) dedans.
     DeleteFolder {
@@ -67,6 +69,136 @@ pub enum FileDialog {
         contents: (usize, usize),
         at: Pos2,
     },
+}
+
+/// Boîte « Supprimer les sidecars d'un logiciel » (#659, 05/12/2026) : ceux de notes
+/// seules dont les notes sont aussi dans le XMP, et sur demande (case décochée par défaut)
+/// ses développements ; jamais le XMP ([`tri::sidecars::EngineSidecars`]).
+pub struct RemoveSidecars {
+    /// Les photos du dossier (pas les chemins de développement).
+    photos: Vec<PathBuf>,
+    /// Le logiciel choisi.
+    pub engine: tri::develop::Engine,
+    /// Ouverte parce qu'on vient de désactiver `engine` (titre, pas de choix).
+    disabled: bool,
+    /// Supprimer aussi ses développements.
+    pub developments: bool,
+    /// Ses sidecars dans le dossier.
+    pub found: tri::sidecars::EngineSidecars,
+    /// Ce qui partirait.
+    pub plan: DeletePlan,
+    at: Pos2,
+    /// Suppression lancée.
+    job: Option<Deleting>,
+}
+
+impl RemoveSidecars {
+    fn new(
+        photos: Vec<PathBuf>,
+        engine: tri::develop::Engine,
+        disabled: bool,
+        at: Pos2,
+    ) -> RemoveSidecars {
+        let found = tri::sidecars::EngineSidecars::find(engine, &photos);
+        let plan = found.plan(false);
+        RemoveSidecars {
+            photos,
+            engine,
+            disabled,
+            developments: false,
+            found,
+            plan,
+            at,
+            job: None,
+        }
+    }
+
+    fn show(&mut self, ctx: &egui::Context, settings: &FileSettings) -> Outcome {
+        if self.job.is_some() {
+            return deleting(ctx, settings, &self.plan, self.at, &mut self.job);
+        }
+        let (mut engine, mut developments) = (self.engine, self.developments);
+        let (mut confirm, mut cancel) = (false, false);
+        let title = if self.disabled {
+            t!("remove-sidecars-disabled-title", engine = engine.name())
+        } else {
+            t!("remove-sidecars-title")
+        };
+        let modal = crate::app::modal_at("remove_sidecars_dialog", self.at)
+            .title(title)
+            .show(ctx, |ui| {
+                if !self.disabled {
+                    egui::ComboBox::from_id_salt("remove_sidecars_engine")
+                        .selected_text(engine.name())
+                        .show_ui(ui, |ui| {
+                            for e in tri::develop::Engine::ALL {
+                                ui.selectable_value(&mut engine, e, e.name());
+                            }
+                        });
+                    ui.add_space(6.0);
+                }
+                let found = &self.found;
+                if found.is_empty() {
+                    ui.weak(t!("remove-sidecars-none"));
+                } else {
+                    ui.label(t!("remove-sidecars-notes", n = found.notes.len()));
+                    if !found.kept.is_empty() {
+                        ui.weak(t!("remove-sidecars-kept", n = found.kept.len()));
+                    }
+                    if !found.developments.is_empty() {
+                        ui.add_space(4.0);
+                        ui.checkbox(
+                            &mut developments,
+                            t!("remove-sidecars-developments", n = found.developments.len()),
+                        )
+                        .on_hover_text(t!(
+                            "remove-sidecars-developments-tip",
+                            engine = engine.name()
+                        ));
+                        if developments {
+                            ui.colored_label(
+                                ui.visuals().warn_fg_color,
+                                t!(
+                                    "remove-sidecars-developments-warning",
+                                    engine = engine.name()
+                                ),
+                            );
+                        }
+                    }
+                }
+                ui.add_space(4.0);
+                ui.weak(t!("remove-sidecars-xmp"));
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    confirm = ui
+                        .add_enabled(
+                            self.plan.count() > 0,
+                            egui::Button::new(t!("remove-sidecars-go")),
+                        )
+                        .clicked();
+                    cancel = ui.button(t!("remove-sidecars-keep")).clicked();
+                });
+            });
+        if confirm {
+            self.job = Some(start_delete(ctx, settings, &self.plan));
+            return Outcome::Open;
+        }
+        if cancel || modal.should_close() {
+            return Outcome::Cancelled;
+        }
+        if engine != self.engine {
+            *self = RemoveSidecars::new(
+                std::mem::take(&mut self.photos),
+                engine,
+                self.disabled,
+                self.at,
+            );
+        } else if developments != self.developments {
+            self.developments = developments;
+            self.plan = self.found.plan(developments);
+        }
+        Outcome::Open
+    }
 }
 
 /// Ce qu'on copie ou déplace.
@@ -276,6 +408,17 @@ impl FileDialog {
         }
     }
 
+    /// Boîte « Supprimer les sidecars d'un logiciel » pour les photos `photos` du dossier
+    /// ouvert ; `disabled` : ouverte parce qu'on vient de désactiver `engine`.
+    pub fn remove_sidecars(
+        photos: Vec<PathBuf>,
+        engine: tri::develop::Engine,
+        disabled: bool,
+        at: Pos2,
+    ) -> FileDialog {
+        FileDialog::RemoveSidecars(Box::new(RemoveSidecars::new(photos, engine, disabled, at)))
+    }
+
     /// Copie mise en arrière-plan (issue n° 72) : l'application la garde à part, la
     /// boîte n'est plus affichée.
     pub fn is_hidden(&self) -> bool {
@@ -317,6 +460,7 @@ impl FileDialog {
         match self {
             FileDialog::Transfer(t) => t.job.is_some(),
             FileDialog::Delete { job, .. } => job.is_some(),
+            FileDialog::RemoveSidecars(r) => r.job.is_some(),
             _ => false,
         }
     }
@@ -372,6 +516,7 @@ impl FileDialog {
         match self {
             FileDialog::Transfer(t) => t.show(ctx, settings, data),
             FileDialog::RenameBatch(b) => b.show(ctx, settings),
+            FileDialog::RemoveSidecars(r) => r.show(ctx, settings),
             FileDialog::Export(e) => match e.show(ctx) {
                 crate::export::Outcome::Open => Outcome::Open,
                 crate::export::Outcome::Cancelled => Outcome::Cancelled,

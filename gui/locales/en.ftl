@@ -1741,6 +1741,28 @@ embed-level-everywhere = everywhere
 folder-menu-sidecars = Generate the sidecars…
 action-core-file-sidecars = Generate the missing rating sidecars (one software, or all)
 kw-core-file-sidecars = sidecars rrdata xmp rapidraw ratings metadata generate create
+action-core-file-sidecars_remove = Delete the sidecars of a software (open folder)
+kw-core-file-sidecars-remove = sidecars rrdata pp3 arp rapidraw rawtherapee art darktable delete remove clean software disable
+folder-menu-sidecars-remove = Delete the sidecars of a software…
+remove-sidecars-title = Delete the sidecars of a software
+remove-sidecars-disabled-title = { $engine } disabled: delete its sidecars?
+remove-sidecars-notes = { $n ->
+    [0] No rating-only sidecar
+    [one] 1 rating-only sidecar
+   *[other] { $n } rating-only sidecars
+}: their ratings are in the XMP too, nothing is lost.
+remove-sidecars-kept = { $n ->
+    [one] 1 sidecar kept
+   *[other] { $n } sidecars kept
+}: ratings the XMP doesn't have.
+remove-sidecars-developments = Also delete its developments ({ $n })
+remove-sidecars-developments-tip = The edits made in { $engine }: clones, virtual copies, profiles. darktable's main development is taken out of its XMP, the ratings stay.
+remove-sidecars-developments-warning = The edits made in { $engine } will be lost (undoable from the trash).
+remove-sidecars-none = Nothing to delete in this folder.
+remove-sidecars-xmp = The photos' XMP is never deleted.
+remove-sidecars-go = Delete
+remove-sidecars-done = { $engine }: { $n } sidecars deleted or rewritten
+remove-sidecars-keep = Keep
 sidecars-title-folder = Sidecars of "{ $folder }"
 sidecars-title-images = Sidecars of { $n ->
     [one] the image
