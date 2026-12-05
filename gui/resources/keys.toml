@@ -652,11 +652,20 @@ loupe = "none"
 # panel, the same keys open the folder in that software.
 "core.develop.render" = ["r r"]
 "core.develop.folder" = ["r Shift+r"]
+# r *: redevelop the whole folder, even what is cached (a look or a profile changed).
+"core.develop.redevelop_folder" = ["r *"]
 "plugin.darktable.develop" = ["r d"]
 "plugin.rapidraw.develop" = ["r p"]
 "plugin.rawtherapee.develop" = ["r t"]
 "plugin.art.develop" = ["r a"]
 "plugin.greycard.develop" = ["r g"]
+# Redevelop the shown image in that software, even when its render is cached (a look, a
+# profile or the software itself changed): from the palette, no default shortcut.
+"plugin.darktable.redevelop" = []
+"plugin.rapidraw.redevelop" = []
+"plugin.rawtherapee.redevelop" = []
+"plugin.art.redevelop" = []
+"plugin.greycard.redevelop" = []
 "plugin.darktable.open_folder" = ["r d"]
 "plugin.rawtherapee.open_folder" = ["r t"]
 "plugin.art.open_folder" = ["r a"]

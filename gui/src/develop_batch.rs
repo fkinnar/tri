@@ -91,6 +91,19 @@ impl DevelopBatch {
         force: Option<tri::develop::Engine>,
         repaint: impl Fn() + Send + 'static,
     ) -> DevelopBatch {
+        DevelopBatch::start_with(folder, files, producer, force, false, repaint)
+    }
+
+    /// Comme [`DevelopBatch::start`] ; `recreate` : tout redévelopper, même ce qui est en
+    /// cache (« Tout redévelopper », 05/12/2026), les rendus oubliés d'abord.
+    pub fn start_with(
+        folder: PathBuf,
+        files: Vec<MediaFile>,
+        producer: CachedPreviews,
+        force: Option<tri::develop::Engine>,
+        recreate: bool,
+        repaint: impl Fn() + Send + 'static,
+    ) -> DevelopBatch {
         let done = Arc::new(AtomicUsize::new(0));
         let total = Arc::new(AtomicUsize::new(0));
         let cancel = Arc::new(AtomicBool::new(false));
@@ -118,6 +131,12 @@ impl DevelopBatch {
                 })
                 .collect();
             t.store(todo.len(), Ordering::Relaxed);
+            if recreate {
+                for (file, engine) in &todo {
+                    let level = Level::Developed(*engine);
+                    let _ = tri::preview::forget(&producer.cache, file, level, &producer.settings);
+                }
+            }
             // Ce qui est déjà en cache, vu d'abord : le nombre de rendus à refaire s'annonce
             // dès le départ (retour du 29/10/2026 : refaits sans rien dire).
             let cached: Vec<bool> = todo
@@ -357,6 +376,30 @@ mod tests {
         assert_eq!(phase, Phase::Rendering(0, 0), "tout en cache");
         assert!(stale_by.is_empty());
         assert_eq!(summary.cached, 1);
+        // Tout redévelopper : refait même ce qui est en cache (05/12/2026).
+        let producer = CachedPreviews {
+            cache: cache.clone(),
+            settings: tri::preview::Settings::default(),
+            developers: tri::develop::Developers::none()
+                .with(Arc::new(Renders))
+                .into(),
+        };
+        let mut batch = DevelopBatch::start_with(
+            dir.path().to_path_buf(),
+            vec![a.clone()],
+            producer,
+            None,
+            true,
+            || {},
+        );
+        let summary = loop {
+            if let Some(s) = batch.finished() {
+                break s;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        assert_eq!(summary.rendered, 1, "refait : {summary:?}");
+        assert_eq!(summary.cached, 0);
     }
 
     #[test]

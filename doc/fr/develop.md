@@ -247,6 +247,16 @@ avec la barre de progression, puis « 12 développements refaits » à la fin ; 
 s'efface de lui-même (`[gui.grid] develop_toast_ms`, 6 s ; 0 : jamais). La progression
 reste dans la barre d'état.
 
+**Redévelopper** (05/12/2026, retour de l'utilisateur) : un rendu en cache est refait de
+lui-même quand son sidecar change ; pour le refaire sans que le sidecar ait changé (un
+look, un profil ou le logiciel lui-même mis à jour, un rendu raté), « Redévelopper dans
+<logiciel> » (une action par logiciel, `plugin.<logiciel>.redevelop`, sans raccourci :
+palette) oublie le rendu de l'image affichée et de ses développements dans ce logiciel
+(`preview::forget` : l'entrée et sa copie pour la grille), puis développe ; « Tout
+redévelopper » (`<leader> r *`, `core.develop.redevelop_folder`, et au clic droit d'un
+dossier, groupe Développement, « Tout redévelopper… ») fait de même pour tout le dossier,
+en fond (`DevelopBatch::start_with`, `recreate`).
+
 **Vérifier n'est pas développer** (20/11/2026 : sur iCloud, la vérification du cache,
 lente, s'affichait « développement de … n/total », comme si tout était refait) : la
 tâche de la barre d'état suit `DevelopBatch::phase`. D'abord « développements de … :

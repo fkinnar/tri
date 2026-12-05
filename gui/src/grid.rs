@@ -268,7 +268,9 @@ pub fn navigate(
         | Action::FocusMode
         | Action::Develop
         | Action::DevelopWith(_)
+        | Action::Redevelop(_)
         | Action::DevelopFolder
+        | Action::RedevelopFolder
         | Action::RefreshFolders
         | Action::ToggleHistogram
         | Action::HistogramScale
