@@ -1675,7 +1675,9 @@ pub struct TriApp {
     develop_choice: HashMap<PathBuf, tri::develop::Engine>,
     /// Boîte « Développer le dossier » (clic droit sur un dossier) : dossier, position, et
     /// logiciel choisi (`None` : chaque image dans le logiciel de son développement).
-    develop_folder_dialog: Option<(PathBuf, egui::Pos2, Option<tri::develop::Engine>)>,
+    /// Boîte « Tout (re)développer » : dossier, position, logiciel choisi, et vrai pour
+    /// redévelopper même ce qui est en cache.
+    develop_folder_dialog: Option<(PathBuf, egui::Pos2, Option<tri::develop::Engine>, bool)>,
     /// Boîte « Générer les sidecars » (31/10/2026).
     sidecars_dialog: Option<SidecarsDialog>,
     /// Dossiers où les sidecars manquants ont déjà été proposés cette session (#659).
@@ -10371,6 +10373,12 @@ impl TriApp {
                                                     Action::DevelopFolder,
                                                     t!("folder-menu-develop"),
                                                 );
+                                                // Même ce qui est en cache (05/12/2026).
+                                                entry(
+                                                    ui,
+                                                    Action::RedevelopFolder,
+                                                    t!("folder-menu-redevelop"),
+                                                );
                                             }
                                             // Réglages auto de toutes ses images (retour du 10/11/2026) :
                                             // chacune d'après la sienne, mesurée sur sa vignette.
@@ -10785,7 +10793,10 @@ impl TriApp {
                 Action::DevelopFolder => {
                     // Au centre, comme les autres boîtes (#282 ; sous le pointeur avant).
                     let at = CENTRED;
-                    self.develop_folder_dialog = Some((path, at, None));
+                    self.develop_folder_dialog = Some((path, at, None, false));
+                }
+                Action::RedevelopFolder => {
+                    self.develop_folder_dialog = Some((path, CENTRED, None, true));
                 }
                 Action::Sidecars => {
                     let images: Vec<PathBuf> =
@@ -11571,6 +11582,18 @@ impl TriApp {
         dir: Option<PathBuf>,
         force: Option<tri::develop::Engine>,
     ) {
+        self.develop_folder_with(ctx, dir, force, false);
+    }
+
+    /// Comme [`Self::develop_folder`] ; `recreate` : tout redévelopper, même ce qui est en
+    /// cache.
+    fn develop_folder_with(
+        &mut self,
+        ctx: &egui::Context,
+        dir: Option<PathBuf>,
+        force: Option<tri::develop::Engine>,
+        recreate: bool,
+    ) {
         let Some(engine) = &self.engine else { return };
         if self.developers.is_empty() {
             self.notice = Some((t!("develop-batch-unavailable"), true));
@@ -11606,11 +11629,12 @@ impl TriApp {
             }
         }
         let repaint = ctx.clone();
-        self.develop_batch = Some(crate::develop_batch::DevelopBatch::start(
+        self.develop_batch = Some(crate::develop_batch::DevelopBatch::start_with(
             dir,
             files,
             producer,
             force,
+            recreate,
             move || repaint.request_repaint(),
         ));
     }
@@ -11967,7 +11991,7 @@ impl TriApp {
     }
 
     fn develop_folder_dialog(&mut self, ctx: &egui::Context) {
-        let Some((dir, at, mut choice)) = self.develop_folder_dialog.clone() else {
+        let Some((dir, at, mut choice, recreate)) = self.develop_folder_dialog.clone() else {
             return;
         };
         let engines = self.developers.engines();
@@ -11978,7 +12002,14 @@ impl TriApp {
         let mut go = false;
         let mut cancel = false;
         let modal = modal_at("develop_folder_dialog", at)
-            .title(t!("develop-folder-title", folder = folder_name(&dir)))
+            .title(t!(
+                if recreate {
+                    "develop-folder-redo-title"
+                } else {
+                    "develop-folder-title"
+                },
+                folder = folder_name(&dir)
+            ))
             .show(ctx, |ui| {
                 egui::ComboBox::from_id_salt("develop_folder_choice")
                     .selected_text(name(choice))
@@ -11990,13 +12021,19 @@ impl TriApp {
                     });
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    go = ui.button(t!("develop-folder-go")).clicked();
+                    go = ui
+                        .button(t!(if recreate {
+                            "develop-folder-redo-go"
+                        } else {
+                            "develop-folder-go"
+                        }))
+                        .clicked();
                     cancel = ui.button(t!("cancel")).clicked();
                 });
             });
         if go {
             self.develop_folder_dialog = None;
-            self.develop_folder(ctx, Some(dir), choice);
+            self.develop_folder_with(ctx, Some(dir), choice, recreate);
         } else if cancel || modal.should_close() {
             self.develop_folder_dialog = None;
         } else if let Some(d) = &mut self.develop_folder_dialog {
@@ -16649,7 +16686,9 @@ impl TriApp {
             Action::Search => self.start_search(),
             Action::Develop => self.develop_current(),
             Action::DevelopWith(engine) => self.develop_with(engine),
+            Action::Redevelop(engine) => self.redevelop(engine),
             Action::DevelopFolder => self.develop_folder(ctx, None, None),
+            Action::RedevelopFolder => self.develop_folder_with(ctx, None, None, true),
             Action::Crop => self.start_crop(),
             Action::CropMove(dir) | Action::CropSize(dir) => {
                 let step = self.gui.crop.step;
@@ -21167,6 +21206,58 @@ impl TriApp {
             self.choose_developer(&path, engine);
         }
         self.develop_current();
+    }
+
+    /// Redévelopper l'image affichée dans `engine`, même si son rendu est en cache
+    /// (05/12/2026 : un look, un profil ou le logiciel changé, le sidecar intact) : l'entrée
+    /// et sa copie pour la grille oubliées, puis développée comme [`Self::develop_with`].
+    fn redevelop(&mut self, engine: tri::develop::Engine) {
+        if self.developers.get(engine).is_none() {
+            self.notice = Some((t!("develop-not-installed", engine = engine.name()), true));
+            return;
+        }
+        let Some(file) = self.files.get(self.selected).cloned() else {
+            return;
+        };
+        if !tri::develop::is_developed_in(&file.path, engine) {
+            self.notice = Some((
+                t!("develop-with-not-developed", engine = engine.name()),
+                true,
+            ));
+            return;
+        }
+        let level = Level::Developed(engine);
+        // L'image affichée, et les développements de sa photo dans ce logiciel (en plein
+        // écran, la photo montre le rendu de son développement).
+        let photo = tri::media::source(&file.path).into_owned();
+        let mut targets = vec![file.clone()];
+        targets.extend(
+            tri::developments::of(&photo)
+                .into_iter()
+                .filter(|d| d.engine == engine)
+                .map(|d| MediaFile {
+                    path: d.path(),
+                    kind: file.kind,
+                })
+                .filter(|f| f.path != file.path),
+        );
+        for target in &targets {
+            if let Some(e) = &self.engine
+                && let Err(err) = tri::preview::forget(&e.cache, target, level, &e.preview)
+            {
+                self.notice = Some((err.to_string(), true));
+                return;
+            }
+            // Ce qui était chargé de l'ancien rendu : oublié, la vignette relue.
+            if let Some(i) = self.files.iter().position(|f| f.path == target.path) {
+                self.status[i].developed = Avail::Pending;
+            }
+            self.requested.remove(&(target.path.clone(), level));
+            self.big.remove(&(target.path.clone(), level));
+            self.textures.remove(&target.path);
+        }
+        self.grid_looked.clear();
+        self.develop_with(engine);
     }
 
     /// Choisit `engine` pour l'image `path`. Le développé déjà prêt était celui d'un autre
@@ -54105,7 +54196,7 @@ mod tests {
         // Comme la surveillance du dossier : le relevé du sidecar est à refaire.
         tri::cache::forget_stamps([sidecar.as_path()]);
         let folder = h.state().folder.dir.clone();
-        h.state_mut().develop_folder_dialog = Some((folder, pos2(200.0, 200.0), None));
+        h.state_mut().develop_folder_dialog = Some((folder, pos2(200.0, 200.0), None, false));
         h.run_steps(2);
         h.get_by_role(egui::accesskit::Role::ComboBox).click();
         h.run_steps(2);
@@ -54127,6 +54218,75 @@ mod tests {
             1,
             "seulement les développées"
         );
+    }
+
+    /// Faux logiciel de développement qui réussit (un JPEG gris) et compte ses rendus.
+    #[derive(Debug)]
+    struct CountingDeveloper(Arc<std::sync::atomic::AtomicUsize>);
+
+    impl tri::develop::Developer for CountingDeveloper {
+        fn engine(&self) -> tri::develop::Engine {
+            tri::develop::Engine::Darktable
+        }
+
+        fn render(
+            &self,
+            _: &Path,
+            _: &Path,
+            out: &Path,
+            _: u32,
+            _: &AtomicBool,
+        ) -> Result<(), tri::develop::DevelopError> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            image::RgbImage::from_pixel(8, 6, image::Rgb([128, 128, 128]))
+                .save_with_format(out, image::ImageFormat::Jpeg)
+                .map_err(|e| tri::develop::DevelopError::Other(e.to_string()))
+        }
+    }
+
+    #[test]
+    fn redeveloping_renders_again_what_is_already_cached() {
+        // 05/12/2026 : un look ou un profil changé dans le logiciel, le sidecar intact :
+        // « Développer dans » reprend le cache, « Redévelopper dans » refait le rendu.
+        use std::sync::atomic::Ordering;
+        let (mut h, dir) = harness();
+        h.run_steps(3);
+        std::fs::write(
+            dir.path().join("photos").join("img0.jpg.xmp"),
+            r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:darktable="http://darktable.sf.net/" darktable:xmp_version="5" darktable:history_end="1"/></rdf:RDF></x:xmpmeta>"#,
+        )
+        .unwrap();
+        let renders = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        h.state_mut().set_developers(
+            tri::develop::Developers::none().with(Arc::new(CountingDeveloper(renders.clone()))),
+        );
+        h.state_mut().reload_folder(None);
+        run_until(&mut h, |app| app.loading.is_none());
+        // Le développement darktable : une entrée à part de la liste (`img0@dt.jpg`).
+        let dev = h
+            .state()
+            .files
+            .iter()
+            .position(|f| f.path.to_string_lossy().contains("@dt"))
+            .expect("développement listé");
+        h.state_mut().selected = dev;
+        let ctx = h.ctx.clone();
+        let dt = tri::develop::Engine::Darktable;
+        h.state_mut().perform(&ctx, Action::DevelopWith(dt));
+        run_until(&mut h, |_| renders.load(Ordering::SeqCst) == 1);
+        h.run_steps(5);
+        // Développer à nouveau : déjà en cache, rien de refait.
+        h.state_mut().perform(&ctx, Action::DevelopWith(dt));
+        h.run_steps(10);
+        assert_eq!(renders.load(Ordering::SeqCst), 1, "en cache");
+        // Redévelopper : refait.
+        h.state_mut().perform(&ctx, Action::Redevelop(dt));
+        run_until(&mut h, |_| renders.load(Ordering::SeqCst) == 2);
+        // Pas installé : dit, rien de fait.
+        h.state_mut()
+            .perform(&ctx, Action::Redevelop(tri::develop::Engine::RapidRaw));
+        assert!(h.state().notice.as_ref().is_some_and(|n| n.1));
+        assert_eq!(renders.load(Ordering::SeqCst), 2);
     }
 
     #[test]

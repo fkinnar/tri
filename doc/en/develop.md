@@ -214,6 +214,16 @@ top of the image says so, "12 changed developments to redo (3/12)" with the prog
 then "12 developments redone" at the end; each fades by itself (`[gui.grid]
 develop_toast_ms`, 6 s; 0: never). Progress stays in the status bar.
 
+**Redevelop** (2026-12-05, user feedback): a cached render is redone by itself when its
+sidecar changes; to redo it although the sidecar did not change (a look, a profile or the
+software itself updated, a failed render), "Redevelop in <software>" (one action per
+software, `plugin.<software>.redevelop`, no shortcut: palette) forgets the render of the
+shown image and of its developments in that software (`preview::forget`: the entry and
+its grid copy), then develops; "Redevelop all" (`<leader> r *`,
+`core.develop.redevelop_folder`, and in a folder's right-click menu, Development group,
+"Redevelop all…") does the same for the whole folder, in the background
+(`DevelopBatch::start_with`, `recreate`).
+
 **Checking is not developing** (2026-11-20: on iCloud, the slow cache check showed as
 "developing … n/total", as if everything were rendered again): the status bar task
 follows `DevelopBatch::phase`. First "developments of …: checking the cache n/total";

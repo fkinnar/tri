@@ -554,9 +554,15 @@ pub enum Action {
     /// Développer l'image affichée dans ce logiciel-là (plugin de rendu), puis l'afficher
     /// (26/10/2026 : une image développée dans darktable et dans RapidRAW).
     DevelopWith(tri::develop::Engine),
+    /// Redévelopper l'image affichée dans ce logiciel, même déjà en cache (05/12/2026 : un
+    /// look, un profil ou le logiciel lui-même changé, le sidecar intact). Sans raccourci.
+    Redevelop(tri::develop::Engine),
     /// Développer en fond toutes les images du dossier qui ont été développées, chacune
     /// dans son logiciel (issue n° 69).
     DevelopFolder,
+    /// Tout redévelopper en fond, même ce qui est en cache (05/12/2026), chacune dans son
+    /// logiciel.
+    RedevelopFolder,
     /// Afficher / masquer le panneau des dossiers.
     ToggleFolderPanel,
     /// Relire les volumes (disque branché) et les dossiers du panneau.
@@ -689,7 +695,7 @@ pub enum Action {
 
 impl Action {
     /// Toutes les actions, pour les listes (aide, fichier de raccourcis).
-    pub const ALL: [Action; 325] = [
+    pub const ALL: [Action; 330] = [
         Action::NavPrev,
         Action::NavNext,
         Action::NavUp,
@@ -964,7 +970,12 @@ impl Action {
         Action::DevelopWith(tri::develop::Engine::RapidRaw),
         Action::DevelopWith(tri::develop::Engine::RawTherapee),
         Action::DevelopWith(tri::develop::Engine::Art),
+        Action::Redevelop(tri::develop::Engine::Darktable),
+        Action::Redevelop(tri::develop::Engine::RapidRaw),
+        Action::Redevelop(tri::develop::Engine::RawTherapee),
+        Action::Redevelop(tri::develop::Engine::Art),
         Action::DevelopFolder,
+        Action::RedevelopFolder,
         Action::ToggleFolderPanel,
         Action::RefreshFolders,
         Action::ToggleHistogram,
@@ -1224,7 +1235,7 @@ impl Action {
             | HistogramPhoto | HistogramCamera | HistogramAfter | ToggleClipping
             | TogglePeaking | PeakingColor | SharpnessLenient | SharpnessStrict
             | ToggleFocusPoint | OverlayNext | OverlayOrient | FocusMode | Develop
-            | DevelopWith(_) | DevelopFolder => Group::View,
+            | DevelopWith(_) | Redevelop(_) | DevelopFolder | RedevelopFolder => Group::View,
             Crop | CropMove(_) | CropSize(_) | CropRatio(_) | CropRotate | CropSave
             | CropPreset | CropPresetPrev | VersionNext | VersionPrev | VersionRatioNext
             | VersionRatioPrev | VersionTilesNext | VersionTilesPrev | VersionRowsNext
@@ -1638,7 +1649,12 @@ impl Action {
             Action::DevelopWith(tri::develop::Engine::RapidRaw) => "plugin.rapidraw.develop",
             Action::DevelopWith(tri::develop::Engine::RawTherapee) => "plugin.rawtherapee.develop",
             Action::DevelopWith(tri::develop::Engine::Art) => "plugin.art.develop",
+            Action::Redevelop(tri::develop::Engine::Darktable) => "plugin.darktable.redevelop",
+            Action::Redevelop(tri::develop::Engine::RapidRaw) => "plugin.rapidraw.redevelop",
+            Action::Redevelop(tri::develop::Engine::RawTherapee) => "plugin.rawtherapee.redevelop",
+            Action::Redevelop(tri::develop::Engine::Art) => "plugin.art.redevelop",
             Action::DevelopFolder => "core.develop.folder",
+            Action::RedevelopFolder => "core.develop.redevelop_folder",
             Action::RefreshFolders => "core.view.refresh_folders",
             Action::ToggleHistogram => "core.view.histogram",
             Action::AdjustBeforeAfter => "core.adjust.before_after",
@@ -4113,6 +4129,15 @@ mod tests {
             assert_eq!(seq.feed_one(&km, key(Key::R), now), None);
             assert_eq!(seq.feed_one(&km, key(k), now), Some(action), "{k:?}");
         }
+        // `r *` : tout redévelopper, même ce qui est en cache (05/12/2026).
+        assert_eq!(seq.feed_one(&km, lead, now), None);
+        assert_eq!(seq.feed_one(&km, key(Key::R), now), None);
+        assert_eq!(
+            seq.feed_one(&km, parse_chord("*").unwrap(), now),
+            Some(Action::RedevelopFolder)
+        );
+        // Redévelopper l'image affichée : une action par logiciel, sans raccourci.
+        assert!(km.keys_for(Action::Redevelop(Engine::Darktable)).is_empty());
         // Le leader atteint les actions des autres panneaux : un canal de l'histogramme
         // sans l'ouvrir en grand ; dans les dossiers, `r d` ouvre le dossier dans
         // darktable plutôt que de développer.

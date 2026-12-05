@@ -261,6 +261,22 @@ pub fn grid_key(file: &MediaFile, level: Level, settings: &Settings, side: u32) 
     )
 }
 
+/// Oublie l'entrée de `file` au niveau `level` et sa copie pour la grille ([`grid_key`]) :
+/// elle sera refaite à la prochaine demande, même si rien n'a changé (« Redévelopper »,
+/// 05/12/2026 : un look ou un profil du logiciel mis à jour, le sidecar intact).
+pub fn forget(
+    cache: &crate::cache::Cache,
+    file: &MediaFile,
+    level: Level,
+    settings: &Settings,
+) -> io::Result<()> {
+    cache.remove(&key(file, level, settings)?)?;
+    if level != Level::Thumbnail {
+        cache.remove(&grid_key(file, level, settings, settings.sizes.thumbnail)?)?;
+    }
+    Ok(())
+}
+
 /// Clé de l'heure de prise de vue seule de `file` ([`capture_time`]) : rangée avec les
 /// empreintes de similarité (qui la contiennent aussi), vidée et comptée avec elles.
 pub fn captured_key(file: &MediaFile, settings: &Settings) -> io::Result<Key> {
