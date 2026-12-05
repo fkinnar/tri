@@ -88,6 +88,11 @@ pub struct Source {
     /// compte pas dans les accords, mais une note qui y apparaît ensuite est un changement
     /// connu.
     pub silent: bool,
+    /// Écrite en connaissance des autres : le `.gcd` de Greycard qui porte l'empreinte du
+    /// XMP actuel (#624, 05/12/2026) : sa note, si elle diffère, est une décision prise dans
+    /// Greycard après avoir vu celle de `tri`, un changement même si la valeur est celle
+    /// qu'on croyait en retard.
+    pub informed: bool,
 }
 
 /// Notes, sous la forme gardée dans `.tri/notes.json`.
@@ -360,6 +365,9 @@ pub fn reconcile(
             let now = atom.of(&source.notes);
             match memory.sources.get(&source.name) {
                 Some(seen) if seen.stamp == source.stamp => {}
+                Some(_) if source.informed && !source.silent && now != atom.of(&before) => {
+                    changed.push((now, &source.name));
+                }
                 Some(seen) => {
                     let mut was = Notes::from(&seen.notes);
                     widen(&source.name, &mut was, &reference);
@@ -369,7 +377,7 @@ pub fn reconcile(
                 }
                 None => {
                     if !source.silent && now != atom.of(&before) {
-                        if newer(source) {
+                        if newer(source) || source.informed {
                             changed.push((now, &source.name));
                         } else {
                             unknown = true;
@@ -687,6 +695,7 @@ mod tests {
             },
             notes: n.clone(),
             silent: false,
+            informed: false,
         }
     }
 
@@ -726,6 +735,37 @@ mod tests {
             ],
         );
         assert!(matches!(outcome, Outcome::Conflict(_)), "{outcome:?}");
+    }
+
+    #[test]
+    fn greycard_deciding_after_seeing_the_xmp_is_a_change() {
+        // Retour du 05/12/2026 : 5 dans Greycard, 4 dans tri ensuite (le `.gcd` resté en
+        // retard, retenu tel quel), puis 5 remis dans Greycard, qui avait relu le XMP : il
+        // réenregistre le même 5 (sans changer `meta_at`). Avec l'empreinte du XMP
+        // actuel, c'est une décision : reprise. Sans elle, le `.gcd` reste en retard.
+        let four = notes(4, Flag::None, &[]);
+        let five = notes(5, Flag::None, &[]);
+        let memory = Remembered::agreed(
+            &four,
+            &[
+                source("a.RAF.xmp", 10, &four),
+                source("a.RAF.gcd", 5, &five),
+            ],
+        );
+        let resaved = |informed: bool| Source {
+            informed,
+            ..source("a.RAF.gcd", 20, &five)
+        };
+        let (shown, outcome, _) = reconcile(
+            Some(&memory),
+            &[source("a.RAF.xmp", 10, &four), resaved(true)],
+        );
+        assert_eq!(shown.stars, 5, "{outcome:?}");
+        let (shown, _, _) = reconcile(
+            Some(&memory),
+            &[source("a.RAF.xmp", 10, &four), resaved(false)],
+        );
+        assert_eq!(shown.stars, 4, "pas vu le XMP : toujours en retard");
     }
 
     #[test]

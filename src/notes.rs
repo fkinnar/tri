@@ -509,6 +509,7 @@ fn sources_of(
             stamp: Stamp::of(sidecar).unwrap_or_default(),
             notes,
             silent: false,
+            informed: false,
         });
     }
     // Le `.gcd` de Greycard (#624), en lecture seule : les notes posées dans Greycard
@@ -522,6 +523,7 @@ fn sources_of(
             name: file_name(gcd),
             stamp: Stamp::of(gcd).unwrap_or_default(),
             silent: !crate::gcd::has_meta(&text),
+            informed: crate::gcd::saw_current_xmp(&text, &dir_of(&gcd_dir_photo(gcd))),
             notes,
         });
     }
@@ -535,10 +537,21 @@ fn sources_of(
             name: file_name(image),
             stamp: Stamp::of(image).unwrap_or_default(),
             silent: inside.is_none(),
+            informed: false,
             notes: inside.unwrap_or_default(),
         });
     }
     Ok(sources)
+}
+
+/// Un fichier du dossier des photos de `gcd` (`IMG.RAF.gcd` à côté, ou dans `.greycard/`) :
+/// sert à trouver le XMP que Greycard nomme.
+fn gcd_dir_photo(gcd: &Path) -> PathBuf {
+    let dir = dir_of(gcd);
+    match dir.file_name() {
+        Some(n) if n == crate::gcd::FOLDER => dir_of(&dir).join("x"),
+        _ => dir.join("x"),
+    }
 }
 
 /// Le `.gcd` de Greycard de la photo de `image` (#624), d'après l'index du dossier (pas de
@@ -2163,6 +2176,24 @@ mod tests {
             )
         };
         std::fs::write(&gcd, rated(4)).unwrap();
+        // Comme le dossier de l'utilisateur : le JPEG de la paire, son XMP, les `.rrdata` de
+        // RapidRAW, et le XMP de la photo développé dans darktable.
+        let jpg = dir.path().join("DSCF7115.JPG");
+        std::fs::write(&jpg, b"jpeg").unwrap();
+        xmp::write(&jpg, &four, Convention::Darktable).unwrap();
+        for name in ["DSCF7115.RAF.rrdata", "DSCF7115.JPG.rrdata"] {
+            std::fs::write(
+                dir.path().join(name),
+                r#"{"version": 1, "rating": 0, "adjustments": null}"#,
+            )
+            .unwrap();
+        }
+        let xmp_path = dir.path().join("DSCF7115.RAF.xmp");
+        let text = std::fs::read_to_string(&xmp_path).unwrap().replace(
+            "xmp:Rating=",
+            r#"xmlns:darktable="http://darktable.sf.net/" darktable:xmp_version="5" darktable:history_end="32" xmp:Rating="#,
+        );
+        std::fs::write(&xmp_path, text).unwrap();
         let files = crate::media::scan(dir.path(), 1).unwrap();
         let dev = files
             .iter()
@@ -2178,6 +2209,53 @@ mod tests {
         let book = NoteBook::load_files(&files, Convention::Darktable);
         assert_eq!(book.notes(&raw).stars, 5, "la photo");
         assert_eq!(book.notes(&dev).stars, 5, "son développement Greycard");
+    }
+
+    #[test]
+    fn greycard_reconfirming_its_rating_after_reading_tri_s_wins() {
+        // Retour du 05/12/2026, la séquence réelle : 5 dans Greycard, puis 4 dans tri (le
+        // `.gcd` reste à 5, en retard), puis 5 remis dans Greycard après avoir relu le XMP :
+        // même valeur, `meta_at` inchangé, mais l'empreinte du XMP actuel.
+        let dir = tempfile::tempdir().unwrap();
+        let raw = dir.path().join("DSCF7115.RAF");
+        std::fs::write(&raw, b"raw").unwrap();
+        let gcd = dir.path().join("DSCF7115.RAF.gcd");
+        let rated = |stars: u8, fingerprint: &str| {
+            format!(
+                r#"{{"current": {{"bw": {{"enabled": true}}, "version": 10}}, "meta": {{"rating": {stars}, "flag": "none", "label": "none"}}, {fingerprint} "saved": 10}}"#
+            )
+        };
+        std::fs::write(&gcd, rated(5, "")).unwrap();
+        let files = crate::media::scan(dir.path(), 1).unwrap();
+        let mut book = NoteBook::load_files(&files, Convention::Darktable);
+        assert_eq!(book.notes(&raw).stars, 5, "noté dans Greycard");
+        book.edit(&raw, |n| n.stars = 4).unwrap();
+        let xmp_path = dir.path().join("DSCF7115.RAF.xmp");
+        // Greycard réenregistre sans avoir relu le XMP : le `.gcd` reste en retard.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&gcd, rated(5, "")).unwrap();
+        let book = NoteBook::load_files(&files, Convention::Darktable);
+        assert_eq!(book.notes(&raw).stars, 4, "pas vu la note de tri");
+        // Puis après l'avoir relu : l'empreinte du XMP actuel, sa décision.
+        let bytes = std::fs::read(&xmp_path).unwrap();
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for &b in &bytes {
+            hash ^= u64::from(b);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+        let fingerprint = format!(
+            r#""xmp": {{"file": "DSCF7115.RAF.xmp", "len": {}, "hash": "{hash:016x}"}},"#,
+            bytes.len()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&gcd, rated(5, &fingerprint)).unwrap();
+        let book = NoteBook::load_files(&files, Convention::Darktable);
+        assert_eq!(
+            book.notes(&raw).stars,
+            5,
+            "remis dans Greycard en connaissance de cause"
+        );
+        assert!(book.conflict(&raw).is_none());
     }
 
     #[test]

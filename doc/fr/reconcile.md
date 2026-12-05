@@ -41,6 +41,14 @@ de Greycard (devenu une source après coup, et qui ne porte un bloc `meta` que s
 noté la photo chez lui) modifié **après** toutes les sources retenues est un changement
 comme un autre.
 
+**Greycard décide en connaissance de cause** (05/12/2026) : Greycard garde dans son
+`.gcd` l'empreinte du XMP qu'il a lu (`"xmp": {file, len, hash}`, FNV-1a 64 bits). Si
+elle correspond au XMP **actuel** (`gcd::saw_current_xmp`), sa note a été enregistrée en
+voyant celle de `tri` : une décision, reprise même si la valeur est celle qu'on croyait en
+retard (`Source::informed`). Cas réel : 5 dans Greycard, 4 dans `tri`, puis 5 remis dans
+Greycard, qui réenregistre le même 5 sans changer `meta_at`. Sans empreinte à jour, le
+`.gcd` resté en retard ne l'emporte pas.
+
 **Une seule couleur** (retour du 22/11/2026) : le `.rrdata` de RapidRAW (et le `.gcd` de
 Greycard, #624) ne garde qu'une
 couleur. S'il porte l'une des couleurs connues (la mémoire, ou la source qui en a le

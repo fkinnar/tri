@@ -121,6 +121,43 @@ pub fn development_content(json: &str) -> Option<String> {
     )
 }
 
+/// FNV-1a sur 64 bits, en 16 chiffres hexadécimaux : l'empreinte que Greycard garde du
+/// XMP qu'il a lu (`greycard-edit/src/xmp.rs`).
+fn fnv1a(bytes: &[u8]) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
+/// Vrai si le `.gcd` (contenu `json`) a été enregistré après lecture du XMP **actuel**
+/// de sa photo (dans le dossier `dir`) : son empreinte `xmp` (`file`, `len`, `hash`)
+/// correspond au fichier (#624, retour du 05/12/2026). Sa note est alors une décision
+/// prise dans Greycard en voyant celle de `tri`.
+pub fn saw_current_xmp(json: &str, dir: &Path) -> bool {
+    let Ok(map) = object(json) else {
+        return false;
+    };
+    let Some(Value::Object(seen)) = map.get("xmp") else {
+        return false;
+    };
+    let (Some(file), Some(len), Some(hash)) = (
+        seen.get("file").and_then(Value::as_str),
+        seen.get("len").and_then(Value::as_u64),
+        seen.get("hash").and_then(Value::as_str),
+    ) else {
+        return false;
+    };
+    // Un nom seul, dans le dossier de la photo.
+    if file.contains(['/', '\\']) {
+        return false;
+    }
+    std::fs::read(dir.join(file))
+        .is_ok_and(|bytes| bytes.len() as u64 == len && fnv1a(&bytes) == hash)
+}
+
 /// Notes du sidecar `path`.
 pub fn read(path: &Path) -> io::Result<Notes> {
     parse(&std::fs::read_to_string(path)?)
@@ -280,6 +317,37 @@ mod tests {
         let edited = base.replace("-0.1", "0.4");
         assert_ne!(development_content(&edited), development_content(base));
         assert_eq!(development_content("pas du json"), None);
+    }
+
+    #[test]
+    fn greycard_s_fingerprint_of_the_xmp_is_recomputed() {
+        // Retour du 05/12/2026, valeurs réelles : le XMP de 17 573 octets du dossier de
+        // l'utilisateur, `afb51e43ed10f8ac` dans son `.gcd`. Ici, un contenu connu.
+        assert_eq!(fnv1a(b""), "cbf29ce484222325");
+        assert_eq!(fnv1a(b"a"), "af63dc4c8601ec8c");
+        let dir = tempfile::tempdir().unwrap();
+        let xmp = br#"<x:xmpmeta xmlns:x="adobe:ns:meta/"/>"#;
+        std::fs::write(dir.path().join("A.RAF.xmp"), xmp).unwrap();
+        let gcd = |len: usize, hash: &str| {
+            format!(r#"{{"xmp": {{"file": "A.RAF.xmp", "len": {len}, "hash": "{hash}"}}}}"#)
+        };
+        assert!(saw_current_xmp(&gcd(xmp.len(), &fnv1a(xmp)), dir.path()));
+        assert!(
+            !saw_current_xmp(&gcd(xmp.len(), "0000000000000000"), dir.path()),
+            "autre contenu"
+        );
+        assert!(!saw_current_xmp(
+            &gcd(xmp.len() + 1, &fnv1a(xmp)),
+            dir.path()
+        ));
+        assert!(
+            !saw_current_xmp(r#"{"meta": {}}"#, dir.path()),
+            "sans empreinte"
+        );
+        assert!(!saw_current_xmp(
+            r#"{"xmp": {"file": "../x.xmp", "len": 1, "hash": "0"}}"#,
+            dir.path()
+        ));
     }
 
     #[test]
