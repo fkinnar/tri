@@ -541,6 +541,62 @@ impl Cli {
         cmd.args(&self.args);
         cmd
     }
+
+    /// Comme [`Cli::command`], et pour un Flatpak l'accès aux dossiers dont le rendu a
+    /// besoin, le temps de ce lancement (`flatpak run --filesystem=…`) : `read` en
+    /// lecture seule (la photo, son sidecar), `write` en écriture (la sortie). Retour du
+    /// 05/12/2026 : RapidRAW en Flatpak ne voit un dossier ouvert dans son interface que
+    /// par le portail de documents (`/run/user/…/doc/…`), pas sous son vrai chemin :
+    /// « Source path does not exist ». Rien ne change pour un programme installé
+    /// normalement.
+    pub fn command_with_access(&self, read: &[&Path], write: &[&Path]) -> Command {
+        let mut cmd = crate::process::command(&self.program);
+        match self.args.split_first() {
+            Some((run, rest)) if self.program == Path::new("flatpak") && run == "run" => {
+                cmd.arg(run);
+                cmd.args(filesystem_args(read, write));
+                cmd.args(rest);
+            }
+            _ => {
+                cmd.args(&self.args);
+            }
+        }
+        cmd
+    }
+}
+
+/// Les options `--filesystem=` de `flatpak run` pour `read` (`:ro`) et `write` : chemins
+/// absolus, sans doublon, un dossier en écriture n'étant pas répété en lecture.
+fn filesystem_args(read: &[&Path], write: &[&Path]) -> Vec<String> {
+    let absolute = |p: &&Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+    let mut writable: Vec<PathBuf> = Vec::new();
+    for p in write.iter().map(absolute) {
+        if !writable.contains(&p) {
+            writable.push(p);
+        }
+    }
+    let mut readable: Vec<PathBuf> = Vec::new();
+    for p in read.iter().map(absolute) {
+        if !writable.contains(&p) && !readable.contains(&p) {
+            readable.push(p);
+        }
+    }
+    writable
+        .iter()
+        .map(|p| format!("--filesystem={}", p.display()))
+        .chain(
+            readable
+                .iter()
+                .map(|p| format!("--filesystem={}:ro", p.display())),
+        )
+        .collect()
+}
+
+/// Le dossier de `path` (lui-même s'il n'a pas de parent).
+fn dir_of(path: &Path) -> &Path {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(path)
 }
 
 /// La commande telle qu'on la taperait : le programme, puis ses arguments.
@@ -1541,10 +1597,14 @@ fn run_darktable(
     stdout_path: &Path,
 ) -> Result<(), DevelopError> {
     let side = side.to_string();
-    let mut command = dt.cli.command();
+    let source = crate::media::source(image);
+    let mut command = dt.cli.command_with_access(
+        &[dir_of(&source), dir_of(sidecar)],
+        &[dir_of(out), &dt.config_dir],
+    );
     command
         // Clone darktable : l'image d'origine, avec le sidecar du clone.
-        .arg(crate::media::source(image).as_ref())
+        .arg(source.as_ref())
         .arg(sidecar)
         .arg(out)
         .args(["--width", &side, "--height", &side])
@@ -1783,7 +1843,9 @@ impl Developer for RapidRaw {
             }
             _ => None,
         };
-        let mut command = self.cli.command();
+        let mut command = self
+            .cli
+            .command_with_access(&[dir_of(photo)], &[&self.work_dir]);
         command.arg("export").arg(photo);
         if let Some(file) = &adjustments {
             command.arg("--adjustments").arg(file);
@@ -1898,7 +1960,8 @@ impl ProfileTool {
             }
             command
         } else {
-            self.cli.command()
+            self.cli
+                .command_with_access(&[dir_of(&photo), dir_of(sidecar)], &[export_dir])
         };
         command
             .arg("-o")
@@ -2056,6 +2119,38 @@ fn shrink(from: &Path, to: &Path, side: u32) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_flatpak_gets_access_to_the_folders_of_its_render() {
+        // Retour du 05/12/2026 : RapidRAW en Flatpak ne voyait pas le dossier de la photo
+        // (« Source path does not exist »). `--filesystem=` le temps du lancement.
+        let flatpak = Cli {
+            program: PathBuf::from("flatpak"),
+            args: vec!["run".into(), "io.github.CyberTimon.RapidRAW".into()],
+        };
+        let cmd = flatpak.command_with_access(
+            &[Path::new("/p/séance"), Path::new("/c/work")],
+            &[Path::new("/c/work")],
+        );
+        let args: Vec<String> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            args,
+            [
+                "run",
+                "--filesystem=/c/work",
+                "--filesystem=/p/séance:ro",
+                "io.github.CyberTimon.RapidRAW"
+            ]
+        );
+        // Un programme installé normalement : rien de plus.
+        let native = Cli::native(PathBuf::from("/usr/bin/darktable-cli"));
+        let cmd = native.command_with_access(&[Path::new("/p")], &[Path::new("/c")]);
+        assert_eq!(cmd.get_args().count(), 0);
+        assert_eq!(dir_of(Path::new("/p/a.RAF")), Path::new("/p"));
+    }
 
     #[test]
     fn disabling_a_software_is_told_from_its_setting_emptied() {
