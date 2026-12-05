@@ -43791,12 +43791,14 @@ mod tests {
     }
 
     #[test]
-    fn quitting_takes_q_twice() {
-        // #244 : `q` seul quittait trop vite, à côté de Maj+Q.
+    fn quitting_takes_ctrl_q_not_q() {
+        // #244 : `q` seul quittait trop vite, à côté de Maj+Q ; puis `q q` (05/12/2026 :
+        // rien de classique) devient Ctrl+Q, comme ailleurs.
         let (mut h, _dir) = harness();
         press(&mut h, Key::Q, Modifiers::NONE);
-        assert!(!h.state().quit_requested, "un seul q");
         press(&mut h, Key::Q, Modifiers::NONE);
+        assert!(!h.state().quit_requested, "q q ne quitte plus");
+        press(&mut h, Key::Q, Modifiers::CTRL);
         assert!(h.state().quit_requested);
     }
 

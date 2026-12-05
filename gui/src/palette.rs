@@ -123,6 +123,20 @@ pub fn split_prefix(query: &str, prefixes: Prefixes) -> (Only, &str) {
     (Only::All, query)
 }
 
+/// Commandes de vim reconnues dans la palette, tapées telles quelles : `q` (`:q`)
+/// quitte. Pas de `:w`, `:wq` ni `:q!` : tout est enregistré au fil de l'eau
+/// (05/12/2026, décidé avec l'utilisateur).
+const EX_COMMANDS: &[(&str, Action)] = &[("q", Action::Quit), ("quit", Action::Quit)];
+
+/// L'action de la commande de vim `query` ([`EX_COMMANDS`]), ou `None`.
+pub fn ex_command(query: &str) -> Option<Action> {
+    let query = query.trim();
+    EX_COMMANDS
+        .iter()
+        .find(|(name, _)| *name == query)
+        .map(|&(_, action)| action)
+}
+
 /// Lignes de la palette pour `query` : toutes les actions (sans la palette elle-même) et
 /// les réglages `settings`, sans filtre (retour du 06/11/2026), les meilleurs d'abord ;
 /// à correspondance égale, celles qui valent ici (aux endroits `places`,
@@ -144,6 +158,18 @@ pub fn search(
     let browsing = query.trim().is_empty();
     if browsing && only == Only::All {
         return Vec::new();
+    }
+    // Une commande de vim (`:q`, la palette étant `:` dans le profil vim) : son action
+    // seule, comme la ligne de commande de vim (idée de l'utilisateur, 05/12/2026).
+    if only != Only::Settings
+        && let Some(action) = ex_command(query)
+    {
+        return vec![Hit {
+            item: Item::Action(action),
+            title: action.label(),
+            keys: keymap.keys_for(action).join(" / "),
+            detail: String::new(),
+        }];
     }
     // Une touche tapée (« ctrl f ») : les actions qui lui sont liées, seulement.
     let typed = keymap.actions_for_typed_keys(query);
@@ -443,6 +469,38 @@ mod tests {
         );
         assert!(first_elsewhere.is_some());
         assert!(last_here < first_elsewhere, "{hits:?}");
+    }
+
+    #[test]
+    fn q_is_the_quit_command_of_vim() {
+        // 05/12/2026 : `:q` quitte, `:` étant la palette du profil vim.
+        for query in ["q", " q ", "quit"] {
+            let hits = search(
+                &keymap(),
+                &|_| true,
+                query,
+                PREFIXES,
+                &[Place::Grid],
+                &settings(),
+                20,
+            );
+            let items: Vec<Item> = hits.into_iter().map(|h| h.item).collect();
+            assert_eq!(items, [Item::Action(Action::Quit)], "{query:?}");
+        }
+        // Le reste cherche comme avant.
+        assert_eq!(ex_command("qu"), None);
+        assert_eq!(ex_command("w"), None);
+        assert_eq!(ex_command("q!"), None);
+        let hits = search(
+            &keymap(),
+            &|_| true,
+            "?q",
+            PREFIXES,
+            &[Place::Grid],
+            &settings(),
+            20,
+        );
+        assert!(hits.iter().all(|h| matches!(h.item, Item::Setting(..))));
     }
 
     #[test]

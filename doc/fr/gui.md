@@ -1776,7 +1776,9 @@ fenêtre masque), la meilleure ligne choisie (`palette::search`, même recherche
 l'aide : toutes les langues, fautes de frappe, mots-clés ; à égalité, une action avant un
 réglage, puis le titre le plus court). Flèches haut / bas, Tab, Ctrl+N / Ctrl+P changent
 de ligne ; **Entrée lance** l'action, ou ouvre la fenêtre de réglages filtrée sur le
-réglage (`section.clé`) ; un clic aussi ; Échap ferme. Chaque action montre ses touches :
+réglage (`section.clé`) ; un clic aussi ; Échap ferme. Comme dans vim, `q` (ou `quit`) tapé
+tel quel ne propose que « Quitter » : `:q` quitte (05/12/2026, `palette::ex_command`) ;
+pas de `:w`, `:wq` ni `:q!`, tout étant enregistré au fil de l'eau. Chaque action montre ses touches :
 on apprend les raccourcis en passant, et les actions sans raccourci deviennent
 accessibles au clavier. Réglages `[gui.dialogs] palette_width`, `palette_max`. Plus tard
 peut-être : basculer un oui / non directement dans la palette. Retours du même jour : un
@@ -2010,7 +2012,7 @@ Idée notée pour plus tard : un nombre après une séquence (`<leader> m 200` :
 | `core.view.pan_up` / `pan_down` | Maj+Flèche haut / bas | Maj+k / Maj+j |
 | `core.view.back` | Échap | Échap |
 | `core.app.help` | F1, ? | F1, ? |
-| `core.app.quit` | q | q |
+| `core.app.quit` | Ctrl+Q (et Cmd+Q du système sur macOS) | ZZ (Maj+Z deux fois), `:q` |
 | `core.file.copy` / `core.file.move` | Ctrl+C / Ctrl+X | y / Ctrl+X |
 | `core.file.copy_stack` / `delete_stack` | Ctrl+Maj+C / Maj+Suppr | y) / d) |
 | `core.stack.first` / `core.stack.last` | Maj+Début / Maj+Fin | ( / ) |

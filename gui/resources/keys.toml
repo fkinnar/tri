@@ -81,8 +81,6 @@ loupe = "none"
 # Focus mode: F11, as for full-screen applications. Also Cmd+Shift+F, because on
 # macOS F11 shows the desktop.
 "core.view.focus_mode" = ["F11", "Cmd+Shift+f"]
-# "q q": "q" alone quit too quickly (issue #244).
-"core.app.quit" = ["q q"]
 "core.app.check_update" = []
 # Application log (tri.log): from the palette, the help, or a click on an error.
 "core.app.log" = []
@@ -484,6 +482,9 @@ loupe = "none"
 # Arrows, Home / End, Page Up / Page Down; Shift + arrows in a zoomed image.
 # Command palette (find an action or a setting and run it): Cmd+Shift+P, as in VS Code.
 "core.app.palette" = ["Cmd+Shift+p"]
+# Quit: Ctrl+Q, as in most applications on Linux and Windows (on macOS, Cmd+Q is the
+# system's and quits too; Alt+F4 is the system's, it closes the window).
+"core.app.quit" = ["Ctrl+q"]
 "core.nav.prev" = ["Left"]
 "core.nav.next" = ["Right"]
 "core.nav.up" = ["Up"]
@@ -545,6 +546,8 @@ loupe = "none"
 # --- Vim profile ---
 # Command palette (find an action or a setting and run it): ":", the command line of vim.
 "core.app.palette" = [":"]
+# Quit: Z Z (Shift+Z twice), as in vim; ":q" in the palette too.
+"core.app.quit" = ["Shift+z Shift+z"]
 # hjkl, g g / G, Ctrl+U / Ctrl+D; Shift + hjkl in a zoomed image; "u" undoes, like in
 # vim.
 "core.nav.prev" = ["h"]
@@ -686,7 +689,7 @@ loupe = "none"
 "f" = "filters"
 "(" = "stack-open"
 ")" = "stack-close"
-"q" = "quit"
+"Shift+z" = "quit"
 "g" = "go"
 "y" = "copy"
 "d" = "delete"
