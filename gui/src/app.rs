@@ -5618,6 +5618,12 @@ impl TriApp {
             Action::Render(render) if render.available(&self.developers.engines()) != render => {
                 Some(t!("render-unusable", render = render.name()))
             }
+            // Développer / redévelopper dans un logiciel : grisé s'il n'est pas là, ou si
+            // l'image affichée n'y a pas été développée (retour du 05/12/2026 : l'erreur
+            // rouge pour une action sans objet).
+            Action::DevelopWith(engine) | Action::Redevelop(engine) => {
+                self.develop_unusable(engine)
+            }
             _ => None,
         }
     }
@@ -21189,43 +21195,41 @@ impl TriApp {
     /// Développe l'image affichée dans `engine` (`<leader>d`, `<leader>p`, clic droit),
     /// qui reste son logiciel le temps de la session.
     fn develop_with(&mut self, engine: tri::develop::Engine) {
-        if self.developers.get(engine).is_none() {
-            self.notice = Some((t!("develop-not-installed", engine = engine.name()), true));
+        // Même règle que la liste du clic droit : rien à rendre sans développement. Sans
+        // objet : un mot, pas une erreur (retour du 05/12/2026).
+        if let Some(why) = self.develop_unusable(engine) {
+            self.notice = Some((why, false));
             return;
         }
         if let Some(file) = self.files.get(self.selected) {
             let path = file.path.clone();
-            // Même règle que la liste du clic droit : rien à rendre sans développement.
-            if !tri::develop::is_developed_in(&path, engine) {
-                self.notice = Some((
-                    t!("develop-with-not-developed", engine = engine.name()),
-                    true,
-                ));
-                return;
-            }
             self.choose_developer(&path, engine);
         }
         self.develop_current();
+    }
+
+    /// Pourquoi développer l'image affichée dans `engine` n'a pas d'objet : logiciel absent,
+    /// ou pas de développement de l'image dans ce logiciel ; `None` si c'est possible.
+    fn develop_unusable(&self, engine: tri::develop::Engine) -> Option<String> {
+        if self.developers.get(engine).is_none() {
+            return Some(t!("develop-not-installed", engine = engine.name()));
+        }
+        let file = self.files.get(self.selected)?;
+        (!tri::develop::is_developed_in(&file.path, engine))
+            .then(|| t!("develop-with-not-developed", engine = engine.name()))
     }
 
     /// Redévelopper l'image affichée dans `engine`, même si son rendu est en cache
     /// (05/12/2026 : un look, un profil ou le logiciel changé, le sidecar intact) : l'entrée
     /// et sa copie pour la grille oubliées, puis développée comme [`Self::develop_with`].
     fn redevelop(&mut self, engine: tri::develop::Engine) {
-        if self.developers.get(engine).is_none() {
-            self.notice = Some((t!("develop-not-installed", engine = engine.name()), true));
+        if let Some(why) = self.develop_unusable(engine) {
+            self.notice = Some((why, false));
             return;
         }
         let Some(file) = self.files.get(self.selected).cloned() else {
             return;
         };
-        if !tri::develop::is_developed_in(&file.path, engine) {
-            self.notice = Some((
-                t!("develop-with-not-developed", engine = engine.name()),
-                true,
-            ));
-            return;
-        }
         let level = Level::Developed(engine);
         // L'image affichée, et les développements de sa photo dans ce logiciel (en plein
         // écran, la photo montre le rendu de son développement).
@@ -53726,7 +53730,8 @@ mod tests {
         press(&mut h, Key::R, Modifiers::NONE);
         press(&mut h, Key::P, Modifiers::NONE);
         let (text, error) = h.state().notice.clone().expect("message");
-        assert!(error && text.contains("RapidRAW"), "{text}");
+        // Sans objet : un mot, pas une erreur (05/12/2026).
+        assert!(!error && text.contains("RapidRAW"), "{text}");
         assert!(h.state().develop_choice.is_empty());
         // darktable installé mais rien développé : refusé aussi (décidé le 31/10/2026 au
         // soir : tous les logiciels, pas seulement RapidRAW ; seul LibRaw est toujours là).
@@ -53734,7 +53739,7 @@ mod tests {
         press(&mut h, Key::R, Modifiers::NONE);
         press(&mut h, Key::D, Modifiers::NONE);
         let (text, error) = h.state().notice.clone().expect("message");
-        assert!(error && text.contains("Darktable"), "{text}");
+        assert!(!error && text.contains("Darktable"), "{text}");
         assert!(h.state().develop_choice.is_empty());
         assert_eq!(h.state().mode, Mode::Grid);
         // Les deux premières images développées dans darktable (historique non vide) ;
@@ -54282,10 +54287,14 @@ mod tests {
         // Redévelopper : refait.
         h.state_mut().perform(&ctx, Action::Redevelop(dt));
         run_until(&mut h, |_| renders.load(Ordering::SeqCst) == 2);
-        // Pas installé : dit, rien de fait.
-        h.state_mut()
-            .perform(&ctx, Action::Redevelop(tri::develop::Engine::RapidRaw));
-        assert!(h.state().notice.as_ref().is_some_and(|n| n.1));
+        // Pas installé : grisée, et lancée quand même, dit sans erreur, rien de fait.
+        let rr = Action::Redevelop(tri::develop::Engine::RapidRaw);
+        assert!(h.state().action_unusable(rr).is_some());
+        h.state_mut().perform(&ctx, rr);
+        assert!(
+            h.state().notice.as_ref().is_some_and(|n| !n.1),
+            "pas une erreur"
+        );
         assert_eq!(renders.load(Ordering::SeqCst), 2);
     }
 
