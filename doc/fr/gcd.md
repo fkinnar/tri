@@ -24,6 +24,13 @@ l'image, des `snapshots`, ou une version (`versions[].line`) retouchée. Ne dév
 l'objectif désactivé (la règle de greycard, `is_default_edit`), et le « marqueur d'arrêt »
 `"history":[{"version":10}]` des anciennes versions.
 
+## Clé du rendu
+
+`development_content(json)` : ce qui est développé seulement (`current` de l'original et de
+chaque version), pour la clé de cache du rendu (`develop::render_stamp`) : une note posée
+dans Greycard (`meta`, `meta_at`, révisions, compteurs) ou un export (`last_export`) ne le
+rend pas « à refaire » (retour du 05/12/2026).
+
 ## Notes
 
 `parse` / `read` : le bloc `meta` (`rating` 0 à 5, `flag` `"pick"` / `"reject"`, `label`

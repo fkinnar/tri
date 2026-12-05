@@ -47146,6 +47146,64 @@ mod tests {
     }
 
     #[test]
+    fn a_rating_set_in_greycard_shows_up_by_itself() {
+        // Retour du 05/12/2026 : une note changée dans Greycard (son `.gcd`) ne se voyait
+        // sur la vignette du développement qu'en rouvrant le dossier, et le rendu
+        // devenait « à refaire ».
+        let (mut h, dir) = harness();
+        h.state_mut().settings.watch.interval_ms = 20;
+        h.run_steps(3);
+        let photos = dir.path().join("photos");
+        let gcd = photos.join("img0.jpg.gcd");
+        let rated = |stars: u8| {
+            format!(
+                r#"{{"meta": {{"rating": {stars}, "flag": "none", "label": "none"}}, "current": {{"light": {{"exposure": 0.5}}, "version": 10}}, "saved": {stars}}}"#
+            )
+        };
+        std::fs::write(&gcd, rated(2)).unwrap();
+        h.state_mut().set_developers(
+            tri::develop::Developers::none()
+                .with(Arc::new(FakeDeveloper(tri::develop::Engine::Greycard))),
+        );
+        h.state_mut().reload_folder(None);
+        run_until(&mut h, |app| app.loading.is_none());
+        let dev = photos.join("img0@gc.jpg");
+        assert!(
+            h.state().files.iter().any(|f| f.path == dev),
+            "développement listé"
+        );
+        let wait = |h: &mut Harness<'static, TriApp>, stars: u8| {
+            for _ in 0..250 {
+                h.run_steps(1);
+                if h.state().folder.notes.notes(&dev).stars == stars {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            false
+        };
+        assert!(wait(&mut h, 2), "lu dans le .gcd");
+        let file = tri::media::MediaFile {
+            path: dev.clone(),
+            kind: tri::media::MediaKind::Flat,
+        };
+        let level = Level::Developed(tri::develop::Engine::Greycard);
+        let settings = h.state().engine.as_ref().unwrap().preview;
+        let before = tri::preview::stamp(&file, level, &settings);
+        std::thread::sleep(Duration::from_millis(30));
+        std::fs::write(&gcd, rated(4)).unwrap();
+        assert!(
+            wait(&mut h, 4),
+            "changé dans Greycard : la vignette du développement suit"
+        );
+        assert_eq!(
+            tri::preview::stamp(&file, level, &settings),
+            before,
+            "une note ne refait pas le rendu"
+        );
+    }
+
+    #[test]
     fn changes_made_elsewhere_show_up_by_themselves() {
         let (mut h, dir) = harness();
         h.state_mut().settings.watch.interval_ms = 20;

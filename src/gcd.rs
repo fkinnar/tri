@@ -93,6 +93,34 @@ pub fn has_meta(json: &str) -> bool {
     object(json).is_ok_and(|m| matches!(m.get("meta"), Some(Value::Object(_))))
 }
 
+/// Ce qui décrit le développement dans le contenu `json` d'un `.gcd`, pour la clé de
+/// cache du rendu : l'état en cours de l'original et de chaque version (`current`), sans
+/// les notes (`meta`, `meta_at`), les exports, les révisions ni les compteurs (retour du
+/// 05/12/2026 : une note posée dans Greycard rendait le développement « à refaire »).
+/// `None` si le JSON est illisible.
+pub fn development_content(json: &str) -> Option<String> {
+    let map = object(json).ok()?;
+    let versions: Vec<Value> = map
+        .get("versions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|v| {
+            serde_json::json!({
+                "id": v.get("id"),
+                "current": v.get("line").and_then(|l| l.get("current")),
+            })
+        })
+        .collect();
+    Some(
+        serde_json::json!({
+            "current": map.get("current"),
+            "versions": versions,
+        })
+        .to_string(),
+    )
+}
+
 /// Notes du sidecar `path`.
 pub fn read(path: &Path) -> io::Result<Notes> {
     parse(&std::fs::read_to_string(path)?)
@@ -237,6 +265,21 @@ mod tests {
             r#"{"versions": [{"id": "ab", "name": "V", "line": {}}]}"#
         ));
         assert!(!is_development("pas du json"));
+    }
+
+    #[test]
+    fn a_rating_does_not_change_what_is_developed() {
+        // Retour du 05/12/2026 : noter dans Greycard rendait le rendu « à refaire ».
+        let rated = r#"{"meta": {"rating": 5}, "meta_at": {"rating": "2"}, "saved": 4, "revisions": ["b"], "current": {"light": {"exposure": -0.1}, "version": 10}}"#;
+        assert_eq!(
+            development_content(DEVELOPED).map(|c| c.contains("exposure")),
+            Some(true)
+        );
+        let base = r#"{"meta": {"rating": 3}, "saved": 3, "current": {"light": {"exposure": -0.1}, "version": 10}}"#;
+        assert_eq!(development_content(rated), development_content(base));
+        let edited = base.replace("-0.1", "0.4");
+        assert_ne!(development_content(&edited), development_content(base));
+        assert_eq!(development_content("pas du json"), None);
     }
 
     #[test]

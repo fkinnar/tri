@@ -1548,6 +1548,14 @@ pub fn render_stamp(sidecar: &Path) -> String {
             .ok()
             .map(|text| crate::pp3::development_content(&text).into_bytes())
             .unwrap_or(bytes)
+    } else if extension("gcd") {
+        // Greycard : ce qui est développé seulement (`current`), pas les notes ni les
+        // exports qu'il y range (retour du 05/12/2026).
+        String::from_utf8(bytes.clone())
+            .ok()
+            .and_then(|text| crate::gcd::development_content(&text))
+            .map(String::into_bytes)
+            .unwrap_or(bytes)
     } else if extension("rrdata") {
         // RapidRAW : les réglages seuls (`adjustments`) ; la note, le drapeau et les
         // étiquettes que `tri` y écrit ne refont pas le rendu (retour du 31/10/2026 :

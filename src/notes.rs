@@ -1058,9 +1058,19 @@ impl NoteBook {
                         .entries
                         .get(*image)
                         .is_some_and(|e| e.sidecars.iter().any(|s| sidecars.contains(s)));
-                    own || stems
-                        .iter()
-                        .any(|s| Some(s) == name.as_ref() || Some(s) == stem.as_ref())
+                    // Un développement (`IMG@gc.RAF`) : d'après le nom de sa photo
+                    // (retour du 05/12/2026 : une note posée dans Greycard ne se voyait
+                    // sur la vignette du développement qu'en rouvrant le dossier).
+                    let photo = crate::developments::get(image).map(|d| d.photo);
+                    let (photo_name, photo_stem) = match &photo {
+                        Some(p) => (lower(p.file_name()), lower(p.file_stem())),
+                        None => (None, None),
+                    };
+                    own || stems.iter().any(|s| {
+                        [&name, &stem, &photo_name, &photo_stem]
+                            .into_iter()
+                            .any(|n| n.as_ref() == Some(s))
+                    })
                 })
                 .cloned()
                 .collect();

@@ -24,6 +24,13 @@ own: `version`, `process`, `placed_under`, `lift`, the learned denoiser's streng
 lens turned off (greycard's own rule, `is_default_edit`), and the "stop marker"
 `"history":[{"version":10}]` of older builds.
 
+## Render key
+
+`development_content(json)`: what is developed only (`current` of the original and of each
+version), for the render's cache key (`develop::render_stamp`): a rating set in Greycard
+(`meta`, `meta_at`, revisions, counters) or an export (`last_export`) does not make it "to
+redo" (2026-12-05 feedback).
+
 ## Ratings
 
 `parse` / `read`: the `meta` block (`rating` 0 to 5, `flag` `"pick"` / `"reject"`,
