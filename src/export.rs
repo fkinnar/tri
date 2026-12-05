@@ -941,7 +941,7 @@ pub fn export(
         let first = report.written.len();
         {
             // Un seul darktable-cli à la fois (même configuration que les rendus).
-            let _turn = crate::develop::darktable_turn(&AtomicBool::new(false));
+            let _turn = crate::develop::develop_turn(&AtomicBool::new(false));
             run(cmd, &dir, &mut report)?;
         }
         if pattern.is_none() {
@@ -967,7 +967,7 @@ pub fn export(
         ];
         let mut cmd = dt.cli.command_with_access(&read, &[&dir, &dt.config_dir]);
         cmd.arg(&clone.photo).arg(&clone.sidecar).arg(out);
-        let _turn = crate::develop::darktable_turn(&AtomicBool::new(false));
+        let _turn = crate::develop::develop_turn(&AtomicBool::new(false));
         run(cmd, &dir, &mut report)?;
     }
     if report.written.is_empty() && !errors.is_empty() {
@@ -1857,6 +1857,10 @@ fn rapidraw_one(
     cancel: &AtomicBool,
 ) -> Result<Vec<PathBuf>, DevelopError> {
     let failed = |e: &dyn std::fmt::Display| DevelopError::Failed(Engine::RapidRaw, e.to_string());
+    // Un seul rendu de développement à la fois, rendus et exports confondus.
+    let Some(_turn) = crate::develop::develop_turn(cancel) else {
+        return Err(DevelopError::Cancelled);
+    };
     let development = crate::developments::get(image);
     let photo = development.as_ref().map_or(image, |d| d.photo.as_path());
     // Une copie virtuelle : RapidRAW n'exporte que la photo, ses réglages à elle lui sont
