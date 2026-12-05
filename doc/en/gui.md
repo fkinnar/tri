@@ -1900,7 +1900,7 @@ Idea noted for later: a number after a sequence (`<leader> m 200`: loupe at 200 
 | `core.view.pan_up` / `pan_down` | Shift+Up arrow / down | Shift+k / Shift+j |
 | `core.view.back` | Esc | Esc |
 | `core.app.help` | F1, ? | F1, ? |
-| `core.app.quit` | qq | ZZ (Shift+Z twice), `:q` |
+| `core.app.quit` | Ctrl+Q (and the system's Cmd+Q on macOS) | ZZ (Shift+Z twice), `:q` |
 | `core.file.copy` / `core.file.move` | Ctrl+C / Ctrl+X | y / Ctrl+X |
 | `core.file.copy_stack` / `delete_stack` | Ctrl+Shift+C / Shift+Delete | y) / d) |
 | `core.stack.first` / `core.stack.last` | Shift+Home / Shift+End | ( / ) |

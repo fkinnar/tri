@@ -3557,11 +3557,13 @@ mod tests {
     }
 
     #[test]
-    fn vim_quits_with_zz_and_classic_with_qq() {
-        // 05/12/2026 : `q q` n'a rien de vim ; Z Z (Maj+Z deux fois), comme dans vim.
+    fn vim_quits_with_zz_and_classic_with_ctrl_q() {
+        // 05/12/2026 : `q q` n'avait rien de vim ni de classique ; Z Z (Maj+Z deux fois)
+        // comme dans vim, Ctrl+Q comme ailleurs (Cmd+Q, celui du système, sur macOS).
         let zz = keys_spec(&parse_keys("Shift+z Shift+z").unwrap());
         assert_eq!(vim().specs_for(Action::Quit), [zz]);
-        assert_eq!(Keymap::default().specs_for(Action::Quit), ["q q"]);
+        let ctrl_q = keys_spec(&parse_keys("Ctrl+q").unwrap());
+        assert_eq!(Keymap::default().specs_for(Action::Quit), [ctrl_q]);
         let both = Keymap::from_profiles(&[Profile::Classic, Profile::Vim]);
         assert_eq!(both.specs_for(Action::Quit).len(), 2);
         let mut seq = Sequencer::new(Duration::from_secs(1));

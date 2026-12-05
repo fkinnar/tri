@@ -482,8 +482,9 @@ loupe = "none"
 # Arrows, Home / End, Page Up / Page Down; Shift + arrows in a zoomed image.
 # Command palette (find an action or a setting and run it): Cmd+Shift+P, as in VS Code.
 "core.app.palette" = ["Cmd+Shift+p"]
-# Quit: "q q" ("q" alone quit too quickly, issue #244).
-"core.app.quit" = ["q q"]
+# Quit: Ctrl+Q, as in most applications on Linux and Windows (on macOS, Cmd+Q is the
+# system's and quits too; Alt+F4 is the system's, it closes the window).
+"core.app.quit" = ["Ctrl+q"]
 "core.nav.prev" = ["Left"]
 "core.nav.next" = ["Right"]
 "core.nav.up" = ["Up"]
@@ -688,7 +689,6 @@ loupe = "none"
 "f" = "filters"
 "(" = "stack-open"
 ")" = "stack-close"
-"q" = "quit"
 "Shift+z" = "quit"
 "g" = "go"
 "y" = "copy"

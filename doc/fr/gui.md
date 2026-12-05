@@ -2012,7 +2012,7 @@ Idée notée pour plus tard : un nombre après une séquence (`<leader> m 200` :
 | `core.view.pan_up` / `pan_down` | Maj+Flèche haut / bas | Maj+k / Maj+j |
 | `core.view.back` | Échap | Échap |
 | `core.app.help` | F1, ? | F1, ? |
-| `core.app.quit` | qq | ZZ (Maj+Z deux fois), `:q` |
+| `core.app.quit` | Ctrl+Q (et Cmd+Q du système sur macOS) | ZZ (Maj+Z deux fois), `:q` |
 | `core.file.copy` / `core.file.move` | Ctrl+C / Ctrl+X | y / Ctrl+X |
 | `core.file.copy_stack` / `delete_stack` | Ctrl+Maj+C / Maj+Suppr | y) / d) |
 | `core.stack.first` / `core.stack.last` | Maj+Début / Maj+Fin | ( / ) |
