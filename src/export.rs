@@ -925,7 +925,9 @@ pub fn export(
         }
     }
     for (dir, group) in by_dir {
-        let mut cmd = dt.cli.command();
+        // Flatpak : les dossiers des images et celui de la sortie (05/12/2026).
+        let read: Vec<&Path> = group.iter().map(|i| i.parent().unwrap_or(i)).collect();
+        let mut cmd = dt.cli.command_with_access(&read, &[&dir, &dt.config_dir]);
         for image in &group {
             cmd.arg("--import").arg(image);
         }
@@ -958,8 +960,12 @@ pub fn export(
                 continue;
             }
         };
-        let mut cmd = dt.cli.command();
         let dir = out.parent().map(Path::to_path_buf).unwrap_or_default();
+        let read = [
+            clone.photo.parent().unwrap_or(&clone.photo),
+            clone.sidecar.parent().unwrap_or(&clone.sidecar),
+        ];
+        let mut cmd = dt.cli.command_with_access(&read, &[&dir, &dt.config_dir]);
         cmd.arg(&clone.photo).arg(&clone.sidecar).arg(out);
         let _turn = crate::develop::darktable_turn(&AtomicBool::new(false));
         run(cmd, &dir, &mut report)?;
@@ -1869,7 +1875,9 @@ fn rapidraw_one(
     let log = tmp.join(format!("render-{i}.log"));
     // Messages dans un fichier plutôt qu'un tube : un programme bavard ne bloque pas.
     let messages = std::fs::File::create(&log).map_err(|e| failed(&e))?;
-    let mut command = rr.cli.command();
+    let mut command = rr
+        .cli
+        .command_with_access(&[photo.parent().unwrap_or(photo)], &[tmp]);
     command.arg("export").arg(photo);
     if let Some(file) = &adjustments {
         command.arg("--adjustments").arg(file);

@@ -45,9 +45,12 @@ choice: someone working in darktable who tries another software sets
   org.darktable.Darktable` (`Cli`: program and arguments placed before `tri`'s);
   `"flatpak"` selects it outright. Observed on 2026-10-19 on Linux Mint: the Software
   Manager installs darktable as a Flatpak, with no `darktable-cli` in the `PATH` (and its
-  exported launcher opens the interface, not `darktable-cli`). The Flatpak must be able to
-  read `tri`'s images and cache (home folder): to be checked for images outside the home
-  folder.
+  exported launcher opens the interface, not `darktable-cli`). The Flatpak gets, at each
+  launch, the access its render needs (`Cli::command_with_access`, 2026-12-05: `flatpak
+  run --filesystem=<photo's folder>:ro --filesystem=<output>`): RapidRAW as a Flatpak,
+  without access to the home folder, only sees a folder opened in its interface through
+  the document portal (`/run/user/…/doc/…`) and answered "Source path does not exist".
+  The same for darktable, RawTherapee, ART and the exports.
 - `darktable_sidecar(image)`: `IMAGE.RAF.xmp`, **only if it describes a development**
   (`developments::is_darktable`: a non-empty history, `darktable:history_end` > 0).
   Revised on 2026-10-31: an image imported into darktable without edits is no longer

@@ -44189,9 +44189,16 @@ mod tests {
         };
         use tri::develop::Engine;
         assert_eq!(available(&h), [Engine::RapidRaw, Engine::RawTherapee]);
-        // Sans les sous-dossiers : celui du dossier seul.
+        // Sans les sous-dossiers : celui du dossier seul. Attendre la case décochée et la
+        // nouvelle recherche finie (CI Windows du 05/12/2026 : l'ancien résultat était lu
+        // avant que le clic soit pris en compte).
         click_settled(&mut h, &t!("remove-sidecars-below"));
-        run_until(&mut h, searched);
+        run_until(&mut h, |app| {
+            matches!(&app.file_dialog,
+                Some(crate::files::FileDialog::RemoveSidecars(r))
+                    if r.found.is_some()
+                        && matches!(r.scope, crate::files::RemoveScope::Folder { below: false, .. }))
+        });
         h.run_steps(2);
         assert_eq!(found(&h).map(|f| f.1), Some(1));
         click_settled(&mut h, &t!("remove-sidecars-go"));
