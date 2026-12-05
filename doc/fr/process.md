@@ -20,3 +20,15 @@ revient tout de suite. Vu sur les faux outils des tests (CI Ubuntu, 11/11/2026, 
 `rawtherapee_and_art_export_into_a_folder_then_tri_shrinks`) ; possible aussi pour un
 outil tout juste installé ou extrait d'une AppImage. Test :
 `a_busy_executable_is_launched_once_freed`.
+
+## Priorité basse des rendus (05/12/2026)
+
+`background(command)` fait tourner un rendu ou un export par un logiciel de développement
+avec une priorité basse (`[develop] nice`, 10 par défaut ; 0 : normale) : `setpriority`
+avant `exec` sous macOS et Linux, plus la priorité d'entrées-sorties la plus basse de la
+classe « best effort » sous Linux (`ioprio_set`) ; « en dessous de la normale » sous
+Windows. Retour de l'utilisateur : sur une petite machine Linux, un développement en fond
+figeait tout. Le rendu ne ralentit pas quand la machine est libre ; la priorité ne
+protège pas d'un manque de mémoire (un seul rendu à la fois, déjà). Seulement les rendus
+et les exports (`develop::Cli::command_with_access`), jamais l'ouverture de l'interface
+d'un logiciel.

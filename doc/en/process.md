@@ -18,3 +18,14 @@ writing, until its `exec`. `spawn` then tries again up to 5 times, waiting 5 ms,
 fake tools (Ubuntu CI, 2026-11-11, test
 `rawtherapee_and_art_export_into_a_folder_then_tri_shrinks`); possible too for a tool just
 installed or extracted from an AppImage. Test: `a_busy_executable_is_launched_once_freed`.
+
+## Low priority for renders (2026-12-05)
+
+`background(command)` runs a render or an export by a development software with a low
+priority (`[develop] nice`, 10 by default; 0: normal): `setpriority` before `exec` on
+macOS and Linux, plus the lowest I/O priority of the "best effort" class on Linux
+(`ioprio_set`); "below normal" on Windows. User feedback: on a small Linux machine, a
+background development froze everything. The render is not slower on an idle machine;
+the priority does not protect from a lack of memory (one render at a time, already).
+Only renders and exports (`develop::Cli::command_with_access`), never opening a
+software's interface.
