@@ -34,6 +34,13 @@ Après une écriture par `tri` (noter, annuler, trancher), ce qu'il vient d'écr
 (`notes::remember`) : une source restée en retard (l'image, non réécrite) n'est pas un
 désaccord.
 
+**Le `.gcd` de Greycard, nouvelle source** (05/12/2026) : une source que la mémoire ne
+connaît pas et qui n'est pas d'accord est en principe à trancher (un logiciel crée parfois
+son sidecar avec 0 étoile en ouvrant la photo, comme RawTherapee). Exception : le `.gcd`
+de Greycard (devenu une source après coup, et qui ne porte un bloc `meta` que si l'on a
+noté la photo chez lui) modifié **après** toutes les sources retenues est un changement
+comme un autre.
+
 **Une seule couleur** (retour du 22/11/2026) : le `.rrdata` de RapidRAW (et le `.gcd` de
 Greycard, #624) ne garde qu'une
 couleur. S'il porte l'une des couleurs connues (la mémoire, ou la source qui en a le

@@ -32,6 +32,12 @@ with the file's date and size ([`Stamp`]), and the ratings it settled on. On rea
 After a write by `tri` (rating, undo, resolving), what it just wrote is authoritative
 (`notes::remember`): a source left behind (the image, not rewritten) is no disagreement.
 
+**Greycard's `.gcd`, a new source** (2026-12-05): a source the memory does not know and
+that disagrees is in principle to be settled (a software sometimes creates its sidecar
+with 0 stars when opening the photo, like RawTherapee). Exception: Greycard's `.gcd`
+(a source added afterwards, which carries a `meta` block only if the photo was rated in
+Greycard) modified **after** every remembered source is a change like any other.
+
 **A single colour** (feedback of 2026-11-22): RapidRAW's `.rrdata` (and Greycard's `.gcd`,
 #624) keeps only one colour.
 If it carries one of the known colours (the memory, or the source with the most), it is

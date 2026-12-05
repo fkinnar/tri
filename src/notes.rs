@@ -2145,6 +2145,42 @@ mod tests {
     }
 
     #[test]
+    fn a_greycard_development_shows_the_rating_set_in_greycard() {
+        // Retour du 05/12/2026 : photo à 5 (le `.gcd`), son développement Greycard à 4 (le
+        // XMP de darktable). Cas réel : XMP darktable, `.gcd` développé et noté.
+        let dir = tempfile::tempdir().unwrap();
+        let raw = dir.path().join("DSCF7115.RAF");
+        std::fs::write(&raw, b"raw").unwrap();
+        let four = Notes {
+            stars: 4,
+            ..Notes::default()
+        };
+        xmp::write(&raw, &four, Convention::Darktable).unwrap();
+        let gcd = dir.path().join("DSCF7115.RAF.gcd");
+        let rated = |stars: u8| {
+            format!(
+                r#"{{"current": {{"bw": {{"enabled": true}}, "process": 4, "version": 10}}, "meta": {{"rating": {stars}, "flag": "none", "label": "none", "keywords": [], "title": "", "caption": ""}}, "saved": 10}}"#
+            )
+        };
+        std::fs::write(&gcd, rated(4)).unwrap();
+        let files = crate::media::scan(dir.path(), 1).unwrap();
+        let dev = files
+            .iter()
+            .find(|f| f.path.to_string_lossy().contains("@gc"))
+            .expect("développement Greycard")
+            .path
+            .clone();
+        let book = NoteBook::load_files(&files, Convention::Darktable);
+        assert_eq!((book.notes(&raw).stars, book.notes(&dev).stars), (4, 4));
+        // Noté 5 dans Greycard.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&gcd, rated(5)).unwrap();
+        let book = NoteBook::load_files(&files, Convention::Darktable);
+        assert_eq!(book.notes(&raw).stars, 5, "la photo");
+        assert_eq!(book.notes(&dev).stars, 5, "son développement Greycard");
+    }
+
+    #[test]
     fn a_sidecar_reread_in_the_background_never_undoes_a_newer_rating() {
         // Relecture des XMP modifiés ailleurs, hors du fil de l'interface : préparée, lue en
         // fond, appliquée. Une image notée dans `tri` pendant la lecture garde sa note.

@@ -343,7 +343,16 @@ pub fn reconcile(
     let mut merged = before.clone();
     let mut conflicts: Vec<Field> = Vec::new();
     let mut from: Vec<String> = Vec::new();
-    // Changements de chaque source connue ; désaccords des sources inconnues.
+    // Changements de chaque source connue ; désaccords des sources inconnues, sauf le
+    // `.gcd` de Greycard modifié après tout ce qui est retenu (retour du 05/12/2026 : devenu
+    // une source après coup, noté chez lui depuis la dernière lecture de `tri`) : un
+    // changement comme un autre. Pas pour les autres : un logiciel crée parfois son
+    // sidecar avec 0 étoile en ouvrant la photo (RawTherapee), à demander.
+    let latest_seen = memory.sources.values().map(|s| s.stamp.modified).max();
+    let newer = |source: &Source| {
+        source.name.to_ascii_lowercase().ends_with(".gcd")
+            && latest_seen.is_some_and(|t| source.stamp.modified > t)
+    };
     for atom in Atom::all() {
         let mut changed: Vec<(Value, &str)> = Vec::new();
         let mut unknown = false;
@@ -360,7 +369,11 @@ pub fn reconcile(
                 }
                 None => {
                     if !source.silent && now != atom.of(&before) {
-                        unknown = true;
+                        if newer(source) {
+                            changed.push((now, &source.name));
+                        } else {
+                            unknown = true;
+                        }
                     }
                 }
             }
@@ -675,6 +688,44 @@ mod tests {
             notes: n.clone(),
             silent: false,
         }
+    }
+
+    #[test]
+    fn a_new_source_changed_after_everything_remembered_is_a_change() {
+        // Retour du 05/12/2026 : le `.gcd` de Greycard devient une source ; la mémoire ne le
+        // connaît pas encore. Noté 5 dans Greycard après tout ce que tri a lu : la note
+        // change, pas un conflit. Plus ancien que ce qui est retenu : un désaccord, à
+        // trancher (comme avant). Un autre sidecar nouveau et plus récent : à trancher
+        // aussi (RawTherapee crée le sien à 0 étoile en ouvrant la photo).
+        let four = notes(4, Flag::None, &[]);
+        let five = notes(5, Flag::None, &[]);
+        let memory = Remembered::agreed(&four, &[source("a.RAF.xmp", 10, &four)]);
+        let (shown, outcome, _) = reconcile(
+            Some(&memory),
+            &[
+                source("a.RAF.xmp", 10, &four),
+                source("a.RAF.gcd", 20, &five),
+            ],
+        );
+        assert_eq!(shown.stars, 5, "{outcome:?}");
+        assert!(matches!(outcome, Outcome::Merged { .. }), "{outcome:?}");
+        let (shown, outcome, _) = reconcile(
+            Some(&memory),
+            &[
+                source("a.RAF.xmp", 10, &four),
+                source("a.RAF.gcd", 5, &five),
+            ],
+        );
+        assert_eq!(shown.stars, 4);
+        assert!(matches!(outcome, Outcome::Conflict(_)), "{outcome:?}");
+        let (_, outcome, _) = reconcile(
+            Some(&memory),
+            &[
+                source("a.RAF.xmp", 10, &four),
+                source("a.RAF.pp3", 20, &five),
+            ],
+        );
+        assert!(matches!(outcome, Outcome::Conflict(_)), "{outcome:?}");
     }
 
     #[test]
