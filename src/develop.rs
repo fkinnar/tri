@@ -1049,14 +1049,37 @@ impl Greycard {
             .map_err(|e| failed(&e))?
             .join("settings");
         std::fs::create_dir_all(&config).map_err(|e| failed(&e))?;
-        let photo =
-            crate::developments::get(image).map_or_else(|| image.to_path_buf(), |d| d.photo);
+        let development = crate::developments::get(image);
+        let photo = development
+            .as_ref()
+            .map_or_else(|| image.to_path_buf(), |d| d.photo.clone());
+        // Une version (05/12/2026) : choisie par un nom propre, posé sur la copie de travail.
+        let version = development.and_then(|d| match d.copy {
+            crate::developments::Copy::Virtual(id) => Some(id),
+            _ => None,
+        });
         let result = (|| {
             let staged = Greycard::stage(&stage, &photo, sidecar).map_err(|e| failed(&e))?;
+            let version_name = match &version {
+                Some(id) => {
+                    let mut gcd = staged.clone().into_os_string();
+                    gcd.push(".");
+                    gcd.push(crate::gcd::EXTENSION);
+                    let text = std::fs::read_to_string(&gcd).map_err(|e| failed(&e))?;
+                    let (text, name) = crate::gcd::select_version(&text, id)
+                        .ok_or_else(|| failed(&crate::t!("develop-greycard-no-version")))?;
+                    std::fs::write(&gcd, text).map_err(|e| failed(&e))?;
+                    Some(name)
+                }
+                None => None,
+            };
             let export = stage.join(name);
             let log = stage.join("render.log");
             let messages = std::fs::File::create(&log).map_err(|e| failed(&e))?;
             let mut command = self.export_command(&staged, &export, side, &config);
+            if let Some(name) = &version_name {
+                command.args(["--version-name", name]);
+            }
             command
                 .stdin(Stdio::null())
                 .stdout(messages.try_clone().map_err(|e| failed(&e))?)
@@ -3622,6 +3645,52 @@ Failed to load module: /usr/lib/x86_64-linux-gnu/gio/modules/libgvfsdbus.so
             .map(|e| e.file_name())
             .collect();
         assert_eq!(left, [std::ffi::OsString::from("settings")], "{left:?}");
+    }
+
+    /// Rendu réel d'une version (05/12/2026) : l'original à -1 IL, la version à +1 IL ;
+    /// la version rendue est la plus claire.
+    #[test]
+    #[ignore]
+    fn greycard_renders_a_version_with_its_own_edit() {
+        let cli = find_greycard("auto").expect("greycard installé");
+        let original = PathBuf::from(std::env::var("TRI_TEST_RAW").expect("RAW de test"));
+        let dir = tempfile::tempdir().unwrap();
+        let raw = dir.path().join(original.file_name().unwrap());
+        std::fs::copy(&original, &raw).unwrap();
+        let [sidecar, _] = crate::gcd::paths(&raw);
+        let gcd = r#"{"floors": {"read": 10, "write": 10}, "current": {"light": {"exposure": -1.0}, "process": 1, "version": 10}, "versions": [{"id": "0123456789abcdef", "name": "Bright", "made": 1796400000, "line": {"current": {"light": {"exposure": 1.0}, "process": 1, "version": 10}}}], "saved": 1}"#;
+        std::fs::write(&sidecar, gcd).unwrap();
+        let name = raw.file_name().unwrap().to_string_lossy().to_lowercase();
+        let found = crate::developments::find(
+            &raw,
+            &[format!("{name}.gcd")],
+            &|_| false,
+            &|_| false,
+            &|_| false,
+            &|_| false,
+            &|g| crate::gcd::file_lines(g),
+        );
+        assert_eq!(found.len(), 2);
+        crate::developments::set_for(&raw, &found);
+        let gc = Greycard {
+            cli,
+            work_dir: dir.path().join("work"),
+        };
+        let mean = |d: &crate::developments::Development, n: &str| {
+            let out = dir.path().join(n);
+            Developer::render(&gc, &d.path(), &sidecar, &out, 600, &AtomicBool::new(false))
+                .unwrap();
+            let img = image::open(&out).unwrap().to_luma8();
+            img.pixels().map(|p| p.0[0] as f64).sum::<f64>() / img.len() as f64
+        };
+        let (main, version) = (mean(&found[0], "main.jpg"), mean(&found[1], "version.jpg"));
+        assert!(version > main + 20.0, "version {version} / original {main}");
+        assert_eq!(
+            std::fs::read_to_string(&sidecar).unwrap(),
+            gcd,
+            "sidecar intact"
+        );
+        crate::developments::set_for(&raw, &[]);
     }
 
     /// Rendu réel : seulement si darktable est installé et `TRI_TEST_DARKTABLE_RAW` désigne

@@ -164,6 +164,30 @@ fn became_development(sidecar: &Path, images: &HashMap<PathBuf, Stamp>) -> Optio
     if !images.contains_key(&photo) {
         return None;
     }
+    // Greycard (05/12/2026) : l'original et ses versions dans un seul `.gcd` ; une version
+    // ajoutée, retirée ou renommée dans Greycard change la liste.
+    if engine == Engine::Greycard {
+        use crate::developments::Copy;
+        let now: Vec<(Copy, Option<String>)> = crate::gcd::file_lines(sidecar)
+            .into_iter()
+            .map(|line| match line {
+                None => (Copy::Main, None),
+                Some((id, name)) => {
+                    let name = name.trim().to_string();
+                    (Copy::Virtual(id), (!name.is_empty()).then_some(name))
+                }
+            })
+            .collect();
+        let known: Vec<(Copy, Option<String>)> = crate::developments::of(&photo)
+            .into_iter()
+            .filter(|d| d.engine == Engine::Greycard)
+            .map(|d| {
+                let name = d.version_name();
+                (d.copy, name)
+            })
+            .collect();
+        return (now != known).then_some(photo);
+    }
     let known = crate::developments::Development {
         engine,
         copy: crate::developments::Copy::Main,
@@ -614,6 +638,60 @@ mod tests {
             [d.join("A.RAF")],
             "retouché : un développement de plus"
         );
+    }
+
+    #[test]
+    fn a_version_made_or_renamed_in_greycard_reloads_its_photo() {
+        // 05/12/2026 : versions dans le même `.gcd` ; ajoutée ou renommée, la liste des
+        // développements de la photo est relue ; une note posée, non.
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let photo = d.join("V.RAF");
+        std::fs::write(&photo, b"x").unwrap();
+        let gcd = d.join("V.RAF.gcd");
+        let main = r#"{"current": {"light": {"exposure": 1}, "version": 10}, "saved": 1"#;
+        std::fs::write(&gcd, format!("{main}}}")).unwrap();
+        let register = || {
+            let names = vec!["v.raf.gcd".to_string()];
+            let found = crate::developments::find(
+                &photo,
+                &names,
+                &|_| false,
+                &|_| false,
+                &|_| false,
+                &|_| false,
+                &|g| crate::gcd::file_lines(g),
+            );
+            crate::developments::set_for(&photo, &found);
+        };
+        register();
+        let step = |content: String| {
+            let before = Snapshot::of(d).unwrap();
+            std::fs::write(&gcd, content).unwrap();
+            before.changes(&Snapshot::of(d).unwrap()).images
+        };
+        assert!(
+            step(format!(r#"{main}, "meta": {{"rating": 4}}}}"#)).is_empty(),
+            "une note"
+        );
+        let version = |name: &str| {
+            format!(
+                r#"{main}, "versions": [{{"id": "0123456789abcdef", "name": "{name}", "line": {{}}}}]}}"#
+            )
+        };
+        assert_eq!(
+            step(version("Warm")),
+            std::slice::from_ref(&photo),
+            "une version de plus"
+        );
+        register();
+        assert!(step(version("Warm") + " ").is_empty(), "rien de changé");
+        assert_eq!(
+            step(version("Cool")),
+            std::slice::from_ref(&photo),
+            "renommée"
+        );
+        crate::developments::set_for(&photo, &[]);
     }
 
     #[test]

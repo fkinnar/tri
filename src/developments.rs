@@ -23,7 +23,8 @@ pub enum Copy {
     Main,
     /// Un clone darktable, par numéro (`IMG_01.RAF.xmp`).
     Clone(u32),
-    /// Une copie virtuelle RapidRAW, par identifiant (`IMG.RAF.c33b94.rrdata`).
+    /// Une copie virtuelle RapidRAW, par identifiant (`IMG.RAF.c33b94.rrdata`), ou une
+    /// version Greycard (identifiant de 16 chiffres hexadécimaux, dans le `.gcd` partagé).
     Virtual(String),
 }
 
@@ -38,6 +39,32 @@ pub struct Development {
     pub photo: PathBuf,
     /// Son sidecar : réglages et notes.
     pub sidecar: PathBuf,
+}
+
+/// Noms des versions Greycard (« Warm »), par chemin propre : lus au parcours du dossier
+/// avec le `.gcd`, pour les montrer sans relire le fichier à chaque image dessinée.
+static VERSION_NAMES: std::sync::LazyLock<std::sync::Mutex<HashMap<PathBuf, String>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn name_version(development: &Development, name: &str) {
+    if let Ok(mut names) = VERSION_NAMES.lock() {
+        names.insert(development.path(), name.trim().to_string());
+    }
+}
+
+impl Development {
+    /// Le nom d'une version Greycard (« Warm »), s'il en a un.
+    pub fn version_name(&self) -> Option<String> {
+        if self.engine != Engine::Greycard || self.copy == Copy::Main {
+            return None;
+        }
+        VERSION_NAMES
+            .lock()
+            .ok()?
+            .get(&self.path())
+            .filter(|n| !n.is_empty())
+            .cloned()
+    }
 }
 
 /// Séparateur du nom propre d'un développement (`IMG@dt.RAF`) : accepté par tous les
@@ -99,15 +126,21 @@ impl Development {
     /// XMP). Le développement principal darktable partage son XMP avec la photo (notes) :
     /// `None`, voir [`Development::removal`].
     pub fn own_file(&self) -> Option<&Path> {
-        // greycard : son `.gcd` ne porte que lui (les notes de `tri` sont dans le XMP).
-        (self.copy != Copy::Main || self.notes_in_rrdata() || self.engine == Engine::Greycard)
-            .then_some(self.sidecar.as_path())
+        // Greycard : son `.gcd` porte l'original et toutes ses versions : à l'original seul
+        // (supprimé, les versions partent avec) ; une version n'a pas de fichier à elle.
+        if self.engine == Engine::Greycard {
+            return (self.copy == Copy::Main).then_some(self.sidecar.as_path());
+        }
+        (self.copy != Copy::Main || self.notes_in_rrdata()).then_some(self.sidecar.as_path())
     }
 
     /// Ce que supprimer ce développement touche.
     pub fn removal(&self) -> Removal<'_> {
         match self.own_file() {
             Some(file) => Removal::File(file),
+            // Une version Greycard : retirée dans Greycard (`tri` ne réécrit pas sa liste de
+            // versions, que Greycard fusionne entre machines).
+            None if self.engine == Engine::Greycard => Removal::Keep,
             None => Removal::Strip(&self.sidecar),
         }
     }
@@ -124,6 +157,8 @@ pub enum Removal<'a> {
     File(&'a Path),
     /// XMP à réécrire sans le développement.
     Strip(&'a Path),
+    /// Rien : une version Greycard, à retirer dans Greycard.
+    Keep,
 }
 
 /// Un sidecar réécrit sur place, et de quoi revenir en arrière ([`Rewrite::revert`], pour
@@ -421,7 +456,7 @@ pub fn find(
     is_darktable: &dyn Fn(&Path) -> bool,
     is_rapidraw: &dyn Fn(&Path) -> bool,
     is_profile: &dyn Fn(&Path) -> bool,
-    is_greycard: &dyn Fn(&Path) -> bool,
+    greycard_lines: &dyn Fn(&Path) -> Vec<crate::gcd::Line>,
 ) -> Vec<Development> {
     let Some(name) = photo.file_name().map(|n| n.to_string_lossy().into_owned()) else {
         return Vec::new();
@@ -446,15 +481,26 @@ pub fn find(
         format!("{lower}.{}", crate::gcd::EXTENSION),
         format!("{}/{lower}.{}", crate::gcd::FOLDER, crate::gcd::EXTENSION),
     ];
+    // Ses versions (05/12/2026) : un développement chacune, par identifiant, après
+    // l'original s'il est retouché ([`crate::gcd::lines`]).
     if names.iter().any(|f| gcd_names.contains(&f.to_lowercase()))
         && let Some(gcd) = crate::gcd::find(photo)
-        && is_greycard(&gcd)
     {
         let file = gcd
             .strip_prefix(photo.parent().unwrap_or(Path::new("")))
             .map(|p| p.to_string_lossy().replace('\\', "/"))
             .unwrap_or_default();
-        profiles.push(new(Engine::Greycard, Copy::Main, &file));
+        for line in greycard_lines(&gcd) {
+            let development = match line {
+                None => new(Engine::Greycard, Copy::Main, &file),
+                Some((id, name)) => {
+                    let d = new(Engine::Greycard, Copy::Virtual(id), &file);
+                    name_version(&d, &name);
+                    d
+                }
+            };
+            profiles.push(development);
+        }
     }
     for file in names {
         let l = file.to_lowercase();
@@ -546,7 +592,7 @@ mod tests {
             &|_| true,
             &|_| true,
             &|_| true,
-            &|_| true,
+            &|_| vec![None],
         );
         let paths: Vec<String> = found
             .iter()
@@ -585,7 +631,7 @@ mod tests {
             &|_| false,
             &|_| true,
             &|_| true,
-            &|_| true,
+            &|_| vec![None],
         );
         assert_eq!(none.len(), 2);
         assert_eq!(none[0].engine, Engine::RapidRaw);
@@ -599,7 +645,7 @@ mod tests {
             &|_| false,
             &|_| true,
             &|_| true,
-            &|_| true,
+            &|_| vec![None],
         );
         let shown: Vec<String> = both
             .iter()
@@ -609,6 +655,31 @@ mod tests {
         assert_eq!(both[0].sidecar, Path::new("/p/IMG.RAF.pp3"));
         assert!(both[0].notes_in_rrdata(), "notes dans le profil");
         assert_eq!(both[1].own_file(), Some(Path::new("/p/IMG.RAF.arp")));
+        // Greycard (05/12/2026) : l'original et ses versions, toutes dans le même `.gcd`.
+        let files = names(&["IMG.RAF.gcd"]);
+        let dir = tempfile::tempdir().unwrap();
+        let gc_photo = dir.path().join("IMG.RAF");
+        std::fs::write(dir.path().join("IMG.RAF.gcd"), "{}").unwrap();
+        let greycard = find(
+            &gc_photo,
+            &files,
+            &|_| false,
+            &|_| false,
+            &|_| false,
+            &|_| false,
+            &|_| vec![None, Some(("0123456789abcdef".into(), "Warm".into()))],
+        );
+        assert_eq!(greycard.len(), 2);
+        assert_eq!(
+            greycard[1].path().file_name().unwrap(),
+            "IMG@gc-0123456789abcdef.RAF"
+        );
+        assert_eq!(greycard[1].sidecar, greycard[0].sidecar, "un .gcd partagé");
+        assert_eq!(greycard[1].version_name().as_deref(), Some("Warm"));
+        assert_eq!(greycard[0].version_name(), None);
+        // Supprimer l'original emporte le `.gcd` ; une version se retire dans Greycard.
+        assert_eq!(greycard[0].removal(), Removal::File(&greycard[0].sidecar));
+        assert_eq!(greycard[1].removal(), Removal::Keep);
         let rated_only = find(
             photo,
             &files,
@@ -616,7 +687,7 @@ mod tests {
             &|_| false,
             &|_| true,
             &|_| false,
-            &|_| true,
+            &|_| vec![None],
         );
         assert!(rated_only.is_empty());
     }

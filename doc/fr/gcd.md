@@ -56,6 +56,26 @@ plus récente de Greycard (`floors` > 10) n'est pas touché.
 actuel a été enregistré en voyant la note de `tri` (`saw_current_xmp`) ; sa note, même
 égale à celle qu'on croyait en retard, est reprise (`reconcile.md`).
 
+## Versions de Greycard (05/12/2026)
+
+Greycard garde dans le même `.gcd` l'original et ses **versions** (`versions[]` : un
+identifiant de 16 chiffres hexadécimaux, un nom, sa propre retouche ; à ne pas confondre
+avec les versions de `tri`, ses recadrages). `lines` : l'original s'il est retouché, puis
+chaque version ; chacune est un développement à part (`Copy::Virtual(id)`,
+`IMG@gc-<id>.RAF`), montré « Greycard · Bright » avec son nom
+(`Development::version_name`, lu au parcours du dossier).
+
+- **Rendu** : `greycard export --version-name`, qui choisit par le nom (le premier si
+  deux versions le partagent) : sur la copie de travail seulement, la version reçoit un
+  nom propre à elle (`select_version`), le `.gcd` de l'utilisateur n'est pas touché.
+- **Export** : nommé comme Greycard nomme les siens, `photo-Bright`.
+- **Notes** : partagées par l'original et ses versions, comme dans Greycard.
+- **Supprimer** une version : dans Greycard (`tri` ne réécrit pas sa liste de versions,
+  que Greycard fusionne entre machines) ; supprimer l'original emporte le `.gcd`.
+- Une version ajoutée, retirée ou renommée dans Greycard relit les développements de la
+  photo (`watch`) ; une note posée, non. La clé du rendu (`development_content`) couvre
+  toutes les lignes : retoucher une version refait aussi le rendu des autres.
+
 ## Export
 
 Un développement Greycard est exporté par Greycard (TIFF 16 bits sRGB pleine taille, puis

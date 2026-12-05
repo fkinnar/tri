@@ -2426,6 +2426,10 @@ pub fn development_label(path: &Path) -> String {
         Some(development) => {
             let siblings = tri::developments::of(&development.photo);
             let name = development.engine.name();
+            // Une version Greycard : son nom (« Greycard · Warm »).
+            if let Some(version) = development.version_name() {
+                return format!("{name} · {version}");
+            }
             match development.rank(&siblings) {
                 tri::developments::Rank::Main => name.to_string(),
                 tri::developments::Rank::Clone(n) => {

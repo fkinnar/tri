@@ -5,7 +5,9 @@ same level: **darktable**'s main development (its XMP, when darktable wrote it) 
 **clones** (`IMG_01.RAF.xmp` without an `IMG_01.RAF` image), **RapidRAW**'s main one
 (`IMG.RAF.rrdata`) and its **virtual copies** (`IMG.RAF.<id>.rrdata`), **RawTherapee**
 (`IMG.RAF.pp3`) and **ART** (`IMG.RAF.arp`; 2026-10-31: one main development each, no
-clones; paths `IMG@rt.RAF`, `IMG@art.RAF`). The neutral LibRaw
+clones; paths `IMG@rt.RAF`, `IMG@art.RAF`), **Greycard** (`IMG.RAF.gcd`, 2026-12-05: the
+original if edited, `IMG@gc.RAF`, and each of its versions, `IMG@gc-<id>.RAF`, all in the
+same `.gcd`, see `gcd.md`). The neutral LibRaw
 render is the photo itself; the camera JPEG is its initial display, not a development.
 "Versions" keep their meaning in `tri`: the crops.
 
