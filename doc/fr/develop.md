@@ -99,6 +99,31 @@ sur Windows ; sous Linux, une AppImage `*rapidraw*`, puis le Flatpak
 un tube : un programme bavard ne bloque pas). La vraie résolution du développé n'est
 lue que pour darktable : pour RapidRAW, inconnue plutôt que fausse.
 
+## greycard (05/12/2026, #624)
+
+`greycard export <photo> <sortie.jpg> --long-edge <côté> --on-exists overwrite` applique le
+`.gcd` de la photo ([gcd.md](gcd.md)). Deux précautions, lues dans son code :
+
+- **Une copie de travail** (`Greycard::stage`) : greycard écrit l'export dans le `.gcd`
+  (`last_export`) et peut tourner en même temps que `tri`. Le rendu se fait donc sur un
+  lien vers la photo (symbolique, sinon physique, sinon une copie) et une copie de son
+  `.gcd`, dans le cache de `tri` : les fichiers de l'utilisateur ne sont jamais touchés,
+  et rien ne risque d'écraser une retouche faite pendant le rendu. greycard trouve le
+  `.gcd` à côté du chemin donné, sans suivre le lien ni vérifier l'identité de la photo.
+- **Ses réglages isolés** : `XDG_CONFIG_HOME` et `XDG_STATE_HOME` dans le cache de `tri`
+  (greycard les suit sur tous les systèmes) : son réglage d'export (format, espace,
+  accentuation) ne change pas le rendu, ce sont ses valeurs par défaut (JPEG sRGB). Ses
+  profils, looks et modèles (`XDG_DATA_HOME`, `XDG_CACHE_HOME`) restent les siens, pour un
+  rendu identique au sien.
+
+Code de sortie 0 : écrit ; 2 : écrit, mais il manquait quelque chose que la retouche nomme
+(un look, un modèle) : gardé, noté dans le journal ; 1 : échec. `find_greycard(réglage)` :
+`[develop] greycard` = `"auto"` (`greycard` dans le `PATH`, `greycard.app` dans
+`/Applications` ou `~/Applications`, `~/.local/bin`, `%LOCALAPPDATA%\Programs\greycard`
+sous Windows, puis son AppImage sous Linux, lancée avec `--cli`), un chemin, ou `""`.
+Développer avec greycard : `r g`. Pas encore : l'export par greycard et ses versions en
+vignettes à part (prochaines étapes de #624).
+
 ## Rien n'est écrit chez l'utilisateur
 
 Configuration propre à `tri` (dans son cache), bibliothèque en mémoire : ni la
@@ -227,6 +252,13 @@ lente, s'affichait « développement de … n/total », comme si tout était ref
 tâche de la barre d'état suit `DevelopBatch::phase`. D'abord « développements de … :
 vérification du cache n/total » ; puis « développement de … k/m » pour les seuls rendus
 à refaire ; rien du tout si tout était en cache.
+
+**Quels logiciels** (05/12/2026, retour de l'utilisateur, qui en utilise plusieurs) :
+quand plusieurs logiciels sont actifs, le lot compte ses rendus par logiciel
+(`DevelopBatch::stale_by`, `Summary::rendered_by`) et retient celui du rendu en cours
+(`DevelopBatch::current`) : « 3 développements modifiés à refaire : Darktable 2 ·
+Greycard 1 (1/3) », « développement de … dans Greycard 2/3 », et le bilan les nomme
+aussi. Avec un seul logiciel actif, les messages restent courts.
 
 **Choisir le logiciel** (26/10/2026, choix de l'utilisateur ; raccourcis réglables) :
 `Maj+B` et `<leader>r` développent l'image dans son logiciel (celui de son

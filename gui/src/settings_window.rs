@@ -650,7 +650,14 @@ fn choices(section: &str, key: &str) -> Option<&'static [&'static str]> {
         ("cache", "location") => &["user", "disk", "folder"],
         ("purge", "offload_history" | "cache_unused") => &["1w", "1m", "3m", "1y", "3y", "never"],
         // Tous les logiciels connus ; la liste n'affiche que ceux installés (`fits`).
-        ("develop", "default") => &["auto", "darktable", "rapidraw", "rawtherapee", "art"],
+        ("develop", "default") => &[
+            "auto",
+            "darktable",
+            "rapidraw",
+            "rawtherapee",
+            "art",
+            "greycard",
+        ],
         ("gui.grid", "render") => &[
             "embedded",
             "cover",
@@ -658,6 +665,7 @@ fn choices(section: &str, key: &str) -> Option<&'static [&'static str]> {
             "rapidraw",
             "rawtherapee",
             "art",
+            "greycard",
             "libraw",
         ],
         ("gui.grid", "develop") => &["auto", "manual"],
@@ -3559,7 +3567,8 @@ mod tests {
                     .sections
                     .iter()
                     .any(|s| s.name == format!("sidecars.{}", engine.id()))
-                    || engine == Engine::Darktable,
+                    // darktable et greycard : les notes dans le XMP (greycard le relit).
+                    || matches!(engine, Engine::Darktable | Engine::Greycard),
                 "[sidecars.{}]",
                 engine.id()
             );
@@ -3622,7 +3631,11 @@ mod tests {
             "darktable : où il a été trouvé"
         );
         assert!(h.query_by_label("RapidRAW désactivé").is_some());
-        assert!(h.query_by_label("Non trouvé.").is_some(), "RawTherapee");
+        assert_eq!(
+            h.query_all_by_label("Non trouvé.").count(),
+            2,
+            "RawTherapee et greycard"
+        );
         assert!(
             h.query_by_label("Fichier introuvable.").is_some(),
             "ART : chemin faux"

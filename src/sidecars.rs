@@ -247,7 +247,7 @@ impl SidecarSettings {
             Engine::RapidRaw => Some(self.rapidraw),
             Engine::RawTherapee => Some(self.rawtherapee),
             Engine::Art => Some(self.art),
-            Engine::Darktable => None,
+            Engine::Darktable | Engine::Greycard => None,
         }
     }
 
@@ -533,6 +533,7 @@ fn is_development(engine: Engine, sidecar: &Path) -> bool {
     match engine {
         Engine::RapidRaw => crate::rrdata::file_is_development(sidecar),
         Engine::RawTherapee | Engine::Art => crate::pp3::file_is_development(sidecar),
+        Engine::Greycard => crate::gcd::file_is_development(sidecar),
         Engine::Darktable => true,
     }
 }

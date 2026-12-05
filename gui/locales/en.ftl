@@ -128,6 +128,7 @@ action-core-view-render-darktable = Shown render: Darktable
 action-core-view-render-rapidraw = Shown render: RapidRAW
 action-core-view-render-rawtherapee = Shown render: RawTherapee
 action-core-view-render-art = Shown render: ART
+action-core-view-render-greycard = Shown render: Greycard
 action-core-view-render-libraw = Shown render: RAW render (LibRaw)
 action-core-view-version = Next shown version (whole image, default, latest)
 action-core-view-version-original = Shown version: whole image
@@ -998,6 +999,14 @@ filter-count-of = { $n ->
    *[other] photos
 } out of { $total }
 filter-count-none = No filter
+develop-toast-by = { $n ->
+    [one] 1 changed development to redo
+   *[other] { $n } changed developments to redo
+}: { $engines } ({ $done }/{ $n })
+develop-toast-done-by = { $n ->
+    [one] 1 development redone
+   *[other] { $n } developments redone
+}: { $engines }
 develop-toast = { $n ->
     [one] 1 changed development to redo ({ $done }/1)
    *[other] { $n } changed developments to redo ({ $done }/{ $n })
@@ -1617,8 +1626,10 @@ action-plugin-darktable-open_folder = Folders: open the pointed folder in Darkta
 action-plugin-rapidraw-open_folder = Folders: open the pointed folder in RapidRAW
 action-plugin-rawtherapee-develop = Develop in RawTherapee (the shown image)
 action-plugin-art-develop = Develop in ART (the shown image)
+action-plugin-greycard-develop = Develop in Greycard (the shown image)
 action-plugin-rawtherapee-open_folder = Folders: open the pointed folder in RawTherapee
 action-plugin-art-open_folder = Folders: open the pointed folder in ART
+action-plugin-greycard-open_folder = Folders: open the pointed folder in Greycard
 action-core-develop-folder = Develop the whole folder in the background (each image in the software of its development)
 folder-menu-develop = Develop all…
 action-core-file-embed_notes = Write the ratings into the images (JPEG, PNG, WebP, TIFF, HEIC)
@@ -1647,6 +1658,7 @@ action-plugin-darktable-compute_colours = Folders: compute the colours of the Da
 action-plugin-rapidraw-compute_colours = Folders: compute the colours of the RapidRAW renders of the pointed folder
 action-plugin-rawtherapee-compute_colours = Folders: compute the colours of the RawTherapee renders of the pointed folder
 action-plugin-art-compute_colours = Folders: compute the colours of the ART renders of the pointed folder
+action-plugin-greycard-compute_colours = Folders: compute the colours of the Greycard renders of the pointed folder
 action-core-folders-compute-all = Folders: compute everything for the pointed folder (what is missing)
 action-core-folders-compute-recreate_all = Folders: compute everything again for the pointed folder, even what is cached
 action-core-file-compute-previews = Compute the thumbnails and camera previews of the selection
@@ -1660,6 +1672,7 @@ action-plugin-darktable-compute_image_colours = Compute the colours of the Darkt
 action-plugin-rapidraw-compute_image_colours = Compute the colours of the RapidRAW renders of the selection
 action-plugin-rawtherapee-compute_image_colours = Compute the colours of the RawTherapee renders of the selection
 action-plugin-art-compute_image_colours = Compute the colours of the ART renders of the selection
+action-plugin-greycard-compute_image_colours = Compute the colours of the Greycard renders of the selection
 action-core-file-compute-missing = Analyse the photos of the filter that are not
 action-core-file-compute-all = Compute everything for the selection (what is missing)
 action-core-file-compute-recreate_all = Compute everything again for the selection, even what is cached
@@ -1829,6 +1842,8 @@ folder-open-in-running = { $name } is already open: close it first (on Windows, 
 develop-batch-unavailable = Darktable not found: setting [develop] darktable
 develop-batch-busy = a folder is already being developed
 develop-batch-progress = developing "{ $name }" { $done }/{ $total }
+develop-batch-progress-in = developing "{ $name }" in { $engine } { $done }/{ $total }
+develop-batch-by = { " " }({ $engines })
 develop-batch-checking = developments of "{ $name }": checking the cache { $done }/{ $total }
 develop-batch-done = "{ $name }" developed: { $rendered } rendered, { $cached } already done, { $failed } failed
 develop-batch-error = { " " }({ $error })
@@ -2349,6 +2364,7 @@ kw-plugin-darktable-develop = darktable developed render
 kw-plugin-rapidraw-develop = rapidraw developed render
 kw-plugin-rawtherapee-develop = rawtherapee rt developed render pp3
 kw-plugin-art-develop = art developed render arp
+kw-plugin-greycard-develop = greycard developed render gcd
 kw-plugin-darktable-open-folder = darktable open folder lighttable film roll
 kw-core-view-background = background colour black white grey lights
 kw-core-view-image-info = info focus full screen label
@@ -2365,6 +2381,7 @@ kw-core-view-render-darktable = shown render development darktable
 kw-core-view-render-rapidraw = shown render development rapidraw
 kw-core-view-render-rawtherapee = shown render development rawtherapee
 kw-core-view-render-art = shown render development art
+kw-core-view-render-greycard = shown render development greycard
 kw-core-view-render-libraw = shown render raw libraw
 kw-core-filter-sort = sort order date name chronological
 kw-core-filter-sort-reverse = sort order direction reverse descending ascending

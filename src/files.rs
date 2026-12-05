@@ -944,8 +944,9 @@ pub fn plan_transfer(
     Ok(plan)
 }
 
-/// Nom de `file` sous le dossier de son image : son nom, ou `CaptureOne/Settings…/nom`
-/// pour les réglages de Capture One (gardés à leur place dans la destination).
+/// Nom de `file` sous le dossier de son image : son nom, `CaptureOne/Settings…/nom` pour
+/// les réglages de Capture One, `.greycard/nom` pour ceux de greycard (gardés à leur place
+/// dans la destination).
 fn name_in_folder(file: &Path) -> PathBuf {
     let name = PathBuf::from(file.file_name().unwrap_or_default());
     let settings = file.parent();
@@ -957,6 +958,8 @@ fn name_in_folder(file: &Path) -> PathBuf {
         (Some(settings), Some(dir)) if dir.eq_ignore_ascii_case("CaptureOne") => {
             PathBuf::from(dir).join(settings).join(name)
         }
+        // greycard (#624) : son dossier caché, gardé à sa place dans la destination.
+        (Some(folder), _) if folder == crate::gcd::FOLDER => PathBuf::from(folder).join(name),
         _ => name,
     }
 }
@@ -1933,6 +1936,41 @@ mod tests {
             d.join("IMG_02.RAF.xmp").exists(),
             "l'autre image n'a pas bougé"
         );
+    }
+
+    #[test]
+    fn greycard_sidecars_follow_their_photo_beside_or_in_their_hidden_folder() {
+        // #624 : `IMG.RAF.gcd` à côté, ou `.greycard/IMG.RAF.gcd`, suit la photo.
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        std::fs::write(d.join("IMG.RAF"), b"raw").unwrap();
+        std::fs::write(d.join("IMG.RAF.gcd"), b"{}").unwrap();
+        std::fs::write(d.join("AUTRE.RAF"), b"raw").unwrap();
+        let hidden = d.join(crate::gcd::FOLDER);
+        std::fs::create_dir(&hidden).unwrap();
+        std::fs::write(hidden.join("AUTRE.RAF.gcd"), b"{}").unwrap();
+        let plan = plan_rename(&d.join("IMG.RAF"), "Mer", &FileSettings::default()).unwrap();
+        rename(&plan).unwrap();
+        assert!(d.join("Mer.RAF.gcd").exists());
+        let plan = plan_rename(&d.join("AUTRE.RAF"), "Lac", &FileSettings::default()).unwrap();
+        rename(&plan).unwrap();
+        assert!(
+            hidden.join("Lac.RAF.gcd").exists(),
+            "dans .greycard/, à sa place"
+        );
+        assert!(!hidden.join("AUTRE.RAF.gcd").exists());
+        // Copié ailleurs : le dossier caché recréé dans la destination.
+        let dest = d.join("ailleurs");
+        std::fs::create_dir(&dest).unwrap();
+        let plan = plan_transfer(
+            &[d.join("Lac.RAF")],
+            &dest,
+            TransferMode::Copy,
+            &FileSettings::default(),
+        )
+        .unwrap();
+        transfer(&plan, |_, _| {}).unwrap();
+        assert!(dest.join(crate::gcd::FOLDER).join("Lac.RAF.gcd").exists());
     }
 
     /// XMP darktable minimal avec un historique et une note.

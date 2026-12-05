@@ -238,6 +238,13 @@ rawtherapee = "auto"
 # ART, a RawTherapee fork (ART-cli, .arp profile): "auto" (PATH, usual places, AppImage on
 # Linux), a path (ART-cli or the AppImage), or "".
 art = "auto"
+# greycard, to see its developments: found on its own, a path, or disabled.
+#
+# greycard (#624, greycard export, .gcd sidecar beside the image or in .greycard/):
+# "auto" (looked for in the PATH, ~/.local/bin, greycard.app on macOS, its Windows
+# install, then on Linux as an AppImage), a path (greycard or its AppImage), or "".
+# Rendered on a working copy: its files are never written.
+greycard = "auto"
 # Software shown when an image was developed in several.
 #
 # Software whose developed render is shown when an image was developed in several:
