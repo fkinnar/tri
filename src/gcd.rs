@@ -539,6 +539,57 @@ pub fn is_development(json: &str) -> bool {
             .any(line_develops)
 }
 
+/// Une ligne de développement d'un `.gcd` : `None` pour l'original, sinon l'identifiant et
+/// le nom d'une version.
+pub type Line = Option<(String, String)>;
+
+/// Les lignes de développement de `json` montrées comme développements (05/12/2026) :
+/// `None` pour l'original s'il est retouché ([`is_development`] de sa ligne), puis
+/// l'identifiant et le nom de chaque version (toutes : l'utilisateur les a faites exprès),
+/// dans l'ordre du fichier. Vide pour des notes seules.
+pub fn lines(json: &str) -> Vec<Line> {
+    let Ok(map) = object(json) else {
+        return Vec::new();
+    };
+    let main = line_develops(&map).then_some(None);
+    let versions = map
+        .get("versions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|v| {
+            let id = v.get("id").and_then(Value::as_str)?;
+            let name = v.get("name").and_then(Value::as_str).unwrap_or_default();
+            (!id.trim().is_empty()).then(|| Some((id.to_string(), name.to_string())))
+        });
+    main.into_iter().chain(versions).collect()
+}
+
+/// [`lines`] du fichier `path` (aucune s'il est illisible).
+pub fn file_lines(path: &Path) -> Vec<Line> {
+    std::fs::read_to_string(path)
+        .map(|json| lines(&json))
+        .unwrap_or_default()
+}
+
+/// Pour rendre la version `id` : la commande de Greycard la choisit par son nom
+/// (`--version-name`, la première si deux ont le même). Sur une **copie de travail**
+/// seulement, la version reçoit un nom propre à elle ; renvoie le contenu modifié et ce
+/// nom (ordre des clés gardé : `floors` reste en tête).
+pub fn select_version(json: &str, id: &str) -> Option<(String, String)> {
+    let mut map = object(json).ok()?;
+    let name = format!("tri-version-{id}");
+    let version = map
+        .get_mut("versions")?
+        .as_array_mut()?
+        .iter_mut()
+        .find(|v| v.get("id").and_then(Value::as_str) == Some(id))?
+        .as_object_mut()?;
+    version.insert("name".into(), Value::String(name.clone()));
+    let text = serde_json::to_string_pretty(&Value::Object(map)).ok()?;
+    Some((text, name))
+}
+
 /// [`is_development`] pour le fichier `path` (faux s'il est illisible).
 pub fn file_is_development(path: &Path) -> bool {
     std::fs::read_to_string(path).is_ok_and(|json| is_development(&json))
@@ -733,6 +784,55 @@ mod tests {
         // Une version plus récente de Greycard : pas touché.
         let newer = WRITTEN.replace("\"read\": 10", "\"read\": 11");
         assert!(apply(&newer, &five, Path::new("/p/A.RAF.gcd")).is_err());
+    }
+
+    /// L'original retouché et deux versions (même forme que dans Greycard 0.13).
+    const VERSIONS: &str = r#"{
+  "floors": {"read": 10, "write": 10},
+  "current": {"light": {"exposure": -1.0}, "process": 4, "version": 10},
+  "versions": [
+    {"id": "0123456789abcdef", "name": "Warm", "made": 1796400000,
+     "line": {"current": {"light": {"exposure": 1.0}, "process": 4, "version": 10}}},
+    {"id": "fedcba9876543210", "name": "Warm", "made": 1796400001,
+     "line": {"current": {"process": 4, "version": 10}}}
+  ],
+  "saved": 3
+}"#;
+
+    #[test]
+    fn versions_are_developments_of_their_own() {
+        // 05/12/2026 : l'original s'il est retouché, puis chaque version, nom compris.
+        assert_eq!(
+            lines(VERSIONS),
+            [
+                None,
+                Some(("0123456789abcdef".into(), "Warm".into())),
+                Some(("fedcba9876543210".into(), "Warm".into())),
+            ]
+        );
+        // Original non retouché : ses versions seules ; des notes seules : rien.
+        let untouched = VERSIONS.replace(r#""light": {"exposure": -1.0}, "#, "");
+        assert_eq!(lines(&untouched).len(), 2);
+        assert!(lines(RATED).is_empty());
+        // Rendue par son nom : unique sur la copie de travail, même si deux versions
+        // portent le même ; `floors` reste en tête, le reste inchangé.
+        let (text, name) = select_version(VERSIONS, "fedcba9876543210").unwrap();
+        assert_eq!(name, "tri-version-fedcba9876543210");
+        assert!(
+            text.trim_start()[1..]
+                .trim_start()
+                .starts_with(r#""floors""#)
+        );
+        let map = object(&text).unwrap();
+        let names: Vec<&str> = map["versions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["Warm", name.as_str()]);
+        assert_eq!(map["saved"], 3);
+        assert!(select_version(VERSIONS, "0000000000000000").is_none());
     }
 
     #[test]

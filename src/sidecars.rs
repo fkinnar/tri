@@ -466,6 +466,7 @@ impl EngineSidecars {
                             plan.group.sidecars.push(file.to_path_buf());
                         }
                     }
+                    crate::developments::Removal::Keep => {}
                     crate::developments::Removal::Strip(_) => {
                         if let Ok(rewrite) = crate::developments::Rewrite::strip(d) {
                             plan.stripped.push(rewrite);

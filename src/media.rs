@@ -290,7 +290,7 @@ fn walk(
             &is_darktable,
             &|rrdata| crate::rrdata::file_is_development(rrdata),
             &|profile| crate::pp3::file_is_development(profile),
-            &|gcd| crate::gcd::file_is_development(gcd),
+            &|gcd| crate::gcd::file_lines(gcd),
         );
         crate::developments::set_for(photo, &developments);
         for development in developments {

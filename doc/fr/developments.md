@@ -5,7 +5,9 @@ niveau : le développement principal de **darktable** (son XMP, quand il a été
 darktable) et ses **clones** (`IMG_01.RAF.xmp` sans image `IMG_01.RAF`), le principal de
 **RapidRAW** (`IMG.RAF.rrdata`) et ses **copies virtuelles** (`IMG.RAF.<id>.rrdata`),
 **RawTherapee** (`IMG.RAF.pp3`) et **ART** (`IMG.RAF.arp`, 31/10/2026 : un développement
-principal chacun, pas de clones ; chemins `IMG@rt.RAF`, `IMG@art.RAF`). Le
+principal chacun, pas de clones ; chemins `IMG@rt.RAF`, `IMG@art.RAF`), **Greycard**
+(`IMG.RAF.gcd`, 05/12/2026 : l'original s'il est retouché, `IMG@gc.RAF`, et chacune de
+ses versions, `IMG@gc-<id>.RAF`, toutes dans le même `.gcd`, voir `gcd.md`). Le
 rendu LibRaw neutre, c'est la photo elle-même ; le JPEG boîtier est son affichage initial,
 pas un développement. Les « versions » gardent leur sens dans `tri` : les recadrages.
 

@@ -2364,6 +2364,14 @@ pub fn export_name(image: &Path) -> String {
         return stem(image);
     };
     let photo = stem(&development.photo);
+    // Une version Greycard : comme Greycard nomme ses exports (`photo-Warm`).
+    if let Some(name) = development.version_name() {
+        let name: String = name
+            .chars()
+            .map(|c| if "/\\:*?\"<>|".contains(c) { '_' } else { c })
+            .collect();
+        return format!("{photo}-{name}");
+    }
     match development.rank(&crate::developments::of(&development.photo)) {
         Rank::Main => photo,
         Rank::Clone(n) => format!("{photo}_{n:02}"),
@@ -3206,6 +3214,78 @@ mod tests {
             .map(|e| e.file_name())
             .collect();
         assert_eq!(left, [std::ffi::OsString::from("settings")], "{left:?}");
+        crate::developments::set_for(&photo, &[]);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_greycard_version_is_exported_under_its_name() {
+        // 05/12/2026 : une version rendue par `--version-name`, un nom propre posé sur la
+        // copie de travail (deux versions peuvent porter le même) ; nommée comme Greycard
+        // nomme ses exports (`photo-Warm`).
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let tiff = dir.path().join("rendu.tif");
+        image::ImageBuffer::<image::Rgb<u16>, _>::from_pixel(
+            40,
+            30,
+            image::Rgb([40000, 20000, 10000]),
+        )
+        .save(&tiff)
+        .unwrap();
+        let photo = dir.path().join("DSCF7116.RAF");
+        std::fs::write(&photo, b"raw").unwrap();
+        let [sidecar, _] = crate::gcd::paths(&photo);
+        let gcd = r#"{"floors":{"read":10,"write":10},"versions":[{"id":"0123456789abcdef","name":"Warm","made":1,"line":{"current":{"light":{"exposure":1.0}}}}]}"#;
+        std::fs::write(&sidecar, gcd).unwrap();
+        let names = vec!["DSCF7116.RAF.gcd".to_string()];
+        let found = crate::developments::find(
+            &photo,
+            &names,
+            &|_| false,
+            &|_| false,
+            &|_| false,
+            &|_| false,
+            &|g| crate::gcd::file_lines(g),
+        );
+        assert_eq!(found.len(), 1, "l'original n'est pas retouché");
+        crate::developments::set_for(&photo, &found);
+        let version = found[0].path();
+        assert_eq!(export_name(&version), "DSCF7116-Warm");
+        let script = dir.path().join("greycard");
+        let body = format!(
+            "#!/bin/sh\n[ \"$6\" = --version-name ] || exit 16\n[ \"$7\" = tri-version-0123456789abcdef ] || exit 17\ngrep -q '\"tri-version-0123456789abcdef\"' \"$2.gcd\" || exit 18\ncp '{}' \"$3\"\n",
+            tiff.display()
+        );
+        std::fs::write(&script, body).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let gc = crate::develop::Greycard {
+            cli: crate::develop::Cli::native(script),
+            work_dir: dir.path().join("work"),
+        };
+        let profile = Profiles::default().get("web").unwrap().clone();
+        let folder = dir.path().join("out").display().to_string();
+        let report = run(
+            &Batch::new(std::slice::from_ref(&version), false),
+            Renderers::new(Renderer::Local(Local::LibRaw)).greycard(Some(&gc)),
+            &Request::new(&profile, &folder),
+            "-camera",
+            &AtomicBool::new(false),
+            |_, _, _| {},
+        )
+        .unwrap();
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert_eq!(
+            report.written[0].file_stem().unwrap(),
+            "DSCF7116-Warm",
+            "{:?}",
+            report.written
+        );
+        assert_eq!(
+            std::fs::read_to_string(&sidecar).unwrap(),
+            gcd,
+            ".gcd intact"
+        );
         crate::developments::set_for(&photo, &[]);
     }
 

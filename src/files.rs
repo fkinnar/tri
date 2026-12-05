@@ -582,6 +582,7 @@ pub fn plan_delete(images: &[PathBuf], settings: &FileSettings) -> DeletePlan {
             Some(d) => {
                 match d.removal() {
                     developments::Removal::File(file) => own.push(file.to_path_buf()),
+                    developments::Removal::Keep => {}
                     developments::Removal::Strip(_) => {
                         // Illisible : rien à retirer (il n'aurait pas été reconnu).
                         if let Ok(rewrite) = Rewrite::strip(&d)

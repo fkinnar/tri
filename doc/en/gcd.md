@@ -55,6 +55,25 @@ to develop. A file from a newer Greycard (`floors` > 10) is not touched.
 while seeing `tri`'s rating (`saw_current_xmp`); its rating, even equal to the one
 thought left behind, is taken (`reconcile.md`).
 
+## Greycard versions (2026-12-05)
+
+Greycard keeps the original and its **versions** in the same `.gcd` (`versions[]`: a
+16-hex-digit id, a name, an edit of its own; not to be mixed up with `tri`'s versions, its
+crops). `lines`: the original if edited, then each version; each is a development of its
+own (`Copy::Virtual(id)`, `IMG@gc-<id>.RAF`), shown as “Greycard · Bright” with its name
+(`Development::version_name`, read when the folder is scanned).
+
+- **Render**: `greycard export --version-name`, which picks by name (the first if two
+  versions share it): on the working copy only, the version gets a name of its own
+  (`select_version`); the user's `.gcd` is not touched.
+- **Export**: named as Greycard names its own, `photo-Bright`.
+- **Ratings**: shared by the original and its versions, as in Greycard.
+- **Deleting** a version: in Greycard (`tri` does not rewrite its version list, which
+  Greycard merges across machines); deleting the original takes the `.gcd`.
+- A version added, removed or renamed in Greycard reloads the photo's developments
+  (`watch`); a rating, no. The render key (`development_content`) covers every line:
+  editing a version also redoes the others' renders.
+
 ## Export
 
 A Greycard development is exported by Greycard (full-size 16-bit sRGB TIFF, then finished
