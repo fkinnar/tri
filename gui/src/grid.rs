@@ -224,6 +224,7 @@ pub fn navigate(
         | Action::FolderExpand
         | Action::FolderCollapse
         | Action::FolderOpen
+        | Action::FolderOpenInManager
         | Action::FolderFirst
         | Action::FolderLast
         | Action::FolderOffload

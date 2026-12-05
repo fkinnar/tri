@@ -376,6 +376,9 @@ pub enum Action {
     FolderCollapse,
     /// Panneau des dossiers : ouvrir le dossier pointé (le clavier revient aux images).
     FolderOpen,
+    /// Ouvrir le dossier pointé lui-même dans le gestionnaire de fichiers (Finder, Nemo,
+    /// Explorateur ; demandé le 05/12/2026), pas le montrer dans son parent.
+    FolderOpenInManager,
     /// Panneau des dossiers : premier dossier.
     FolderFirst,
     /// Panneau des dossiers : dernier dossier.
@@ -686,7 +689,7 @@ pub enum Action {
 
 impl Action {
     /// Toutes les actions, pour les listes (aide, fichier de raccourcis).
-    pub const ALL: [Action; 324] = [
+    pub const ALL: [Action; 325] = [
         Action::NavPrev,
         Action::NavNext,
         Action::NavUp,
@@ -869,6 +872,7 @@ impl Action {
         Action::FolderExpand,
         Action::FolderCollapse,
         Action::FolderOpen,
+        Action::FolderOpenInManager,
         Action::FolderFirst,
         Action::FolderLast,
         Action::FolderOffload,
@@ -1251,15 +1255,15 @@ impl Action {
             | StackChoose | StackFirst | StackLast | StackEnterToggle | DevToggle | DevNext
             | DevPrev | DevFoldAll | PairsToggle => Group::Selection,
             FocusLeft | FocusRight | FocusNext | FocusSources | FocusImages | FocusTools
-            | FolderUp | FolderDown | FolderExpand | FolderCollapse | FolderOpen | FolderFirst
-            | FolderLast | FolderOffload | FolderEject | FolderCreate | FolderRename
-            | FolderDelete | FolderFavorite | FolderFavoriteName | FolderWatch | FolderLight
-            | FolderAllPhotos | FolderAddAllPhotos | FolderConnect | FolderForget
-            | FolderCacheClear | FolderReset | FolderOpenIn(_) | FolderCompute(_)
-            | FolderComputeAll | FolderRecreateAll | FolderCopy | FolderMove | MetaUp
-            | MetaDown | MetaCopy | MetaOpen | MetaSelectUp | MetaSelectDown | MetaCopyAll
-            | PanelSectionNext | PanelSectionPrev | PanelActivate | PanelLeft | PanelRight
-            | FolderSectionNext | FolderSectionPrev => Group::Panels,
+            | FolderUp | FolderDown | FolderExpand | FolderCollapse | FolderOpen
+            | FolderOpenInManager | FolderFirst | FolderLast | FolderOffload | FolderEject
+            | FolderCreate | FolderRename | FolderDelete | FolderFavorite | FolderFavoriteName
+            | FolderWatch | FolderLight | FolderAllPhotos | FolderAddAllPhotos | FolderConnect
+            | FolderForget | FolderCacheClear | FolderReset | FolderOpenIn(_)
+            | FolderCompute(_) | FolderComputeAll | FolderRecreateAll | FolderCopy | FolderMove
+            | MetaUp | MetaDown | MetaCopy | MetaOpen | MetaSelectUp | MetaSelectDown
+            | MetaCopyAll | PanelSectionNext | PanelSectionPrev | PanelActivate | PanelLeft
+            | PanelRight | FolderSectionNext | FolderSectionPrev => Group::Panels,
             SelectToggle | SelectVisual | SelectAll | SelectClear | Compare | OffloadCut => {
                 Group::Selection
             }
@@ -1510,6 +1514,7 @@ impl Action {
             Action::FolderExpand => "core.folders.expand",
             Action::FolderCollapse => "core.folders.collapse",
             Action::FolderOpen => "core.folders.open",
+            Action::FolderOpenInManager => "core.folders.open_in_manager",
             Action::FolderFirst => "core.folders.first",
             Action::FolderLast => "core.folders.last",
             Action::FolderOffload => "core.folders.offload",
@@ -1801,12 +1806,12 @@ impl Action {
     pub fn scope(self) -> Option<Scope> {
         use Action::*;
         match self {
-            FolderUp | FolderDown | FolderExpand | FolderCollapse | FolderOpen | FolderFirst
-            | FolderLast | FolderOffload | FolderEject | FolderCreate | FolderRename
-            | FolderDelete | FolderFavorite | FolderFavoriteName | FolderWatch | FolderLight
-            | FolderAllPhotos | FolderAddAllPhotos | FolderConnect | FolderForget
-            | FolderCacheClear | FolderReset | FolderOpenIn(_) | FolderCompute(_)
-            | FolderComputeAll | FolderRecreateAll | FolderCopy | FolderMove
+            FolderUp | FolderDown | FolderExpand | FolderCollapse | FolderOpen
+            | FolderOpenInManager | FolderFirst | FolderLast | FolderOffload | FolderEject
+            | FolderCreate | FolderRename | FolderDelete | FolderFavorite | FolderFavoriteName
+            | FolderWatch | FolderLight | FolderAllPhotos | FolderAddAllPhotos | FolderConnect
+            | FolderForget | FolderCacheClear | FolderReset | FolderOpenIn(_)
+            | FolderCompute(_) | FolderComputeAll | FolderRecreateAll | FolderCopy | FolderMove
             | FolderSectionNext | FolderSectionPrev => Some(Scope::Folders),
             MetaUp | MetaDown | MetaCopy | MetaOpen | MetaSelectUp | MetaSelectDown
             | MetaCopyAll | PanelSectionNext | PanelSectionPrev | PanelActivate | PanelLeft

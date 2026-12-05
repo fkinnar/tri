@@ -1426,6 +1426,31 @@ pub fn reveal(path: &Path) -> Result<()> {
     spawn(crate::process::command("xdg-open").arg(dir), "xdg-open")
 }
 
+/// Commande qui ouvre le dossier `dir` lui-même dans le gestionnaire de fichiers (Finder,
+/// Explorateur, Nemo… : `open`, `explorer`, `xdg-open`), à la différence de [`reveal`] qui
+/// le montre dans son dossier parent (demandé le 05/12/2026). Séparée de [`open_dir`]
+/// pour être testée sans rien lancer.
+pub fn open_dir_command(dir: &Path) -> Command {
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    let mut command = crate::process::command(program);
+    command.arg(dir);
+    command
+}
+
+/// Ouvre le dossier `dir` dans le gestionnaire de fichiers ([`open_dir_command`]).
+pub fn open_dir(dir: &Path) -> Result<()> {
+    let dir = std::path::absolute(dir).map_err(|e| FileError::Io(dir.into(), e))?;
+    let mut command = open_dir_command(&dir);
+    let name = command.get_program().to_string_lossy().into_owned();
+    spawn(&mut command, &name)
+}
+
 /// URI `file://` de `path`, caractères spéciaux encodés (pour D-Bus).
 fn file_uri(path: &Path) -> String {
     let mut uri = String::from("file://");
@@ -1679,6 +1704,27 @@ fn spawn(command: &mut Command, name: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_opens_itself_in_the_file_manager() {
+        // Rien n'est lancé : la commande seule.
+        let command = open_dir_command(Path::new("/p/séance"));
+        let program = command.get_program().to_string_lossy().into_owned();
+        let expected = if cfg!(target_os = "macos") {
+            "open"
+        } else if cfg!(windows) {
+            "explorer"
+        } else {
+            "xdg-open"
+        };
+        assert_eq!(program, expected);
+        let args: Vec<_> = command.get_args().collect();
+        assert_eq!(
+            args,
+            [std::ffi::OsStr::new("/p/séance")],
+            "le dossier lui-même"
+        );
+    }
 
     fn touch(dir: &Path, names: &[&str]) {
         for name in names {

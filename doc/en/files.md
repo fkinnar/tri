@@ -57,6 +57,7 @@ that foreseeable errors happen before the first modification.
 | `delete_plan(&DeletePlan, trash, progress) -> Deleted` | rewrites, then deletions; `Deleted`: trashed files and rewritten sidecars (`history::Step::Developments`) |
 | `delete(&Group, trash)` | trash ([`trash`](https://crates.io/crates/trash) crate) or permanent deletion |
 | `reveal(path)` | file manager, file selected |
+| `open_dir(dir)` | the folder itself opened in the file manager (`open`, `explorer`, `xdg-open`; `open_dir_command` tested without launching anything): "Open in Nemo / Finder" in a folder's right-click menu, `core.folders.open_in_manager` (2026-12-05) |
 | `editor_command(editor, files)` / `open_with(editor, files)` | external editor (command built separately, to be tested without launching anything); programs launched without input or outputs (their traces do not go to the terminal of `tri`) |
 
 Renaming keeps the extension: the name is typed without it. `IMG.RAF`, `IMG.JPG`,
