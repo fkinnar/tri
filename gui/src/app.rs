@@ -1678,6 +1678,8 @@ pub struct TriApp {
     develop_folder_dialog: Option<(PathBuf, egui::Pos2, Option<tri::develop::Engine>)>,
     /// Boîte « Générer les sidecars » (31/10/2026).
     sidecars_dialog: Option<SidecarsDialog>,
+    /// Dossiers où les sidecars manquants ont déjà été proposés cette session (#659).
+    sidecars_offered: HashSet<PathBuf>,
     /// Rendus développés d'un dossier en cours (issue n° 69), un lot à la fois.
     develop_batch: Option<crate::develop_batch::DevelopBatch>,
     /// Calculs choisis sur des dossiers, en fond (#555), et le numéro du suivant.
@@ -2623,8 +2625,14 @@ impl TriApp {
         }
         if new.develop != self.settings.develop {
             let disabled = self.settings.develop.disabled_by(&new.develop);
+            let enabled = new.develop.disabled_by(&self.settings.develop);
             self.settings.develop = new.develop;
             self.find_developers();
+            // Un logiciel réactivé (#659) : proposer de créer ses sidecars dans les dossiers
+            // connus, s'il a un format propre.
+            if let Some(format) = enabled.iter().find_map(|&e| tri::sidecars::of_engine(e)) {
+                self.offer_create_sidecars(ctx, format);
+            }
             // Un logiciel désactivé (#659) : proposer de supprimer ses sidecars du dossier
             // ouvert, s'il en a.
             if let Some(&engine) = disabled.first() {
@@ -3076,6 +3084,7 @@ impl TriApp {
             develop_choice: HashMap::new(),
             develop_folder_dialog: None,
             sidecars_dialog: None,
+            sidecars_offered: HashSet::new(),
             develop_batch: None,
             compute_tasks: Vec::new(),
             compute_next: 0,
@@ -11622,6 +11631,57 @@ impl TriApp {
             choice: None,
             rewrite: false,
             preview,
+            offer: None,
+        });
+    }
+
+    /// Le dossier ouvert, ses notes lues : des photos notées sans le sidecar d'un
+    /// logiciel actif (#659) ? La boîte « Générer les sidecars » proposée, une fois par
+    /// dossier et par session, sauf `[sidecars] ask_missing = false` ou « Ne plus
+    /// demander pour ce dossier ».
+    fn offer_missing_sidecars(&mut self) {
+        let dir = self.folder.dir.clone();
+        if !self.settings.sidecars.ask_missing
+            || self.loading.is_some()
+            || dir.as_os_str().is_empty()
+            || tri::folder::is_virtual(&dir)
+            || self.sidecars_dialog.is_some()
+            || self.file_dialog.is_some()
+            || !self.sidecars_offered.insert(dir.clone())
+            || tri::store::value(self.data_dir.as_deref(), &dir, NO_SIDECAR_OFFER).is_some()
+        {
+            return;
+        }
+        let active = self.developers.engines();
+        let formats: Vec<&'static dyn tri::sidecars::Format> = tri::sidecars::formats()
+            .iter()
+            .copied()
+            .filter(|f| {
+                f.engine().is_some_and(|e| active.contains(&e))
+                    && self
+                        .settings
+                        .sidecars
+                        .of(*f)
+                        .is_some_and(|s| s.create != tri::sidecars::Create::Never)
+            })
+            .collect();
+        if formats.is_empty() {
+            return;
+        }
+        let images: Vec<PathBuf> = self.folder.files.iter().map(|f| f.path.clone()).collect();
+        let preview = self.folder.notes.generate(&images, &formats, true, false);
+        if preview.created.is_empty() {
+            return;
+        }
+        let choice = (formats.len() == 1).then(|| formats[0].id());
+        self.sidecars_dialog = Some(SidecarsDialog {
+            images,
+            title: t!("sidecars-missing-title", folder = folder_name(&dir)),
+            at: CENTRED,
+            choice,
+            rewrite: false,
+            preview,
+            offer: Some(dir),
         });
     }
 
@@ -11675,14 +11735,9 @@ impl TriApp {
         ));
     }
 
-    /// `engine` vient d'être désactivé dans les réglages (#659) : la boîte de suppression
-    /// de ses sidecars dans les dossiers que `tri` connaît (index, sans parcourir le
-    /// disque), les disques réseau à part ; sans dossier connu, un mot dans la barre
-    /// d'état. Rien si une autre boîte de fichiers est ouverte.
-    fn offer_remove_sidecars(&mut self, ctx: &egui::Context, engine: tri::develop::Engine) {
-        if self.file_dialog.is_some() {
-            return;
-        }
+    /// Les dossiers que `tri` connaît (index de « Toutes les photos », sans parcourir le
+    /// disque), chacun une fois : (sur les disques locaux, sur des partages réseau).
+    fn known_roots(&self) -> (Vec<Root>, Vec<Root>) {
         let roots = self
             .data_dir
             .as_ref()
@@ -11696,9 +11751,52 @@ impl TriApp {
             .map(|seen| seen.roots())
             .unwrap_or_default();
         let places = self.tree.places();
-        let (network, local): (Vec<_>, Vec<_>) = roots
+        let (network, local) = roots
             .into_iter()
             .partition(|(dir, _)| tri::places::on_network(dir, places));
+        (local, network)
+    }
+
+    /// Le logiciel de `format` vient d'être réactivé (#659) : la boîte qui crée ses
+    /// sidecars pour les photos notées des dossiers connus. Rien sans dossier connu, ni
+    /// si une autre boîte de fichiers est ouverte ; le dossier ouvert n'a pas en plus sa
+    /// propre proposition.
+    fn offer_create_sidecars(
+        &mut self,
+        ctx: &egui::Context,
+        format: &'static dyn tri::sidecars::Format,
+    ) {
+        if self.file_dialog.is_some() {
+            return;
+        }
+        let (local, network) = self.known_roots();
+        if local.is_empty() && network.is_empty() {
+            return;
+        }
+        self.sidecars_offered.insert(self.folder.dir.clone());
+        let scope = crate::files::RemoveScope::Known {
+            local,
+            network,
+            with_network: false,
+        };
+        self.file_dialog = Some(crate::files::FileDialog::create_sidecars(
+            ctx,
+            scope,
+            format,
+            self.settings.xmp.sidecar,
+            CENTRED,
+        ));
+    }
+
+    /// `engine` vient d'être désactivé dans les réglages (#659) : la boîte de suppression
+    /// de ses sidecars dans les dossiers que `tri` connaît (index, sans parcourir le
+    /// disque), les disques réseau à part ; sans dossier connu, un mot dans la barre
+    /// d'état. Rien si une autre boîte de fichiers est ouverte.
+    fn offer_remove_sidecars(&mut self, ctx: &egui::Context, engine: tri::develop::Engine) {
+        if self.file_dialog.is_some() {
+            return;
+        }
+        let (local, network) = self.known_roots();
         if local.is_empty() && network.is_empty() {
             self.notice = Some((
                 t!("remove-sidecars-disabled-notice", engine = engine.name()),
@@ -11763,6 +11861,8 @@ impl TriApp {
         };
         let mut go = false;
         let mut cancel = false;
+        let mut never = false;
+        let offered = dialog.offer.is_some();
         let available = self.sidecar_formats(None);
         let modal = modal_at("sidecars_dialog", at)
             .title(title)
@@ -11803,7 +11903,13 @@ impl TriApp {
                             egui::Button::new(t!("sidecars-go")),
                         )
                         .clicked();
-                    cancel = ui.button(t!("cancel")).clicked();
+                    // Proposée d'elle-même (#659) : plus tard, ou plus jamais ici.
+                    if offered {
+                        cancel = ui.button(t!("sidecars-later")).clicked();
+                        never = ui.button(t!("sidecars-never-here")).clicked();
+                    } else {
+                        cancel = ui.button(t!("cancel")).clicked();
+                    }
                 });
             });
         if go {
@@ -11831,6 +11937,17 @@ impl TriApp {
                 ));
             }
             self.notice = Some((text, !done.errors.is_empty()));
+        } else if never {
+            if let Some(dir) = self.sidecars_dialog.take().and_then(|d| d.offer)
+                && let Err(e) = tri::store::set_value(
+                    self.data_dir.as_deref(),
+                    &dir,
+                    NO_SIDECAR_OFFER,
+                    Some(1.0),
+                )
+            {
+                self.notice = Some((e.to_string(), true));
+            }
         } else if cancel || modal.should_close() {
             self.sidecars_dialog = None;
         } else if let Some(d) = &mut self.sidecars_dialog
@@ -25386,6 +25503,23 @@ impl TriApp {
         match outcome {
             crate::files::Outcome::Open => {}
             crate::files::Outcome::Cancelled => self.file_dialog = None,
+            // Sidecars d'un logiciel réactivé créés (#659) : le bilan ; le dossier ouvert
+            // relu (ses sidecars ont pu changer).
+            crate::files::Outcome::Generated(done) => {
+                self.file_dialog = None;
+                let mut text = t!("create-sidecars-done", n = done.created.len());
+                if let Some((_, error)) = done.errors.first() {
+                    text.push_str(&t!(
+                        "sidecars-done-errors",
+                        n = done.errors.len(),
+                        error = error
+                    ));
+                }
+                self.notice = Some((text, !done.errors.is_empty()));
+                if !self.folder.dir.as_os_str().is_empty() {
+                    self.reload_folder(None);
+                }
+            }
             crate::files::Outcome::Folder {
                 step,
                 point,
@@ -31335,6 +31469,7 @@ impl eframe::App for TriApp {
         self.poll_remote();
         self.poll_cache_jobs();
         self.poll_develop_batch();
+        self.offer_missing_sidecars();
         for (action, target) in std::mem::take(&mut self.compute_pending) {
             self.compute_action(&ctx, action, target);
         }
@@ -33014,6 +33149,13 @@ pub(crate) fn modal_at(id: &str, at: egui::Pos2) -> Dialog {
 /// plaçait de travers selon sa largeur).
 pub(crate) const CENTRED: egui::Pos2 = egui::pos2(-1.0e6, -1.0e6);
 
+/// Un dossier à parcourir et sa profondeur ([`tri::media::scan`]).
+type Root = (PathBuf, usize);
+
+/// Clé des données d'un dossier ([`tri::store::value`]) : ne plus y proposer les
+/// sidecars manquants (#659).
+const NO_SIDECAR_OFFER: &str = "no-sidecar-offer";
+
 /// Boîte « Générer les sidecars » (31/10/2026, suite de #253) : les sidecars de notes
 /// manquants d'une sélection ou d'un dossier, pour un logiciel ou tous, avec le compte de
 /// ce qui sera créé avant de valider.
@@ -33028,6 +33170,9 @@ struct SidecarsDialog {
     rewrite: bool,
     /// Simulation pour le choix en cours.
     preview: tri::notes::Generated,
+    /// Proposée d'elle-même à l'ouverture de ce dossier (#659) : « Plus tard » et « Ne
+    /// plus demander pour ce dossier » au lieu d'« Annuler ».
+    offer: Option<PathBuf>,
 }
 
 /// Boîte de [`modal_at`].
@@ -34286,6 +34431,8 @@ mod tests {
         settings.places.watch_ms = 0;
         // Ni du dossier ouvert (un test l'active pour lui seul).
         settings.watch.interval_ms = 0;
+        // Ni proposition des sidecars manquants (#659 ; un test l'active pour lui seul).
+        settings.sidecars.ask_missing = false;
         // Séquences (`f °`, `gg`) : délai large, sinon une machine chargée (tests en
         // parallèle) le dépasse entre deux touches et le test échoue au hasard.
         settings.gui.key_sequence_timeout_ms = 60_000;
@@ -44117,6 +44264,8 @@ mod tests {
             .unwrap();
         h.state_mut()
             .apply_settings(&ctx, develop("/nowhere/RapidRAW"));
+        // Réactivé : la boîte de création de ses sidecars (#659), pas le sujet ici.
+        h.state_mut().file_dialog = None;
         h.state_mut().apply_settings(&ctx, develop(""));
         run_until(&mut h, |app| {
             matches!(&app.file_dialog,
@@ -44141,6 +44290,125 @@ mod tests {
         h.run_steps(2);
         assert!(h.state().file_dialog.is_none());
         assert!(photos.join("img0.jpg.rrdata").exists());
+    }
+
+    #[test]
+    fn enabling_a_software_again_offers_to_create_its_sidecars_in_the_known_folders() {
+        // #659 : RapidRAW réactivé, ses sidecars créés pour les photos notées des dossiers
+        // que tri connaît : le compte d'abord (simulation en fond), puis la création.
+        let (mut h, dir) = harness();
+        h.run_steps(3);
+        let photos = dir.path().join("photos");
+        let notes = tri::xmp::Notes {
+            stars: 4,
+            ..Default::default()
+        };
+        tri::sidecars::Format::create(&tri::sidecars::Xmp, &photos.join("img0.jpg.xmp"), &notes)
+            .unwrap();
+        let data = h.state().data_dir.clone().unwrap();
+        tri::index::Index::open(&data.join("index.sqlite"))
+            .unwrap()
+            .seen(&photos, 1, &[])
+            .unwrap();
+        let develop = |rapidraw: &str| {
+            let mut settings = AppSettings::default();
+            settings.develop.darktable = String::new();
+            settings.develop.rapidraw = rapidraw.to_string();
+            settings.develop.rawtherapee = String::new();
+            settings.develop.art = String::new();
+            settings
+        };
+        let ctx = h.ctx.clone();
+        h.state_mut().apply_settings(&ctx, develop(""));
+        // La boîte de purge éventuelle (#659) : pas le sujet ici.
+        h.state_mut().file_dialog = None;
+        h.state_mut()
+            .apply_settings(&ctx, develop("/nowhere/RapidRAW"));
+        let preview = |app: &TriApp| match &app.file_dialog {
+            Some(crate::files::FileDialog::CreateSidecars(c)) => {
+                c.preview.as_ref().map(|p| p.created.len())
+            }
+            _ => None,
+        };
+        run_until(&mut h, |app| preview(app).is_some());
+        h.run_steps(2);
+        assert_eq!(preview(h.state()), Some(1), "la photo notée");
+        assert!(
+            !photos.join("img0.jpg.rrdata").exists(),
+            "rien créé avant de valider"
+        );
+        let title = t!("create-sidecars-title", engine = "RapidRAW");
+        assert!(h.query_by_label(&title).is_some());
+        click_settled(&mut h, &t!("sidecars-go"));
+        run_until(&mut h, |app| app.file_dialog.is_none());
+        assert_eq!(
+            tri::rrdata::read(&photos.join("img0.jpg.rrdata"))
+                .unwrap()
+                .stars,
+            4
+        );
+        assert!(!photos.join("img1.jpg.rrdata").exists(), "sans note : rien");
+        let done = t!("create-sidecars-done", n = 1);
+        assert_eq!(
+            h.state().notice.as_ref().map(|n| n.0.as_str()),
+            Some(done.as_str())
+        );
+    }
+
+    #[test]
+    fn missing_sidecars_are_offered_when_a_folder_opens() {
+        // #659 : des photos notées sans le sidecar d'un logiciel actif, la boîte
+        // « Générer les sidecars » s'ouvre d'elle-même ; « Plus tard » : plus cette
+        // session ; « Ne plus demander pour ce dossier » : retenu pour lui.
+        let (mut h, dir) = harness();
+        h.run_steps(3);
+        let photos = dir.path().join("photos");
+        h.state_mut().developers = tri::develop::Developers::none()
+            .with(Arc::new(FakeDeveloper(tri::develop::Engine::RapidRaw)));
+        press(&mut h, Key::Num3, Modifiers::NONE);
+        h.run_steps(2);
+        assert!(h.state().sidecars_dialog.is_none(), "réglage coupé : rien");
+        h.state_mut().settings.sidecars.ask_missing = true;
+        h.state_mut().sidecars_offered.clear();
+        // Comme ce dossier a maintenant des .rrdata, l'en débarrasser.
+        for f in std::fs::read_dir(&photos).unwrap().flatten() {
+            if f.path().extension().is_some_and(|e| e == "rrdata") {
+                std::fs::remove_file(f.path()).unwrap();
+            }
+        }
+        h.state_mut().reload_folder(None);
+        run_until(&mut h, |app| app.loading.is_none());
+        h.run_steps(3);
+        let offer = |h: &Harness<'_, TriApp>| {
+            h.state()
+                .sidecars_dialog
+                .as_ref()
+                .map(|d| (d.offer.is_some(), d.choice, d.preview.created.len()))
+        };
+        assert_eq!(offer(&h), Some((true, Some("rrdata"), 1)), "la photo notée");
+        click_settled(&mut h, &t!("sidecars-later"));
+        h.run_steps(2);
+        assert!(h.state().sidecars_dialog.is_none());
+        h.state_mut().reload_folder(None);
+        run_until(&mut h, |app| app.loading.is_none());
+        h.run_steps(3);
+        assert!(
+            h.state().sidecars_dialog.is_none(),
+            "plus tard : pas cette session"
+        );
+        // Une autre session : proposée à nouveau ; plus jamais ici.
+        h.state_mut().sidecars_offered.clear();
+        h.run_steps(3);
+        assert!(offer(&h).is_some());
+        click_settled(&mut h, &t!("sidecars-never-here"));
+        h.run_steps(2);
+        h.state_mut().sidecars_offered.clear();
+        h.run_steps(3);
+        assert!(h.state().sidecars_dialog.is_none(), "plus pour ce dossier");
+        assert!(
+            !photos.join("img0.jpg.rrdata").exists(),
+            "rien créé sans le demander"
+        );
     }
 
     #[test]

@@ -235,6 +235,7 @@ const CATEGORIES: [&[&str]; 6] = [
     &[
         "xmp",
         "xmp.fields",
+        "sidecars",
         "sidecars.",
         "sort",
         "similarity",

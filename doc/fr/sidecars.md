@@ -103,6 +103,23 @@ par le clic droit. Sans dossier connu, un mot dans la barre d'état. **Jamais pa
 logiciel est introuvable** (un logiciel n'est pas sur toutes les machines, un disque
 débranché cache une AppImage).
 
+## Proposés d'eux-mêmes : les sidecars manquants (#659)
+
+- **À l'ouverture d'un dossier** (ses notes lues) : si des photos notées n'ont pas le
+  sidecar d'un logiciel de développement **actif** dont `create` n'est pas `"never"`, la
+  boîte « Générer les sidecars » s'ouvre d'elle-même (`TriApp::offer_missing_sidecars`),
+  titrée « Sidecars manquants dans … », avec « Plus tard » (plus cette session) et « Ne
+  plus demander pour ce dossier » (retenu dans les données du dossier, clé
+  `no-sidecar-offer` de `tri::store`). `[sidecars] ask_missing = false` : jamais. Le compte
+  vient de ce que le carnet de notes sait déjà (simulation de `NoteBook::generate`), sans
+  lecture de plus sur le disque.
+- **Quand on réactive un logiciel dans les réglages** (`[develop] <logiciel>` passé de
+  `""` à Auto ou un chemin) : « <logiciel> réactivé : créer ses sidecars ? »
+  (`files::CreateSidecars`) pour les photos notées des dossiers que tri connaît sur les
+  disques locaux (l'index, comme pour la purge ; disques réseau sur demande) : le compte
+  d'abord, puis la création, toutes deux en fond (`sidecars::generate_in`, progression),
+  le bilan dans la barre d'état. darktable n'a pas de sidecar à lui : rien à proposer.
+
 ## Un `.rrdata` sans réglages n'est pas un développement
 
 RapidRAW écrit un `IMG.RAF.rrdata` dès qu'on note une image, avec des réglages nuls ou

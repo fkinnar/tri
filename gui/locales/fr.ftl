@@ -1396,6 +1396,7 @@ settings-choice-files-group-pairs-ask = Demander
 settings-choice-files-group-pairs-separate = Séparées
 settings-choice-files-group-pairs-grouped = Regroupées
 settings-section-xmp-fields = Notes : champs gérés par logiciel
+settings-section-sidecars = Sidecars des logiciels (manquants)
 settings-section-sidecars-rapidraw = Sidecars RapidRAW (notes)
 settings-section-sidecars-rawtherapee = Sidecars RawTherapee (notes)
 settings-section-sidecars-art = Sidecars ART (notes)
@@ -1790,6 +1791,18 @@ remove-sidecars-elsewhere = Ailleurs : clic droit sur un dossier › Purger les 
 remove-sidecars-searching = Recherche : { $done } / { $total } dossiers
 remove-sidecars-disabled-notice = { $engine } désactivé : ses sidecars restent ; clic droit sur un dossier › Purger les sidecars d'un logiciel…
 remove-sidecars-nothing = Aucun sidecar de RapidRAW, RawTherapee, ART ni darktable dans ce dossier et ses sous-dossiers
+sidecars-missing-title = Sidecars manquants dans « { $folder } »
+sidecars-later = Plus tard
+sidecars-never-here = Ne plus demander pour ce dossier
+create-sidecars-title = { $engine } réactivé : créer ses sidecars ?
+create-sidecars-in-known = Pour les photos notées des { $n } dossiers que tri connaît sur les disques locaux
+create-sidecars-count = { $n ->
+    [one] 1 sidecar .{ $id } à créer
+   *[other] { $n } sidecars .{ $id } à créer
+}, avec les notes de tri.
+create-sidecars-none = Rien à créer : les photos notées ont déjà le leur.
+create-sidecars-creating = Création : { $done } / { $total } dossiers
+create-sidecars-done = { $n } sidecars créés
 remove-sidecars-go = Supprimer
 remove-sidecars-done = { $engine } : { $n } sidecars supprimés ou réécrits
 remove-sidecars-keep = Garder
