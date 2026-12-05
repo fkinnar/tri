@@ -59,8 +59,8 @@ impl Engine {
             Engine::RapidRaw => "RapidRAW",
             Engine::RawTherapee => "RawTherapee",
             Engine::Art => "ART",
-            // En minuscules, comme le projet l'écrit.
-            Engine::Greycard => "greycard",
+            // Avec une majuscule, comme les autres (choix de l'utilisateur, 05/12/2026).
+            Engine::Greycard => "Greycard",
         }
     }
 
@@ -3441,7 +3441,8 @@ Failed to load module: /usr/lib/x86_64-linux-gnu/gio/modules/libgvfsdbus.so
         assert!(
             envs.contains(&(
                 "XDG_CONFIG_HOME".into(),
-                Path::new("/c/greycard/settings/config")
+                Path::new("/c/greycard/settings")
+                    .join("config")
                     .display()
                     .to_string()
             ))

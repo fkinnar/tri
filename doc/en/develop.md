@@ -244,6 +244,13 @@ follows `DevelopBatch::phase`. First "developments of …: checking the cache n/
 then "developing … k/m" for the renders to redo only; nothing at all if everything was
 in the cache.
 
+**Which software** (2026-12-05, feedback from the user, who uses several): when several
+software are active, the batch counts its renders per software
+(`DevelopBatch::stale_by`, `Summary::rendered_by`) and keeps the one being rendered
+(`DevelopBatch::current`): "3 changed developments to redo: Darktable 2 · Greycard 1
+(1/3)", "developing … in Greycard 2/3", and the summary names them too. With a single
+active software, the messages stay short.
+
 **Choosing the software** (2026-10-26, user's choice; shortcuts configurable):
 `Shift+B` and `<leader>r` develop the image in its software (the one of its development,
 see `[develop] default`), `<leader>d` in darktable, `<leader>p` in RapidRAW

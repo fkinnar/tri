@@ -21,10 +21,29 @@ use tri::scheduler::{CachedPreviews, Failure, Producer};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Summary {
     pub rendered: usize,
+    /// Rendus faits, par logiciel (dans l'ordre où ils sont venus).
+    pub rendered_by: Vec<(tri::develop::Engine, usize)>,
     pub cached: usize,
     pub failed: usize,
     pub error: Option<String>,
     pub cancelled: bool,
+}
+
+/// Compte un de plus pour `engine` dans `counts`.
+fn add(counts: &mut Vec<(tri::develop::Engine, usize)>, engine: tri::develop::Engine) {
+    match counts.iter_mut().find(|(e, _)| *e == engine) {
+        Some((_, n)) => *n += 1,
+        None => counts.push((engine, 1)),
+    }
+}
+
+/// Comptes par logiciel, lisibles : « Darktable 2 · Greycard 1 ».
+pub fn by_engine(counts: &[(tri::develop::Engine, usize)]) -> String {
+    counts
+        .iter()
+        .map(|(e, n)| format!("{} {n}", e.name()))
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// Où en est un lot ([`DevelopBatch::phase`]) : la barre d'état ne dit « développement »
@@ -50,6 +69,11 @@ pub struct DevelopBatch {
     /// faits (réussis ou non), connus une fois le cache consulté.
     stale: Arc<AtomicUsize>,
     redone: Arc<AtomicUsize>,
+    /// Rendus à refaire par logiciel, et le logiciel du rendu en cours (retour du
+    /// 05/12/2026 : avec plusieurs logiciels, « n développements à refaire » ne disait
+    /// pas lesquels).
+    stale_by: Arc<std::sync::Mutex<Vec<(tri::develop::Engine, usize)>>>,
+    current: Arc<std::sync::Mutex<Option<tri::develop::Engine>>>,
     /// Images dont le cache a été consulté, et vrai une fois toutes consultées.
     checked: Arc<AtomicUsize>,
     checked_all: Arc<AtomicBool>,
@@ -76,6 +100,9 @@ impl DevelopBatch {
         let checked_all = Arc::new(AtomicBool::new(false));
         let (d, t, c) = (done.clone(), total.clone(), cancel.clone());
         let (st, rd) = (stale.clone(), redone.clone());
+        let stale_by = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let current = Arc::new(std::sync::Mutex::new(None));
+        let (sb, cur) = (stale_by.clone(), current.clone());
         let (ck, ck_all) = (checked.clone(), checked_all.clone());
         let handle = std::thread::spawn(move || {
             // Seulement les images développées, chacune dans le logiciel de son
@@ -103,6 +130,11 @@ impl DevelopBatch {
                 })
                 .collect();
             st.store(cached.iter().filter(|c| !**c).count(), Ordering::Relaxed);
+            if let Ok(mut by) = sb.lock() {
+                for ((_, engine), _) in todo.iter().zip(&cached).filter(|(_, c)| !**c) {
+                    add(&mut by, *engine);
+                }
+            }
             ck_all.store(true, Ordering::Relaxed);
             repaint();
             let mut summary = Summary::default();
@@ -115,8 +147,14 @@ impl DevelopBatch {
                 if cached {
                     summary.cached += 1;
                 } else {
+                    if let Ok(mut current) = cur.lock() {
+                        *current = Some(*engine);
+                    }
                     match producer.produce(file, level, &c) {
-                        Ok(()) => summary.rendered += 1,
+                        Ok(()) => {
+                            summary.rendered += 1;
+                            add(&mut summary.rendered_by, *engine);
+                        }
                         Err(Failure::Cancelled) => {
                             summary.cancelled = true;
                             break;
@@ -139,6 +177,8 @@ impl DevelopBatch {
             total,
             stale,
             redone,
+            stale_by,
+            current,
             checked,
             checked_all,
             cancel,
@@ -176,6 +216,16 @@ impl DevelopBatch {
             self.redone.load(Ordering::Relaxed),
             self.stale.load(Ordering::Relaxed),
         )
+    }
+
+    /// Rendus à refaire par logiciel (vide tant que le cache n'est pas consulté).
+    pub fn stale_by(&self) -> Vec<(tri::develop::Engine, usize)> {
+        self.stale_by.lock().map(|v| v.clone()).unwrap_or_default()
+    }
+
+    /// Le logiciel du rendu en cours, s'il y en a un.
+    pub fn current(&self) -> Option<tri::develop::Engine> {
+        self.current.lock().ok().and_then(|c| *c)
     }
 
     /// Interrompt le lot (le rendu en cours est abandonné).
@@ -289,13 +339,23 @@ mod tests {
                 }
                 std::thread::sleep(std::time::Duration::from_millis(5));
             };
-            (batch.phase(), summary)
+            (batch.phase(), summary, batch.stale_by(), batch.current())
         };
-        let (phase, summary) = run();
+        let (phase, summary, stale_by, current) = run();
         assert_eq!(phase, Phase::Rendering(1, 1), "{summary:?}");
         assert_eq!(summary.rendered, 1);
-        let (phase, summary) = run();
+        // Par logiciel (retour du 05/12/2026 : lesquels, avec plusieurs logiciels).
+        use tri::develop::Engine;
+        assert_eq!(stale_by, [(Engine::Darktable, 1)]);
+        assert_eq!(summary.rendered_by, [(Engine::Darktable, 1)]);
+        assert_eq!(current, Some(Engine::Darktable));
+        assert_eq!(
+            by_engine(&[(Engine::Darktable, 2), (Engine::Greycard, 1)]),
+            "Darktable 2 · Greycard 1"
+        );
+        let (phase, summary, stale_by, _) = run();
         assert_eq!(phase, Phase::Rendering(0, 0), "tout en cache");
+        assert!(stale_by.is_empty());
         assert_eq!(summary.cached, 1);
     }
 

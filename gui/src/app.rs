@@ -2118,6 +2118,8 @@ pub struct TriApp {
     /// Bandeau des développements à refaire : depuis quand, et fini (avec le nombre
     /// refait) ou en cours.
     develop_toast: Option<(Instant, Option<usize>)>,
+    /// Rendus refaits par logiciel, pour la bulle de fin (plusieurs logiciels actifs).
+    develop_toast_by: Vec<(tri::develop::Engine, usize)>,
     /// Bulles de fin d'export (#381), la plus ancienne d'abord, voir
     /// [`TriApp::export_toasts`] : une par export fini, chacune avec son délai (une
     /// erreur n'est jamais remplacée par le bilan d'un export suivant).
@@ -3274,6 +3276,7 @@ impl TriApp {
             filter_seen: Default::default(),
             filter_toast_at: None,
             develop_toast: None,
+            develop_toast_by: Vec::new(),
             export_toasts: Vec::new(),
             scroll_to_cursor: false,
             help_search: None,
@@ -11565,6 +11568,12 @@ impl TriApp {
         }
     }
 
+    /// Vrai si plusieurs logiciels de développement sont actifs : les messages des rendus
+    /// disent alors lesquels.
+    fn several_developers(&self) -> bool {
+        self.developers.engines().len() > 1
+    }
+
     fn develop_folder(
         &mut self,
         ctx: &egui::Context,
@@ -12020,6 +12029,7 @@ impl TriApp {
         // Des rendus refaits : le bandeau le dit, un moment.
         self.develop_toast =
             (summary.rendered > 0).then(|| (Instant::now(), Some(summary.rendered)));
+        self.develop_toast_by = summary.rendered_by.clone();
         if std::mem::take(&mut self.develop_batch_auto)
             && summary.rendered == 0
             && summary.failed == 0
@@ -12035,6 +12045,13 @@ impl TriApp {
         );
         if let Some(error) = &summary.error {
             text.push_str(&t!("develop-batch-error", error = error.as_str()));
+        }
+        // Plusieurs logiciels actifs : lesquels ont rendu (retour du 05/12/2026).
+        if self.several_developers() && !summary.rendered_by.is_empty() {
+            text.push_str(&t!(
+                "develop-batch-by",
+                engines = crate::develop_batch::by_engine(&summary.rendered_by)
+            ));
         }
         if summary.cancelled {
             text.push_str(&t!("develop-batch-cancelled"));
@@ -23500,12 +23517,22 @@ impl TriApp {
                 )),
                 crate::develop_batch::Phase::Rendering(_, 0) => None,
                 crate::develop_batch::Phase::Rendering(done, total) => Some((
-                    t!(
-                        "develop-batch-progress",
-                        name = name.as_str(),
-                        done = done,
-                        total = total
-                    ),
+                    // Plusieurs logiciels actifs : celui qui rend (retour du 05/12/2026).
+                    match batch.current().filter(|_| self.several_developers()) {
+                        Some(engine) => t!(
+                            "develop-batch-progress-in",
+                            name = name.as_str(),
+                            engine = engine.name(),
+                            done = done,
+                            total = total
+                        ),
+                        None => t!(
+                            "develop-batch-progress",
+                            name = name.as_str(),
+                            done = done,
+                            total = total
+                        ),
+                    },
                     done,
                     total,
                 )),
@@ -27139,6 +27166,13 @@ impl TriApp {
             return;
         }
         let running = self.develop_batch.as_ref().map(|b| b.redone());
+        // Plusieurs logiciels actifs : lesquels (retour du 05/12/2026).
+        let several = self.several_developers();
+        let stale_by = self
+            .develop_batch
+            .as_ref()
+            .map(|b| b.stale_by())
+            .unwrap_or_default();
         if let Some((_, stale)) = running
             && stale > 0
             && self.develop_toast.is_none()
@@ -27159,7 +27193,24 @@ impl TriApp {
         let left = (total - elapsed).as_secs_f32() / total.as_secs_f32();
         let alpha = (left * 3.0).min(1.0);
         let (text, fraction) = match (finished, running) {
+            (Some(n), _) if several && !self.develop_toast_by.is_empty() => (
+                t!(
+                    "develop-toast-done-by",
+                    n = n,
+                    engines = crate::develop_batch::by_engine(&self.develop_toast_by)
+                ),
+                None,
+            ),
             (Some(n), _) => (t!("develop-toast-done", n = n), None),
+            (None, Some((done, stale))) if several && !stale_by.is_empty() => (
+                t!(
+                    "develop-toast-by",
+                    n = stale,
+                    done = done,
+                    engines = crate::develop_batch::by_engine(&stale_by)
+                ),
+                Some(done as f32 / stale.max(1) as f32),
+            ),
             (None, Some((done, stale))) => (
                 t!("develop-toast", n = stale, done = done),
                 Some(done as f32 / stale.max(1) as f32),

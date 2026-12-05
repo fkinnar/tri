@@ -128,7 +128,7 @@ action-core-view-render-darktable = Rendu affiché : Darktable
 action-core-view-render-rapidraw = Rendu affiché : RapidRAW
 action-core-view-render-rawtherapee = Rendu affiché : RawTherapee
 action-core-view-render-art = Rendu affiché : ART
-action-core-view-render-greycard = Rendu affiché : greycard
+action-core-view-render-greycard = Rendu affiché : Greycard
 action-core-view-render-libraw = Rendu affiché : rendu RAW (LibRaw)
 action-core-view-version = Version montrée suivante (image entière, par défaut, dernière)
 action-core-view-version-original = Version montrée : image entière
@@ -1002,6 +1002,14 @@ filter-count-of = { $n ->
    *[other] photos
 } sur { $total }
 filter-count-none = Aucun filtre
+develop-toast-by = { $n ->
+    [one] 1 développement modifié à refaire
+   *[other] { $n } développements modifiés à refaire
+} : { $engines } ({ $done }/{ $n })
+develop-toast-done-by = { $n ->
+    [one] 1 développement refait
+   *[other] { $n } développements refaits
+} : { $engines }
 develop-toast = { $n ->
     [one] 1 développement modifié à refaire ({ $done }/1)
    *[other] { $n } développements modifiés à refaire ({ $done }/{ $n })
@@ -1618,10 +1626,10 @@ action-plugin-darktable-open_folder = Dossiers : ouvrir le dossier pointé dans 
 action-plugin-rapidraw-open_folder = Dossiers : ouvrir le dossier pointé dans RapidRAW
 action-plugin-rawtherapee-develop = Développer dans RawTherapee (l'image affichée)
 action-plugin-art-develop = Développer dans ART (l'image affichée)
-action-plugin-greycard-develop = Développer dans greycard (l'image affichée)
+action-plugin-greycard-develop = Développer dans Greycard (l'image affichée)
 action-plugin-rawtherapee-open_folder = Dossiers : ouvrir le dossier pointé dans RawTherapee
 action-plugin-art-open_folder = Dossiers : ouvrir le dossier pointé dans ART
-action-plugin-greycard-open_folder = Dossiers : ouvrir le dossier pointé dans greycard
+action-plugin-greycard-open_folder = Dossiers : ouvrir le dossier pointé dans Greycard
 action-core-develop-folder = Développer tout le dossier en fond (chaque image dans le logiciel de son développement)
 folder-menu-develop = Tout développer…
 action-core-file-embed_notes = Inscrire les notes dans les images (JPEG, PNG, WebP, TIFF, HEIC)
@@ -1650,7 +1658,7 @@ action-plugin-darktable-compute_colours = Dossiers : calculer les couleurs des r
 action-plugin-rapidraw-compute_colours = Dossiers : calculer les couleurs des rendus RapidRAW du dossier pointé
 action-plugin-rawtherapee-compute_colours = Dossiers : calculer les couleurs des rendus RawTherapee du dossier pointé
 action-plugin-art-compute_colours = Dossiers : calculer les couleurs des rendus ART du dossier pointé
-action-plugin-greycard-compute_colours = Dossiers : calculer les couleurs des rendus greycard du dossier pointé
+action-plugin-greycard-compute_colours = Dossiers : calculer les couleurs des rendus Greycard du dossier pointé
 action-core-folders-compute-all = Dossiers : tout calculer pour le dossier pointé (ce qui manque)
 action-core-folders-compute-recreate_all = Dossiers : tout recalculer pour le dossier pointé, même ce qui est en cache
 action-core-file-compute-previews = Calculer les vignettes et aperçus boîtier de la sélection
@@ -1664,7 +1672,7 @@ action-plugin-darktable-compute_image_colours = Calculer les couleurs des rendus
 action-plugin-rapidraw-compute_image_colours = Calculer les couleurs des rendus RapidRAW de la sélection
 action-plugin-rawtherapee-compute_image_colours = Calculer les couleurs des rendus RawTherapee de la sélection
 action-plugin-art-compute_image_colours = Calculer les couleurs des rendus ART de la sélection
-action-plugin-greycard-compute_image_colours = Calculer les couleurs des rendus greycard de la sélection
+action-plugin-greycard-compute_image_colours = Calculer les couleurs des rendus Greycard de la sélection
 action-core-file-compute-all = Tout calculer pour la sélection (ce qui manque)
 action-core-file-compute-missing = Analyser les photos du filtre qui ne le sont pas
 action-core-file-compute-recreate_all = Tout recalculer pour la sélection, même ce qui est en cache
@@ -1834,6 +1842,8 @@ folder-open-in-running = { $name } est déjà ouvert : fermez-le d'abord (sous W
 develop-batch-unavailable = Darktable introuvable : réglage [develop] darktable
 develop-batch-busy = un dossier est déjà en cours de développement
 develop-batch-progress = développement de « { $name } » { $done }/{ $total }
+develop-batch-progress-in = développement de « { $name } » dans { $engine } { $done }/{ $total }
+develop-batch-by = { " " }({ $engines })
 develop-batch-checking = développements de « { $name } » : vérification du cache { $done }/{ $total }
 develop-batch-done = « { $name } » développé : { $rendered } rendus, { $cached } déjà faits, { $failed } échecs
 develop-batch-error = { " " }({ $error })

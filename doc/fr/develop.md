@@ -253,6 +253,13 @@ tâche de la barre d'état suit `DevelopBatch::phase`. D'abord « développement
 vérification du cache n/total » ; puis « développement de … k/m » pour les seuls rendus
 à refaire ; rien du tout si tout était en cache.
 
+**Quels logiciels** (05/12/2026, retour de l'utilisateur, qui en utilise plusieurs) :
+quand plusieurs logiciels sont actifs, le lot compte ses rendus par logiciel
+(`DevelopBatch::stale_by`, `Summary::rendered_by`) et retient celui du rendu en cours
+(`DevelopBatch::current`) : « 3 développements modifiés à refaire : Darktable 2 ·
+Greycard 1 (1/3) », « développement de … dans Greycard 2/3 », et le bilan les nomme
+aussi. Avec un seul logiciel actif, les messages restent courts.
+
 **Choisir le logiciel** (26/10/2026, choix de l'utilisateur ; raccourcis réglables) :
 `Maj+B` et `<leader>r` développent l'image dans son logiciel (celui de son
 développement, voir `[develop] default`), `<leader>d` dans darktable, `<leader>p` dans
