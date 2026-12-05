@@ -71,20 +71,101 @@ pub enum FileDialog {
     },
 }
 
-/// Boîte « Supprimer les sidecars d'un logiciel » (#659, 05/12/2026) : ceux de notes
-/// seules dont les notes sont aussi dans le XMP, et sur demande (case décochée par défaut)
-/// ses développements ; jamais le XMP ([`tri::sidecars::EngineSidecars`]).
+/// Où chercher les sidecars d'un logiciel à supprimer (#659).
+pub enum RemoveScope {
+    /// Un dossier (clic droit, palette sur le dossier ouvert), sous-dossiers compris ou
+    /// non.
+    Folder { dir: PathBuf, below: bool },
+    /// Les dossiers que `tri` connaît (index de « Toutes les photos », sans parcourir le
+    /// disque) : sur les disques locaux, et ceux des partages réseau, pris seulement si
+    /// `with_network` (à la désactivation d'un logiciel).
+    Known {
+        local: Vec<(PathBuf, usize)>,
+        network: Vec<(PathBuf, usize)>,
+        with_network: bool,
+    },
+}
+
+impl RemoveScope {
+    /// Les (dossier, profondeur) à parcourir ([`tri::media::scan`]).
+    fn dirs(&self) -> Vec<(PathBuf, usize)> {
+        match self {
+            RemoveScope::Folder { dir, below } => {
+                vec![(dir.clone(), if *below { usize::MAX } else { 1 })]
+            }
+            RemoveScope::Known {
+                local,
+                network,
+                with_network,
+            } => {
+                let mut dirs = local.clone();
+                if *with_network {
+                    dirs.extend(network.iter().cloned());
+                }
+                dirs
+            }
+        }
+    }
+}
+
+/// Recherche des sidecars en cours, dans un fil à part (beaucoup de dossiers).
+struct Search {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    done: Arc<AtomicUsize>,
+    total: usize,
+    handle: Option<JoinHandle<std::io::Result<tri::sidecars::EngineSidecars>>>,
+}
+
+impl Search {
+    fn start(ctx: &egui::Context, engine: tri::develop::Engine, scope: &RemoveScope) -> Search {
+        let dirs = scope.dirs();
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let done = Arc::new(AtomicUsize::new(0));
+        let (s, d, ctx) = (stop.clone(), done.clone(), ctx.clone());
+        let total = dirs.len();
+        let handle = std::thread::Builder::new()
+            .name("tri-sidecars".into())
+            .spawn(move || {
+                let found = tri::sidecars::EngineSidecars::find_in(engine, &dirs, &s, &|n, _| {
+                    d.store(n, Ordering::Relaxed);
+                    ctx.request_repaint();
+                });
+                ctx.request_repaint();
+                found
+            })
+            .ok();
+        Search {
+            stop,
+            done,
+            total,
+            handle,
+        }
+    }
+}
+
+impl Drop for Search {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Boîte « Supprimer les sidecars d'un logiciel » (#659, 05/12/2026) : cherchés en fond
+/// dans un dossier ou les dossiers connus, ceux de notes seules dont les notes sont
+/// aussi dans le XMP, et sur demande (case décochée par défaut) ses développements ;
+/// jamais le XMP ([`tri::sidecars::EngineSidecars`]).
 pub struct RemoveSidecars {
-    /// Les photos du dossier (pas les chemins de développement).
-    photos: Vec<PathBuf>,
+    /// Où chercher.
+    pub scope: RemoveScope,
     /// Le logiciel choisi.
     pub engine: tri::develop::Engine,
     /// Ouverte parce qu'on vient de désactiver `engine` (titre, pas de choix).
     disabled: bool,
     /// Supprimer aussi ses développements.
     pub developments: bool,
-    /// Ses sidecars dans le dossier.
-    pub found: tri::sidecars::EngineSidecars,
+    /// Recherche en cours.
+    search: Option<Search>,
+    /// Ses sidecars, une fois cherchés.
+    pub found: Option<tri::sidecars::EngineSidecars>,
     /// Ce qui partirait.
     pub plan: DeletePlan,
     at: Pos2,
@@ -94,30 +175,56 @@ pub struct RemoveSidecars {
 
 impl RemoveSidecars {
     fn new(
-        photos: Vec<PathBuf>,
+        ctx: &egui::Context,
+        scope: RemoveScope,
         engine: tri::develop::Engine,
         disabled: bool,
         at: Pos2,
     ) -> RemoveSidecars {
-        let found = tri::sidecars::EngineSidecars::find(engine, &photos);
-        let plan = found.plan(false);
+        let search = Some(Search::start(ctx, engine, &scope));
         RemoveSidecars {
-            photos,
+            scope,
             engine,
             disabled,
             developments: false,
-            found,
-            plan,
+            search,
+            found: None,
+            plan: DeletePlan::default(),
             at,
             job: None,
         }
+    }
+
+    /// Recherche finie : ses résultats.
+    fn poll(&mut self) {
+        let Some(search) = &mut self.search else {
+            return;
+        };
+        if !search.handle.as_ref().is_none_or(|h| h.is_finished()) {
+            return;
+        }
+        let found = search
+            .handle
+            .take()
+            .and_then(|h| h.join().ok())
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        self.search = None;
+        self.plan = found.plan(self.developments);
+        self.found = Some(found);
     }
 
     fn show(&mut self, ctx: &egui::Context, settings: &FileSettings) -> Outcome {
         if self.job.is_some() {
             return deleting(ctx, settings, &self.plan, self.at, &mut self.job);
         }
-        let (mut engine, mut developments) = (self.engine, self.developments);
+        self.poll();
+        let mut engine = self.engine;
+        let mut developments = self.developments;
+        let (mut below, mut with_network) = match &self.scope {
+            RemoveScope::Folder { below, .. } => (*below, false),
+            RemoveScope::Known { with_network, .. } => (false, *with_network),
+        };
         let (mut confirm, mut cancel) = (false, false);
         let title = if self.disabled {
             t!("remove-sidecars-disabled-title", engine = engine.name())
@@ -137,34 +244,66 @@ impl RemoveSidecars {
                         });
                     ui.add_space(6.0);
                 }
-                let found = &self.found;
-                if found.is_empty() {
-                    ui.weak(t!("remove-sidecars-none"));
-                } else {
-                    ui.label(t!("remove-sidecars-notes", n = found.notes.len()));
-                    if !found.kept.is_empty() {
-                        ui.weak(t!("remove-sidecars-kept", n = found.kept.len()));
+                match &self.scope {
+                    RemoveScope::Folder { dir, .. } => {
+                        ui.label(t!("remove-sidecars-in-folder", folder = file_name(dir)));
+                        ui.checkbox(&mut below, t!("remove-sidecars-below"));
                     }
-                    if !found.developments.is_empty() {
-                        ui.add_space(4.0);
-                        ui.checkbox(
-                            &mut developments,
-                            t!("remove-sidecars-developments", n = found.developments.len()),
-                        )
-                        .on_hover_text(t!(
-                            "remove-sidecars-developments-tip",
-                            engine = engine.name()
-                        ));
-                        if developments {
-                            ui.colored_label(
-                                ui.visuals().warn_fg_color,
-                                t!(
-                                    "remove-sidecars-developments-warning",
-                                    engine = engine.name()
-                                ),
+                    RemoveScope::Known { local, network, .. } => {
+                        ui.label(t!("remove-sidecars-in-known", n = local.len()));
+                        if !network.is_empty() {
+                            ui.checkbox(
+                                &mut with_network,
+                                t!("remove-sidecars-network", n = network.len()),
                             );
                         }
+                        ui.weak(t!("remove-sidecars-elsewhere"));
                     }
+                }
+                ui.add_space(6.0);
+                match (&self.search, &self.found) {
+                    (Some(search), _) => {
+                        let done = search.done.load(Ordering::Relaxed);
+                        ui.add(
+                            egui::ProgressBar::new(done as f32 / search.total.max(1) as f32).text(
+                                t!(
+                                    "remove-sidecars-searching",
+                                    done = done,
+                                    total = search.total
+                                ),
+                            ),
+                        );
+                    }
+                    (None, Some(found)) if found.is_empty() => {
+                        ui.weak(t!("remove-sidecars-none"));
+                    }
+                    (None, Some(found)) => {
+                        ui.label(t!("remove-sidecars-notes", n = found.notes.len()));
+                        if !found.kept.is_empty() {
+                            ui.weak(t!("remove-sidecars-kept", n = found.kept.len()));
+                        }
+                        if !found.developments.is_empty() {
+                            ui.add_space(4.0);
+                            ui.checkbox(
+                                &mut developments,
+                                t!("remove-sidecars-developments", n = found.developments.len()),
+                            )
+                            .on_hover_text(t!(
+                                "remove-sidecars-developments-tip",
+                                engine = engine.name()
+                            ));
+                            if developments {
+                                ui.colored_label(
+                                    ui.visuals().warn_fg_color,
+                                    t!(
+                                        "remove-sidecars-developments-warning",
+                                        engine = engine.name()
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                    (None, None) => {}
                 }
                 ui.add_space(4.0);
                 ui.weak(t!("remove-sidecars-xmp"));
@@ -172,30 +311,47 @@ impl RemoveSidecars {
                 ui.horizontal(|ui| {
                     confirm = ui
                         .add_enabled(
-                            self.plan.count() > 0,
+                            self.search.is_none() && self.plan.count() > 0,
                             egui::Button::new(t!("remove-sidecars-go")),
                         )
                         .clicked();
                     cancel = ui.button(t!("remove-sidecars-keep")).clicked();
                 });
             });
+        if self.search.is_some() {
+            ctx.request_repaint_after(crate::app::poll_interval(ctx));
+        }
         if confirm {
             self.job = Some(start_delete(ctx, settings, &self.plan));
             return Outcome::Open;
         }
         if cancel || modal.should_close() {
+            self.search = None;
             return Outcome::Cancelled;
         }
-        if engine != self.engine {
-            *self = RemoveSidecars::new(
-                std::mem::take(&mut self.photos),
-                engine,
-                self.disabled,
-                self.at,
-            );
+        let scope_changed = match &mut self.scope {
+            RemoveScope::Folder { below: b, .. } if *b != below => {
+                *b = below;
+                true
+            }
+            RemoveScope::Known {
+                with_network: w, ..
+            } if *w != with_network => {
+                *w = with_network;
+                true
+            }
+            _ => false,
+        };
+        if engine != self.engine || scope_changed {
+            self.engine = engine;
+            self.found = None;
+            self.plan = DeletePlan::default();
+            self.search = Some(Search::start(ctx, engine, &self.scope));
         } else if developments != self.developments {
             self.developments = developments;
-            self.plan = self.found.plan(developments);
+            if let Some(found) = &self.found {
+                self.plan = found.plan(developments);
+            }
         }
         Outcome::Open
     }
@@ -408,15 +564,18 @@ impl FileDialog {
         }
     }
 
-    /// Boîte « Supprimer les sidecars d'un logiciel » pour les photos `photos` du dossier
-    /// ouvert ; `disabled` : ouverte parce qu'on vient de désactiver `engine`.
+    /// Boîte « Supprimer les sidecars d'un logiciel » : cherchés dans `scope` ;
+    /// `disabled` : ouverte parce qu'on vient de désactiver `engine`.
     pub fn remove_sidecars(
-        photos: Vec<PathBuf>,
+        ctx: &egui::Context,
+        scope: RemoveScope,
         engine: tri::develop::Engine,
         disabled: bool,
         at: Pos2,
     ) -> FileDialog {
-        FileDialog::RemoveSidecars(Box::new(RemoveSidecars::new(photos, engine, disabled, at)))
+        FileDialog::RemoveSidecars(Box::new(RemoveSidecars::new(
+            ctx, scope, engine, disabled, at,
+        )))
     }
 
     /// Copie mise en arrière-plan (issue n° 72) : l'application la garde à part, la

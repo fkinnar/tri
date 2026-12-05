@@ -2625,7 +2625,7 @@ impl TriApp {
             // Un logiciel désactivé (#659) : proposer de supprimer ses sidecars du dossier
             // ouvert, s'il en a.
             if let Some(&engine) = disabled.first() {
-                self.offer_remove_sidecars(engine);
+                self.offer_remove_sidecars(ctx, engine);
             }
         }
         // Ordre des couleurs du tri (31/10/2026 : l'éditeur écrivait, la grille ne
@@ -10227,11 +10227,6 @@ impl TriApp {
                                             entry(ui, Action::Sidecars, t!("folder-menu-sidecars"));
                                             entry(
                                                 ui,
-                                                Action::SidecarsRemove,
-                                                t!("folder-menu-sidecars-remove"),
-                                            );
-                                            entry(
-                                                ui,
                                                 Action::EmbedNotes,
                                                 t!("folder-menu-embed-notes"),
                                             );
@@ -10241,6 +10236,13 @@ impl TriApp {
                                                 t!("folder-menu-import-notes"),
                                             );
                                         }
+                                        // Purger les sidecars d'un logiciel (#659) : de n'importe
+                                        // quel dossier, sous-dossiers compris.
+                                        entry(
+                                            ui,
+                                            Action::SidecarsRemove,
+                                            t!("folder-menu-sidecars-remove"),
+                                        );
                                         // Notes dans les images, propre à ce dossier (issue n° 368 :
                                         // « ce support amovible-là, oui ») ; pas ses sous-dossiers.
                                         if row.depth > 0 {
@@ -10760,7 +10762,7 @@ impl TriApp {
                     let title = t!("sidecars-title-folder", folder = folder_name(&path));
                     self.open_sidecars_dialog(images, title, at);
                 }
-                Action::SidecarsRemove => self.open_remove_sidecars(),
+                Action::SidecarsRemove => self.open_remove_sidecars(&ctx, path.clone()),
                 Action::EmbedNotes => {
                     let images: Vec<PathBuf> =
                         self.folder.files.iter().map(|f| f.path.clone()).collect();
@@ -11595,51 +11597,75 @@ impl TriApp {
         });
     }
 
-    /// Les photos du dossier ouvert (sans les chemins de développement), pour les
-    /// sidecars d'un logiciel (#659).
-    fn folder_photos(&self) -> Vec<PathBuf> {
-        self.folder
-            .files
-            .iter()
-            .map(|f| f.path.clone())
-            .filter(|p| !tri::media::is_development(p))
-            .collect()
+    /// Logiciel proposé d'abord dans la boîte « Supprimer les sidecars d'un logiciel »
+    /// (#659) : le premier qui n'est pas actif (darktable en dernier : son XMP est celui
+    /// de la photo), sinon RapidRAW.
+    fn remove_sidecars_engine(&self) -> tri::develop::Engine {
+        use tri::develop::Engine;
+        let active = self.developers.engines();
+        [
+            Engine::RapidRaw,
+            Engine::RawTherapee,
+            Engine::Art,
+            Engine::Darktable,
+        ]
+        .into_iter()
+        .find(|e| !active.contains(e))
+        .unwrap_or(Engine::RapidRaw)
     }
 
-    /// Ouvre la boîte « Supprimer les sidecars d'un logiciel » sur le dossier ouvert
-    /// (`core.file.sidecars_remove`, #659), sur le premier logiciel qui en a, en
-    /// commençant par ceux qui ne sont pas actifs.
-    fn open_remove_sidecars(&mut self) {
-        let photos = self.folder_photos();
-        if photos.is_empty() {
-            self.hint = Some(t!("remove-sidecars-none"));
+    /// Ouvre la boîte « Supprimer les sidecars d'un logiciel » sur le dossier `dir`, sous-
+    /// dossiers compris (#659 : palette sur le dossier ouvert, clic droit sur un dossier).
+    fn open_remove_sidecars(&mut self, ctx: &egui::Context, dir: PathBuf) {
+        if dir.as_os_str().is_empty() || tri::folder::is_virtual(&dir) {
+            self.hint = Some(t!("remove-sidecars-no-folder"));
             return;
         }
-        let active = self.developers.engines();
-        let mut engines: Vec<tri::develop::Engine> = tri::develop::Engine::ALL.to_vec();
-        engines.sort_by_key(|e| active.contains(e));
-        let engine = engines
-            .iter()
-            .copied()
-            .find(|&e| !tri::sidecars::EngineSidecars::find(e, &photos).is_empty())
-            .unwrap_or(engines[0]);
+        let engine = self.remove_sidecars_engine();
+        let scope = crate::files::RemoveScope::Folder { dir, below: true };
         self.file_dialog = Some(crate::files::FileDialog::remove_sidecars(
-            photos, engine, false, CENTRED,
+            ctx, scope, engine, false, CENTRED,
         ));
     }
 
     /// `engine` vient d'être désactivé dans les réglages (#659) : la boîte de suppression
-    /// de ses sidecars, s'il en a dans le dossier ouvert ; rien sinon, ni si une autre
-    /// boîte de fichiers est ouverte.
-    fn offer_remove_sidecars(&mut self, engine: tri::develop::Engine) {
-        let photos = self.folder_photos();
-        if self.file_dialog.is_some()
-            || tri::sidecars::EngineSidecars::find(engine, &photos).is_empty()
-        {
+    /// de ses sidecars dans les dossiers que `tri` connaît (index, sans parcourir le
+    /// disque), les disques réseau à part ; sans dossier connu, un mot dans la barre
+    /// d'état. Rien si une autre boîte de fichiers est ouverte.
+    fn offer_remove_sidecars(&mut self, ctx: &egui::Context, engine: tri::develop::Engine) {
+        if self.file_dialog.is_some() {
             return;
         }
+        let roots = self
+            .data_dir
+            .as_ref()
+            .map(|d| d.join("index.sqlite"))
+            .filter(|db| db.exists())
+            .and_then(|db| {
+                tri::index::Index::open(&db)
+                    .and_then(|i| i.seen_dirs())
+                    .ok()
+            })
+            .map(|seen| seen.roots())
+            .unwrap_or_default();
+        let places = self.tree.places();
+        let (network, local): (Vec<_>, Vec<_>) = roots
+            .into_iter()
+            .partition(|(dir, _)| tri::places::on_network(dir, places));
+        if local.is_empty() && network.is_empty() {
+            self.notice = Some((
+                t!("remove-sidecars-disabled-notice", engine = engine.name()),
+                false,
+            ));
+            return;
+        }
+        let scope = crate::files::RemoveScope::Known {
+            local,
+            network,
+            with_network: false,
+        };
         self.file_dialog = Some(crate::files::FileDialog::remove_sidecars(
-            photos, engine, true, CENTRED,
+            ctx, scope, engine, true, CENTRED,
         ));
     }
 
@@ -16847,7 +16873,7 @@ impl TriApp {
                 self.file_action(Action::FileDelete, paths, at);
             }
             // Le dossier ouvert entier : on nettoie un logiciel, pas une sélection (#659).
-            Action::SidecarsRemove => self.open_remove_sidecars(),
+            Action::SidecarsRemove => self.open_remove_sidecars(ctx, self.folder.dir.clone()),
             Action::FileRename
             | Action::FileDelete
             | Action::FileReveal
@@ -35082,9 +35108,16 @@ mod tests {
         };
         assert!(h.query_by_label("RapidRAW").is_some());
         h.state_mut().apply_settings(&ctx, develop(""));
+        // La boîte de purge de ses sidecars (#659) : pas le sujet ici.
+        h.state_mut().file_dialog = None;
         h.run_steps(5);
         assert!(h.state().developed_on, "le filtre reste allumé");
-        assert_eq!(h.state().notice, None);
+        // Pas d'avis « filtre éteint » (celui de #659 sur les sidecars, sans dossier
+        // connu, peut s'y trouver).
+        assert_ne!(
+            h.state().notice.as_ref().map(|n| n.0.clone()),
+            Some(t!("filter-developed-off"))
+        );
         assert_eq!(
             h.state().developed_rule().unwrap().engines,
             [Engine::Darktable]
@@ -43877,8 +43910,9 @@ mod tests {
 
     #[test]
     fn a_software_s_sidecars_are_deleted_from_the_palette_action() {
-        // #659 : `core.file.sidecars_remove` (palette) sur le dossier ouvert : les
-        // sidecars de notes seules, puis sur demande les développements ; jamais le XMP.
+        // #659 : `core.file.sidecars_remove` (palette) sur le dossier ouvert, sous-dossiers
+        // compris : les sidecars de notes seules, puis sur demande les développements ;
+        // jamais le XMP. Cherchés en fond.
         let (mut h, dir) = harness();
         h.run_steps(3);
         h.state_mut().settings.files.trash = false;
@@ -43887,37 +43921,58 @@ mod tests {
             stars: 3,
             ..Default::default()
         };
-        tri::sidecars::Format::create(&tri::sidecars::Xmp, &photos.join("img0.jpg.xmp"), &notes)
-            .unwrap();
+        let xmp = |p: &Path| {
+            tri::sidecars::Format::create(&tri::sidecars::Xmp, p, &notes).unwrap();
+        };
+        xmp(&photos.join("img0.jpg.xmp"));
         tri::rrdata::create(&photos.join("img0.jpg.rrdata"), &notes).unwrap();
         std::fs::write(
             photos.join("img1.jpg.rrdata"),
             r#"{"rating": 0, "adjustments": {"exposure": 0.5}}"#,
         )
         .unwrap();
+        // Un sous-dossier : purgé aussi.
+        let sub = photos.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::copy(photos.join("img2.jpg"), sub.join("s.jpg")).unwrap();
+        xmp(&sub.join("s.jpg.xmp"));
+        tri::rrdata::create(&sub.join("s.jpg.rrdata"), &notes).unwrap();
         h.state_mut().reload_folder(None);
         run_until(&mut h, |app| app.loading.is_none());
-        let ctx = h.ctx.clone();
-        h.state_mut().perform(&ctx, Action::SidecarsRemove);
-        h.run_steps(2);
-        let dialog = |h: &Harness<'_, TriApp>| match &h.state().file_dialog {
-            Some(crate::files::FileDialog::RemoveSidecars(r)) => Some((
-                r.engine,
-                r.found.notes.len(),
-                r.found.developments.len(),
-                r.plan.count(),
-            )),
+        let found = |h: &Harness<'_, TriApp>| match &h.state().file_dialog {
+            Some(crate::files::FileDialog::RemoveSidecars(r)) => r.found.as_ref().map(|f| {
+                (
+                    r.engine,
+                    f.notes.len(),
+                    f.developments.len(),
+                    r.plan.count(),
+                )
+            }),
             _ => None,
         };
+        let searched = |app: &TriApp| {
+            matches!(&app.file_dialog,
+                Some(crate::files::FileDialog::RemoveSidecars(r)) if r.found.is_some())
+        };
+        let ctx = h.ctx.clone();
+        h.state_mut().perform(&ctx, Action::SidecarsRemove);
+        run_until(&mut h, searched);
+        h.run_steps(2);
         assert_eq!(
-            dialog(&h),
-            Some((tri::develop::Engine::RapidRaw, 1, 1, 1)),
-            "RapidRAW : un sidecar de notes, un développement laissé"
+            found(&h),
+            Some((tri::develop::Engine::RapidRaw, 2, 1, 2)),
+            "RapidRAW : deux sidecars de notes (sous-dossier compris), un développement laissé"
         );
         assert!(h.query_by_label(&t!("remove-sidecars-xmp")).is_some());
+        // Sans les sous-dossiers : celui du dossier seul.
+        click_settled(&mut h, &t!("remove-sidecars-below"));
+        run_until(&mut h, searched);
+        h.run_steps(2);
+        assert_eq!(found(&h).map(|f| f.1), Some(1));
         click_settled(&mut h, &t!("remove-sidecars-go"));
         run_until(&mut h, |app| app.file_dialog.is_none());
         assert!(!photos.join("img0.jpg.rrdata").exists());
+        assert!(sub.join("s.jpg.rrdata").exists(), "sous-dossier laissé");
         assert!(photos.join("img0.jpg.xmp").exists(), "le XMP reste");
         assert!(
             photos.join("img1.jpg.rrdata").exists(),
@@ -43926,23 +43981,25 @@ mod tests {
         // Ses développements aussi, en cochant la case (décochée par défaut).
         let ctx = h.ctx.clone();
         h.state_mut().perform(&ctx, Action::SidecarsRemove);
+        run_until(&mut h, searched);
         h.run_steps(2);
-        assert_eq!(dialog(&h), Some((tri::develop::Engine::RapidRaw, 0, 1, 0)));
+        assert_eq!(found(&h), Some((tri::develop::Engine::RapidRaw, 1, 1, 1)));
         let label = t!("remove-sidecars-developments", n = 1);
         click_settled(&mut h, &label);
         h.run_steps(2);
-        assert_eq!(dialog(&h).map(|d| d.3), Some(1));
+        assert_eq!(found(&h).map(|f| f.3), Some(2));
         let warning = t!("remove-sidecars-developments-warning", engine = "RapidRAW");
         assert!(h.query_by_label(&warning).is_some(), "prévenu");
         click_settled(&mut h, &t!("remove-sidecars-go"));
         run_until(&mut h, |app| app.file_dialog.is_none());
         assert!(!photos.join("img1.jpg.rrdata").exists());
+        assert!(!sub.join("s.jpg.rrdata").exists());
     }
 
     #[test]
-    fn disabling_a_software_in_the_settings_offers_to_delete_its_sidecars() {
-        // #659 : seulement quand on le désactive soi-même (réglage vidé), et s'il a des
-        // sidecars dans le dossier ouvert.
+    fn disabling_a_software_in_the_settings_offers_to_purge_the_known_folders() {
+        // #659 : seulement quand on le désactive soi-même (réglage vidé) ; dans les
+        // dossiers que tri connaît (index), sans parcourir le disque.
         let (mut h, dir) = harness();
         h.run_steps(3);
         let photos = dir.path().join("photos");
@@ -43953,36 +44010,54 @@ mod tests {
         tri::sidecars::Format::create(&tri::sidecars::Xmp, &photos.join("img0.jpg.xmp"), &notes)
             .unwrap();
         tri::rrdata::create(&photos.join("img0.jpg.rrdata"), &notes).unwrap();
-        let develop = |rapidraw: &str, art: &str| {
+        let develop = |rapidraw: &str| {
             let mut settings = AppSettings::default();
             settings.develop.darktable = String::new();
             settings.develop.rapidraw = rapidraw.to_string();
             settings.develop.rawtherapee = String::new();
-            settings.develop.art = art.to_string();
+            settings.develop.art = String::new();
             settings
         };
         let ctx = h.ctx.clone();
         h.state_mut()
-            .apply_settings(&ctx, develop("/nowhere/RapidRAW", ""));
+            .apply_settings(&ctx, develop("/nowhere/RapidRAW"));
         assert!(h.state().file_dialog.is_none(), "activé : rien à proposer");
-        // ART désactivé, sans sidecars : rien.
+        // Aucun dossier connu : un mot dans la barre d'état, pas de boîte.
+        let data = h.state().data_dir.clone().unwrap();
+        let _ = std::fs::remove_file(data.join("index.sqlite"));
+        h.state_mut().apply_settings(&ctx, develop(""));
+        assert!(h.state().file_dialog.is_none());
+        let notice = t!("remove-sidecars-disabled-notice", engine = "RapidRAW");
+        assert_eq!(
+            h.state().notice.as_ref().map(|n| n.0.as_str()),
+            Some(notice.as_str())
+        );
+        // Le dossier connu de l'index : la boîte, sur lui.
+        tri::index::Index::open(&data.join("index.sqlite"))
+            .unwrap()
+            .seen(&photos, 1, &[])
+            .unwrap();
         h.state_mut()
-            .apply_settings(&ctx, develop("/nowhere/RapidRAW", "/nowhere/ART-cli"));
-        h.state_mut()
-            .apply_settings(&ctx, develop("/nowhere/RapidRAW", ""));
-        assert!(h.state().file_dialog.is_none(), "ART sans sidecars : rien");
-        // RapidRAW désactivé : la boîte, sur lui.
-        h.state_mut().apply_settings(&ctx, develop("", ""));
+            .apply_settings(&ctx, develop("/nowhere/RapidRAW"));
+        h.state_mut().apply_settings(&ctx, develop(""));
+        run_until(&mut h, |app| {
+            matches!(&app.file_dialog,
+                Some(crate::files::FileDialog::RemoveSidecars(r)) if r.found.is_some())
+        });
         h.run_steps(2);
         match &h.state().file_dialog {
             Some(crate::files::FileDialog::RemoveSidecars(r)) => {
                 assert_eq!(r.engine, tri::develop::Engine::RapidRaw);
-                assert_eq!(r.found.notes.len(), 1);
+                assert_eq!(r.found.as_ref().map(|f| f.notes.len()), Some(1));
             }
             _ => panic!("boîte de suppression attendue"),
         }
         let title = t!("remove-sidecars-disabled-title", engine = "RapidRAW");
         assert!(h.query_by_label(&title).is_some());
+        assert!(
+            h.query_by_label(&t!("remove-sidecars-in-known", n = 1))
+                .is_some()
+        );
         // Garder : rien ne part.
         click_settled(&mut h, &t!("remove-sidecars-keep"));
         h.run_steps(2);

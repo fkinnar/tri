@@ -95,6 +95,31 @@ pub struct SeenDirs {
 }
 
 impl SeenDirs {
+    /// Les dossiers vus et leur profondeur, sans ceux qu'un autre couvre déjà (dessous,
+    /// et pas plus profond) : de quoi les parcourir chacun une fois (#659).
+    pub fn roots(&self) -> Vec<(PathBuf, usize)> {
+        let mut dirs = self.dirs.clone();
+        // Les plus hauts d'abord, puis les plus profonds.
+        dirs.sort_by(|a, b| {
+            a.0.components()
+                .count()
+                .cmp(&b.0.components().count())
+                .then(b.1.cmp(&a.1))
+        });
+        let mut kept: Vec<(PathBuf, usize)> = Vec::new();
+        for (dir, depth) in dirs {
+            let covered = kept.iter().any(|(k, kd)| {
+                dir.strip_prefix(k)
+                    .is_ok_and(|rest| rest.components().count().saturating_add(depth) <= *kd)
+            });
+            if !covered {
+                kept.push((dir, depth));
+            }
+        }
+        kept.sort();
+        kept
+    }
+
     /// Vrai si les photos de `dir` lui-même ont été vues : il a été vu, ou un dossier
     /// au-dessus d'assez haut (sa profondeur le couvre).
     pub fn covers(&self, dir: &Path) -> bool {
@@ -1150,6 +1175,29 @@ fn entry(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seen_roots_leave_out_folders_already_covered() {
+        // #659 : chaque dossier parcouru une fois.
+        let seen = SeenDirs {
+            dirs: vec![
+                (PathBuf::from("/p/a/b"), 1),
+                (PathBuf::from("/p/a"), 3),
+                (PathBuf::from("/p/c"), 1),
+                (PathBuf::from("/p/c/d"), 2),
+                (PathBuf::from("/p/a/b/c/d"), 5),
+            ],
+        };
+        assert_eq!(
+            seen.roots(),
+            [
+                (PathBuf::from("/p/a"), 3),
+                (PathBuf::from("/p/a/b/c/d"), 5),
+                (PathBuf::from("/p/c"), 1),
+                (PathBuf::from("/p/c/d"), 2),
+            ]
+        );
+    }
 
     #[test]
     fn folders_seen_say_what_all_photos_knows() {

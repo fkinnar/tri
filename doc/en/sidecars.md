@@ -80,17 +80,23 @@ trash, undoable in the interface). Command line: `tri <folder> --remove-sidecars
 rapidraw|rawtherapee|art|darktable [--developments] [--dry-run]`, to the trash according
 to `[files] trash`.
 
-In the interface: the **"Delete the sidecars of a software"** dialog
-(`files::RemoveSidecars`) for the open folder, from the palette or a key
-(`core.file.sidecars_remove`, no default key) and the open folder's right-click menu; it
-starts on the first software that has sidecars there, inactive ones first, and lets you
-choose another. It says how many rating-only sidecars go and how many are kept, offers
+In the interface: the **"Purge the sidecars of a software"** dialog
+(`files::RemoveSidecars`). **Right-click any folder** of the panel › "Purge the sidecars
+of a software…", or the palette (`core.file.sidecars_remove`, no default key) on the open
+folder: that folder, "Subfolders included" ticked by default. It starts on the first
+inactive software (darktable last) and lets you choose another. The sidecars are looked
+for in the background (`EngineSidecars::find_in`, progress, stopped when the dialog
+closes); then it says how many rating-only sidecars go and how many are kept, offers
 "Also delete its developments" (unticked by default, warning when ticked), and recalls
-that the XMP is never deleted; to the trash, one undo step. It also opens **when you
-disable a software in the settings** (`[develop] <software>` emptied,
-`DevelopSettings::disabled_by`), if it has sidecars in the open folder: **never because a
-software is not found** (software isn't on every machine, an unplugged disk hides an
-AppImage).
+that the XMP is never deleted; to the trash, one undo step.
+
+**When you disable a software in the settings** (`[develop] <software>` emptied,
+`DevelopSettings::disabled_by`) the same dialog opens on **the folders tri knows** (the
+index of "All photos", `SeenDirs::roots`: no search of the disk), the local ones only, a
+box "Include network disks" adding the folders on shares (`places::on_network`); the
+dialog recalls that other folders are purged by right-click. Without any known folder, a
+word in the status bar. **Never because a software is not found** (software isn't on
+every machine, an unplugged disk hides an AppImage).
 
 ## A `.rrdata` without adjustments is not a development
 

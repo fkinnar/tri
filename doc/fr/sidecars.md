@@ -79,17 +79,25 @@ annulable dans l'interface). En ligne de commande : `tri <dossier> --remove-side
 rapidraw|rawtherapee|art|darktable [--developments] [--dry-run]`, à la corbeille selon
 `[files] trash`.
 
-Dans l'interface : la boîte **« Supprimer les sidecars d'un logiciel »**
-(`files::RemoveSidecars`) pour le dossier ouvert, depuis la palette ou une touche
-(`core.file.sidecars_remove`, sans touche par défaut) et le menu du clic droit du dossier
-ouvert ; elle s'ouvre sur le premier logiciel qui en a, les inactifs d'abord, et en laisse
-choisir un autre. Elle dit combien de sidecars de notes seules partent et combien sont
-gardés, propose « Supprimer aussi ses développements » (décochée par défaut, prévenu quand
-on la coche) et rappelle que le XMP ne part jamais ; à la corbeille, un pas d'annulation.
-Elle s'ouvre aussi **quand on désactive un logiciel dans les réglages** (`[develop]
-<logiciel>` vidé, `DevelopSettings::disabled_by`), s'il a des sidecars dans le dossier
-ouvert : **jamais parce qu'un logiciel est introuvable** (un logiciel n'est pas sur toutes
-les machines, un disque débranché cache une AppImage).
+Dans l'interface : la boîte **« Purger les sidecars d'un logiciel »**
+(`files::RemoveSidecars`). **Clic droit sur n'importe quel dossier** du panneau › « Purger
+les sidecars d'un logiciel… », ou la palette (`core.file.sidecars_remove`, sans touche par
+défaut) sur le dossier ouvert : ce dossier, « Sous-dossiers compris » coché par défaut.
+Elle s'ouvre sur le premier logiciel inactif (darktable en dernier) et en laisse choisir
+un autre. Les sidecars sont cherchés en fond (`EngineSidecars::find_in`, progression,
+arrêt à la fermeture) ; elle dit ensuite combien de sidecars de notes seules partent et
+combien sont gardés, propose « Supprimer aussi ses développements » (décochée par défaut,
+prévenu quand on la coche) et rappelle que le XMP ne part jamais ; à la corbeille, un pas
+d'annulation.
+
+**Quand on désactive un logiciel dans les réglages** (`[develop] <logiciel>` vidé,
+`DevelopSettings::disabled_by`), la même boîte s'ouvre sur **les dossiers que tri
+connaît** (l'index de « Toutes les photos », `SeenDirs::roots` : aucune recherche sur le
+disque), les locaux seulement, une case « Inclure les disques réseau » ajoutant ceux des
+partages (`places::on_network`) ; la boîte rappelle que les autres dossiers se purgent
+par le clic droit. Sans dossier connu, un mot dans la barre d'état. **Jamais parce qu'un
+logiciel est introuvable** (un logiciel n'est pas sur toutes les machines, un disque
+débranché cache une AppImage).
 
 ## Un `.rrdata` sans réglages n'est pas un développement
 
