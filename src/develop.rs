@@ -1030,6 +1030,10 @@ impl Developer for Greycard {
         side: u32,
         cancel: &AtomicBool,
     ) -> Result<(), DevelopError> {
+        // Un seul rendu de développement à la fois ([`DEVELOP`]).
+        let Some(_turn) = develop_turn(cancel) else {
+            return Err(DevelopError::Cancelled);
+        };
         let engine = Engine::Greycard;
         let failed = |e: &dyn std::fmt::Display| DevelopError::Failed(engine, e.to_string());
         let id = format!("{}-{:?}", std::process::id(), std::thread::current().id());
@@ -1701,16 +1705,19 @@ pub(crate) fn error_line(output: &str) -> Option<&str> {
         .copied()
 }
 
-/// Un seul `darktable-cli` à la fois (retour du 22/11/2026) : tous partagent le dossier de
-/// configuration de `tri`, dont darktable verrouille la base (« database is locked,
-/// probably another process is already using it »). Un rendu de la grille et le
-/// développement d'un dossier lancés ensemble échouaient.
-static DARKTABLE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// **Un seul rendu par un logiciel de développement à la fois**, tous logiciels confondus.
+/// D'abord pour darktable (retour du 22/11/2026 : tous partagent le dossier de
+/// configuration de `tri`, dont darktable verrouille la base, « database is locked ») ;
+/// puis pour tous (retour du 05/12/2026 : deux exports Greycard en même temps, la grille et
+/// le développement du dossier, chacun avec ses modèles, figeaient une petite machine et le
+/// système tuait un processus). Les rendus, et les exports.
+static DEVELOP: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Attend le tour de `darktable-cli` ([`DARKTABLE`]) ; `None` si `cancel` est levé avant.
-pub(crate) fn darktable_turn(cancel: &AtomicBool) -> Option<std::sync::MutexGuard<'static, ()>> {
+/// Attend le tour des logiciels de développement ([`DEVELOP`]) ; `None` si `cancel` est
+/// levé avant.
+pub(crate) fn develop_turn(cancel: &AtomicBool) -> Option<std::sync::MutexGuard<'static, ()>> {
     loop {
-        match DARKTABLE.try_lock() {
+        match DEVELOP.try_lock() {
             Ok(guard) => return Some(guard),
             Err(std::sync::TryLockError::Poisoned(e)) => return Some(e.into_inner()),
             Err(std::sync::TryLockError::WouldBlock) => {}
@@ -1812,8 +1819,8 @@ fn render_darktable(
     side: u32,
     cancel: &AtomicBool,
 ) -> Result<(), DevelopError> {
-    // Un seul darktable-cli à la fois (même configuration).
-    let Some(_turn) = darktable_turn(cancel) else {
+    // Un seul rendu de développement à la fois ([`DEVELOP`]).
+    let Some(_turn) = develop_turn(cancel) else {
         return Err(DevelopError::Cancelled);
     };
     std::fs::create_dir_all(&dt.config_dir)
@@ -2070,6 +2077,10 @@ impl Developer for RapidRaw {
         side: u32,
         cancel: &AtomicBool,
     ) -> Result<(), DevelopError> {
+        // Un seul rendu de développement à la fois ([`DEVELOP`]).
+        let Some(_turn) = develop_turn(cancel) else {
+            return Err(DevelopError::Cancelled);
+        };
         let failed =
             |e: &dyn std::fmt::Display| DevelopError::Failed(Engine::RapidRaw, e.to_string());
         std::fs::create_dir_all(&self.work_dir).map_err(|e| failed(&e))?;
@@ -2184,6 +2195,11 @@ impl ProfileTool {
         ext: &str,
         cancel: &AtomicBool,
     ) -> Result<PathBuf, DevelopError> {
+        // Un seul rendu de développement à la fois ([`DEVELOP`]) : les rendus et les
+        // exports passent tous ici.
+        let Some(_turn) = develop_turn(cancel) else {
+            return Err(DevelopError::Cancelled);
+        };
         let engine = self.engine;
         let failed = |e: &dyn std::fmt::Display| DevelopError::Failed(engine, e.to_string());
         // Un développement (`IMG@rt.RAF`, chemin propre, jamais sur le disque) : le
@@ -3378,6 +3394,29 @@ Failed to load module: /usr/lib/x86_64-linux-gnu/gio/modules/libgvfsdbus.so
         };
         assert_eq!(flatpak.to_string(), format!("flatpak run {FLATPAK_APP}"));
         assert_eq!(Found::of(Engine::Darktable, &flatpak).path, None);
+    }
+
+    #[test]
+    fn one_development_render_at_a_time() {
+        // Retour du 05/12/2026 : deux exports Greycard ensemble figeaient une petite
+        // machine. Un tour à la fois, tous logiciels ; une attente annulée rend la main.
+        let first = develop_turn(&AtomicBool::new(false)).unwrap();
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let (c, (tx, rx)) = (cancel.clone(), std::sync::mpsc::channel());
+        let waiting = std::thread::spawn(move || {
+            let got = develop_turn(&c).is_some();
+            tx.send(got).unwrap();
+        });
+        std::thread::sleep(Duration::from_millis(60));
+        assert!(rx.try_recv().is_err(), "le second attend son tour");
+        cancel.store(true, Ordering::Relaxed);
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(false), "annulé");
+        waiting.join().unwrap();
+        drop(first);
+        assert!(
+            develop_turn(&AtomicBool::new(false)).is_some(),
+            "libre ensuite"
+        );
     }
 
     /// greycard trouvé sur la machine de l'utilisateur, et sous ses emplacements habituels.
