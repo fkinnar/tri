@@ -159,6 +159,7 @@ impl Level {
             Self::Developed(crate::develop::Engine::RapidRaw) => "developed-rapidraw",
             Self::Developed(crate::develop::Engine::RawTherapee) => "developed-rawtherapee",
             Self::Developed(crate::develop::Engine::Art) => "developed-art",
+            Self::Developed(crate::develop::Engine::Greycard) => "developed-greycard",
             Self::Palette(source) => {
                 use crate::develop::Engine;
                 use crate::palette::Source;
@@ -169,6 +170,7 @@ impl Level {
                     Source::Developed(Engine::RapidRaw) => "palette-rapidraw",
                     Source::Developed(Engine::RawTherapee) => "palette-rawtherapee",
                     Source::Developed(Engine::Art) => "palette-art",
+                    Source::Developed(Engine::Greycard) => "palette-greycard",
                 }
             }
         }

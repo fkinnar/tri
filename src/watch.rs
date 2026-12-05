@@ -92,11 +92,12 @@ fn development_photo(
     created: bool,
 ) -> Option<PathBuf> {
     let name = sidecar.file_name()?.to_string_lossy().to_lowercase();
+    let dir = photo_dir(sidecar);
     let in_folder = |image: &str| {
         images
             .keys()
             .find(|p| {
-                p.parent() == sidecar.parent()
+                p.parent() == dir
                     && p.file_name()
                         .is_some_and(|n| n.to_string_lossy().to_lowercase() == image)
             })
@@ -118,6 +119,11 @@ fn development_photo(
             let photo = in_folder(image)?;
             return (!created || crate::pp3::file_is_development(sidecar)).then_some(photo);
         }
+    }
+    // greycard (#624) : la photo, si le `.gcd` développe (il en écrit un dès qu'on note).
+    if let Some(image) = name.strip_suffix(".gcd") {
+        let photo = in_folder(image)?;
+        return (!created || crate::gcd::file_is_development(sidecar)).then_some(photo);
     }
     let image = name.strip_suffix(".xmp")?;
     if let Some(photo) = in_folder(image) {
@@ -146,12 +152,15 @@ fn became_development(sidecar: &Path, images: &HashMap<PathBuf, Stamp>) -> Optio
         (Engine::RawTherapee, crate::pp3::file_is_development)
     } else if name.ends_with(".arp") {
         (Engine::Art, crate::pp3::file_is_development)
+    } else if name.ends_with(".gcd") {
+        (Engine::Greycard, crate::gcd::file_is_development)
     } else {
         return None;
     };
     // Le sidecar principal : `IMG.RAF.<ext>` d'une image du dossier (pas un clone
-    // `IMG_01.RAF.xmp` ni une copie virtuelle `IMG.RAF.<id>.rrdata`).
-    let photo = sidecar.with_extension("");
+    // `IMG_01.RAF.xmp` ni une copie virtuelle `IMG.RAF.<id>.rrdata`) ; celui de greycard
+    // peut être dans `.greycard/`.
+    let photo = photo_dir(sidecar)?.join(sidecar.file_stem()?);
     if !images.contains_key(&photo) {
         return None;
     }
@@ -164,11 +173,22 @@ fn became_development(sidecar: &Path, images: &HashMap<PathBuf, Stamp>) -> Optio
     (crate::developments::get(&known.path()).is_none() && developed(sidecar)).then_some(photo)
 }
 
-/// Vrai si `path` est un sidecar : XMP, RapidRAW (`.rrdata`), RawTherapee (`.pp3`) ou
-/// ART (`.arp`), casse ignorée.
+/// Dossier des photos de `sidecar` : le sien, ou celui au-dessus pour le dossier caché de
+/// greycard (`.greycard/IMG.RAF.gcd`).
+fn photo_dir(sidecar: &Path) -> Option<&Path> {
+    let parent = sidecar.parent()?;
+    if parent.file_name().is_some_and(|n| n == crate::gcd::FOLDER) {
+        parent.parent()
+    } else {
+        Some(parent)
+    }
+}
+
+/// Vrai si `path` est un sidecar : XMP, RapidRAW (`.rrdata`), RawTherapee (`.pp3`), ART
+/// (`.arp`) ou greycard (`.gcd`), casse ignorée.
 fn is_sidecar(path: &Path) -> bool {
     path.extension().is_some_and(|e| {
-        ["xmp", "rrdata", "pp3", "arp"]
+        ["xmp", "rrdata", "pp3", "arp", "gcd"]
             .iter()
             .any(|s| e.eq_ignore_ascii_case(s))
     })
@@ -191,8 +211,31 @@ impl Snapshot {
             .into_iter()
             .filter_entry(|e| e.depth() == 0 || !crate::media::is_hidden_dir(e))
             .flatten();
+        // greycard (#624) : ses sidecars du dossier caché `.greycard/`, comme à côté.
+        let hidden = |d: &Path, snapshot: &mut Snapshot| {
+            for e in std::fs::read_dir(d.join(crate::gcd::FOLDER))
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                let p = e.path();
+                if is_sidecar(&p)
+                    && let Ok(meta) = e.metadata()
+                    && meta.is_file()
+                {
+                    snapshot
+                        .sidecars
+                        .insert(p, (meta.len(), meta.modified().ok()));
+                }
+            }
+        };
+        hidden(dir, &mut snapshot);
         for entry in entries {
             let path = entry.path().to_path_buf();
+            if entry.file_type().is_dir() {
+                hidden(&path, &mut snapshot);
+                continue;
+            }
             let sidecar = is_sidecar(&path);
             if !sidecar && crate::media::kind_of(&path).is_none() {
                 continue;
@@ -540,6 +583,36 @@ mod tests {
         assert_eq!(
             before.changes(&Snapshot::of(d).unwrap()).images,
             [d.join("A.RAF")]
+        );
+    }
+
+    #[test]
+    fn a_greycard_sidecar_in_its_hidden_folder_is_watched() {
+        // #624 : `.greycard/A.RAF.gcd`, notes seules puis retouché dans greycard.
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        std::fs::write(d.join("A.RAF"), b"x").unwrap();
+        let hidden = d.join(crate::gcd::FOLDER);
+        std::fs::create_dir(&hidden).unwrap();
+        let before = Snapshot::of(d).unwrap();
+        let gcd = hidden.join("A.RAF.gcd");
+        std::fs::write(&gcd, br#"{"meta": {"rating": 3}, "saved": 1}"#).unwrap();
+        let changes = before.changes(&Snapshot::of(d).unwrap());
+        assert!(
+            changes.images.is_empty(),
+            "note seule : pas d'image de plus"
+        );
+        assert_eq!(changes.sidecars, std::slice::from_ref(&gcd));
+        let before = Snapshot::of(d).unwrap();
+        std::fs::write(
+            &gcd,
+            br#"{"current": {"light": {"exposure": 1}, "version": 10}, "saved": 2}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            before.changes(&Snapshot::of(d).unwrap()).images,
+            [d.join("A.RAF")],
+            "retouché : un développement de plus"
         );
     }
 

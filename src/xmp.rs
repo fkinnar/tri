@@ -516,7 +516,7 @@ pub struct SidecarIndex {
 
 /// Extensions des réglages d'autres logiciels, ajoutées au nom complet de l'image
 /// (`IMG.RAF.pp3`) : RawTherapee, ART, et Capture One (dans `CaptureOne/Settings…/`).
-const OTHER_SETTINGS: &[&str] = &[".pp3", ".arp", ".cos", ".rrdata"];
+const OTHER_SETTINGS: &[&str] = &[".pp3", ".arp", ".cos", ".rrdata", ".gcd"];
 
 /// Dossier des réglages de Capture One (session) à côté des images.
 const CAPTURE_ONE_DIR: &str = "CaptureOne";
@@ -537,6 +537,14 @@ impl SidecarIndex {
                 others.entry(name).or_default().push(entry.path());
             } else if name == CAPTURE_ONE_DIR.to_lowercase() {
                 capture_one.push(entry.path());
+            } else if name == crate::gcd::FOLDER {
+                // greycard (#624) : `.greycard/IMG.RAF.gcd`, rangé comme s'il était à côté.
+                for e in fs::read_dir(entry.path()).into_iter().flatten().flatten() {
+                    let n = e.file_name().to_string_lossy().to_lowercase();
+                    if n.ends_with(".gcd") {
+                        others.entry(n).or_default().push(e.path());
+                    }
+                }
             }
         }
         // Capture One : `CaptureOne/Settings153/IMG.RAF.cos` (un dossier par version).
@@ -573,8 +581,8 @@ impl SidecarIndex {
     /// renommage, corbeille ; demandé le 29/10/2026 : « si on a créé un clone, c'est pour
     /// une bonne raison ») : ses sidecars XMP ([`SidecarIndex::sidecars`]), ses clones
     /// darktable ([`SidecarIndex::clones`]), et les réglages de RawTherapee
-    /// (`IMG.RAF.pp3`), d'ART (`IMG.RAF.arp`) et de Capture One
-    /// (`CaptureOne/Settings…/IMG.RAF.cos`).
+    /// (`IMG.RAF.pp3`), d'ART (`IMG.RAF.arp`), de greycard (`IMG.RAF.gcd`, à côté ou dans
+    /// `.greycard/`) et de Capture One (`CaptureOne/Settings…/IMG.RAF.cos`).
     pub fn companions(&self, image: &Path) -> Vec<PathBuf> {
         let mut found = self.sidecars(image);
         found.extend(self.clones(image).into_iter().map(|(_, path)| path));

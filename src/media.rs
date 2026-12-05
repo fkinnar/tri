@@ -153,7 +153,9 @@ fn check_parallel(
 
 /// Extensions de fichiers qui accompagnent les images (sidecars, réglages) : jamais des
 /// dossiers, inutile de le demander au système.
-const COMPANIONS: &[&str] = &["xmp", "pp3", "arp", "cos", "rrdata", "dop", "json", "txt"];
+const COMPANIONS: &[&str] = &[
+    "xmp", "pp3", "arp", "cos", "rrdata", "gcd", "dop", "json", "txt",
+];
 
 /// Images de `dir` sur `depth` niveaux, ajoutées à `files`. Le type d'une entrée n'est
 /// demandé au système que s'il le faut, et tant que c'est rapide : sur un partage monté
@@ -214,8 +216,22 @@ fn walk(
             || lower.ends_with(".rrdata")
             || lower.ends_with(".pp3")
             || lower.ends_with(".arp")
+            || lower.ends_with(".gcd")
         {
             sidecars.push(name.to_string());
+        }
+        // Le dossier caché de greycard (#624) : ses sidecars, comme s'ils étaient à côté
+        // (`.greycard/IMG.RAF.gcd`).
+        if name == crate::gcd::FOLDER
+            && let Ok(inner) = fs::read_dir(&path)
+        {
+            for e in inner.flatten() {
+                let n = e.file_name().to_string_lossy().into_owned();
+                if n.to_lowercase().ends_with(".gcd") {
+                    sidecars.push(format!("{}/{n}", crate::gcd::FOLDER));
+                }
+            }
+            continue;
         }
         if depth == 1 {
             continue;
@@ -274,6 +290,7 @@ fn walk(
             &is_darktable,
             &|rrdata| crate::rrdata::file_is_development(rrdata),
             &|profile| crate::pp3::file_is_development(profile),
+            &|gcd| crate::gcd::file_is_development(gcd),
         );
         crate::developments::set_for(photo, &developments);
         for development in developments {
@@ -317,6 +334,13 @@ fn sidecar_image(name: &str, is_image: &dyn Fn(&str) -> bool) -> Option<String> 
         }
         let (original, _) = clone_name(image)?;
         return is_image(&original).then_some(original);
+    }
+    // greycard (#624) : `IMG.RAF.gcd`, ou `.greycard/IMG.RAF.gcd`.
+    if let Some(image) = lower.strip_suffix(".gcd") {
+        let image = image
+            .strip_prefix(&format!("{}/", crate::gcd::FOLDER))
+            .unwrap_or(image);
+        return is_image(image).then(|| image.to_string());
     }
     // Profils de RawTherapee / ART (31/10/2026) : `IMG.RAF.pp3`, `IMG.RAF.arp`.
     for extension in [".pp3", ".arp"] {

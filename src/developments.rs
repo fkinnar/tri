@@ -57,6 +57,7 @@ impl Development {
             Engine::RapidRaw => "rr",
             Engine::RawTherapee => "rt",
             Engine::Art => "art",
+            Engine::Greycard => "gc",
         };
         let copy = match &self.copy {
             Copy::Main => String::new(),
@@ -77,13 +78,28 @@ impl Development {
         self.engine.notes_in_own_sidecar()
     }
 
+    /// Les sidecars où vivent les notes de ce développement : le sien, sauf pour greycard
+    /// (#624) : le XMP de la photo, que greycard relit et fait passer devant le `meta` de
+    /// son `.gcd` dès qu'il a changé (lu dans son code le 05/12/2026) ; `tri` n'écrit
+    /// jamais dans un `.gcd`.
+    pub fn notes_sidecars(&self, index: &crate::xmp::SidecarIndex) -> Vec<PathBuf> {
+        match self.engine {
+            Engine::Greycard => {
+                crate::sidecars::Format::existing_all(&crate::sidecars::Xmp, &self.photo, index)
+            }
+            _ => vec![self.sidecar.clone()],
+        }
+    }
+
     /// Le fichier propre à ce développement, qu'on peut supprimer sans toucher à la photo
     /// ni à ses autres développements : le sidecar d'un clone ou d'une copie virtuelle, et
     /// le `.rrdata` du développement principal RapidRAW (la photo garde ses notes dans son
     /// XMP). Le développement principal darktable partage son XMP avec la photo (notes) :
     /// `None`, voir [`Development::removal`].
     pub fn own_file(&self) -> Option<&Path> {
-        (self.copy != Copy::Main || self.notes_in_rrdata()).then_some(self.sidecar.as_path())
+        // greycard : son `.gcd` ne porte que lui (les notes de `tri` sont dans le XMP).
+        (self.copy != Copy::Main || self.notes_in_rrdata() || self.engine == Engine::Greycard)
+            .then_some(self.sidecar.as_path())
     }
 
     /// Ce que supprimer ce développement touche.
@@ -403,6 +419,7 @@ pub fn find(
     is_darktable: &dyn Fn(&Path) -> bool,
     is_rapidraw: &dyn Fn(&Path) -> bool,
     is_profile: &dyn Fn(&Path) -> bool,
+    is_greycard: &dyn Fn(&Path) -> bool,
 ) -> Vec<Development> {
     let Some(name) = photo.file_name().map(|n| n.to_string_lossy().into_owned()) else {
         return Vec::new();
@@ -421,6 +438,22 @@ pub fn find(
     let mut rapidraw = Vec::new();
     let mut copies = Vec::new();
     let mut profiles = Vec::new();
+    // greycard (#624) : `IMG.RAF.gcd` à côté ou dans `.greycard/` ; s'il y a les deux, le
+    // plus récent (comme greycard, [`crate::gcd::find`]).
+    let gcd_names = [
+        format!("{lower}.{}", crate::gcd::EXTENSION),
+        format!("{}/{lower}.{}", crate::gcd::FOLDER, crate::gcd::EXTENSION),
+    ];
+    if names.iter().any(|f| gcd_names.contains(&f.to_lowercase()))
+        && let Some(gcd) = crate::gcd::find(photo)
+        && is_greycard(&gcd)
+    {
+        let file = gcd
+            .strip_prefix(photo.parent().unwrap_or(Path::new("")))
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+        profiles.push(new(Engine::Greycard, Copy::Main, &file));
+    }
     for file in names {
         let l = file.to_lowercase();
         // Profils de RawTherapee (`.pp3`) et d'ART (`.arp`) : un développement principal
@@ -511,6 +544,7 @@ mod tests {
             &|_| true,
             &|_| true,
             &|_| true,
+            &|_| true,
         );
         let paths: Vec<String> = found
             .iter()
@@ -542,13 +576,29 @@ mod tests {
         );
         // Un XMP écrit par tri seul ou par un autre logiciel (notes digiKam…) : pas de
         // développement darktable, clones compris ; RapidRAW reste.
-        let none = find(photo, &files, &|_| false, &|_| false, &|_| true, &|_| true);
+        let none = find(
+            photo,
+            &files,
+            &|_| false,
+            &|_| false,
+            &|_| true,
+            &|_| true,
+            &|_| true,
+        );
         assert_eq!(none.len(), 2);
         assert_eq!(none[0].engine, Engine::RapidRaw);
         // RawTherapee et ART (31/10/2026) : un profil chacun, après RapidRAW ; un profil
         // de notes seules n'en est pas un.
         let files = names(&["IMG.RAF.pp3", "IMG.RAF.arp", "IMG.RAF.xmp"]);
-        let both = find(photo, &files, &|_| false, &|_| false, &|_| true, &|_| true);
+        let both = find(
+            photo,
+            &files,
+            &|_| false,
+            &|_| false,
+            &|_| true,
+            &|_| true,
+            &|_| true,
+        );
         let shown: Vec<String> = both
             .iter()
             .map(|d| d.path().file_name().unwrap().to_string_lossy().into_owned())
@@ -557,7 +607,15 @@ mod tests {
         assert_eq!(both[0].sidecar, Path::new("/p/IMG.RAF.pp3"));
         assert!(both[0].notes_in_rrdata(), "notes dans le profil");
         assert_eq!(both[1].own_file(), Some(Path::new("/p/IMG.RAF.arp")));
-        let rated_only = find(photo, &files, &|_| false, &|_| false, &|_| true, &|_| false);
+        let rated_only = find(
+            photo,
+            &files,
+            &|_| false,
+            &|_| false,
+            &|_| true,
+            &|_| false,
+            &|_| true,
+        );
         assert!(rated_only.is_empty());
     }
 

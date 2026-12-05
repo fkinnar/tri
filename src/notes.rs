@@ -342,7 +342,7 @@ fn read_notes(
     cache: &mut ReadCache,
 ) -> (Entry, Option<Vec<String>>) {
     let mut sidecars: Vec<PathBuf> = match crate::developments::get(image) {
-        Some(development) => vec![development.sidecar],
+        Some(development) => development.notes_sidecars(index),
         None => sidecars::formats()
             .iter()
             .flat_map(|f| f.existing_all(image, index))
@@ -526,7 +526,7 @@ fn remember(image: &Path, notes: &Notes) {
     let dir = dir_of(image);
     let index = SidecarIndex::new(&dir);
     let sidecars: Vec<PathBuf> = match crate::developments::get(image) {
-        Some(development) => vec![development.sidecar],
+        Some(development) => development.notes_sidecars(&index),
         None => sidecars::formats()
             .iter()
             .flat_map(|f| f.existing_all(image, &index))

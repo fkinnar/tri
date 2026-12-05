@@ -224,6 +224,13 @@ read_wait_ms = 150
 darktable = "auto"
 # Haute qualité (--hq) : un peu plus fidèle, un peu plus lent.
 high_quality = false
+# Priorité des rendus par un logiciel de développement : 0 normale, 19 la plus basse.
+#
+# Priorité des rendus et exports par darktable, RapidRAW, RawTherapee, ART… : 0 normale,
+# jusqu'à 19 la plus basse (nice sous Linux et macOS, avec la priorité d'entrées-sorties
+# la plus basse sous Linux ; Windows : en dessous de la normale). Le reste du système et
+# tri gardent la main ; sur une machine libre, le rendu va aussi vite.
+nice = 10
 # RapidRAW, pour voir ses développements : trouvé tout seul, un chemin, ou désactivé.
 #
 # RapidRAW (version 1.6 ou plus, pour sa commande « export ») : "auto" (cherché dans le
@@ -241,11 +248,18 @@ rawtherapee = "auto"
 # ART, dérivé de RawTherapee (ART-cli, profil .arp) : "auto" (PATH, emplacements
 # habituels, AppImage sous Linux), un chemin (ART-cli ou l'AppImage), ou "".
 art = "auto"
+# greycard, pour voir ses développements : trouvé tout seul, un chemin, ou désactivé.
+#
+# greycard (#624, greycard export, sidecar .gcd à côté de l'image ou dans .greycard/) :
+# "auto" (cherché dans le PATH, ~/.local/bin, greycard.app sous macOS, son installation
+# Windows, puis sous Linux en AppImage), un chemin (greycard ou son AppImage), ou "".
+# Rendu sur une copie de travail : ses fichiers ne sont jamais écrits.
+greycard = "auto"
 # Logiciel montré quand une image a été développée dans plusieurs.
 #
 # Logiciel dont le rendu développé s'affiche quand une image a été développée dans
 # plusieurs : "auto" (le développement le plus récent) ou un logiciel ("darktable",
-# "rapidraw", "rawtherapee", "art"), gardé tant qu'il a développé l'image.
+# "rapidraw", "rawtherapee", "art", "greycard"), gardé tant qu'il a développé l'image.
 default = "auto"
 
 [export]

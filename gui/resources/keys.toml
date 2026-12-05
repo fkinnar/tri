@@ -157,6 +157,7 @@ loupe = "none"
 "core.view.render.rapidraw" = []
 "core.view.render.rawtherapee" = []
 "core.view.render.art" = []
+"core.view.render.greycard" = []
 "core.view.render.libraw" = []
 # The shown version of the photos that have some (#647): the whole image, the default
 # version (Shift+Enter on a version), the latest. "g v" like "go version".
@@ -365,6 +366,7 @@ loupe = "none"
 "plugin.rapidraw.compute_image_colours" = []
 "plugin.rawtherapee.compute_image_colours" = []
 "plugin.art.compute_image_colours" = []
+"plugin.greycard.compute_image_colours" = []
 # Read the ratings written inside the images (changed in another program) into the
 # sidecars.
 "core.file.import_notes" = []
@@ -646,7 +648,7 @@ loupe = "none"
 "core.version.compare" = ["v v"]
 "core.version.original" = ["v o"]
 # r: develop. r again: with the image's software; Shift+R: the whole folder, in the
-# background; d, p, t, a: with darktable, RapidRAW, RawTherapee, ART. In the folder
+# background; d, p, t, a, g: with darktable, RapidRAW, RawTherapee, ART, greycard. In the folder
 # panel, the same keys open the folder in that software.
 "core.develop.render" = ["r r"]
 "core.develop.folder" = ["r Shift+r"]
@@ -656,12 +658,14 @@ loupe = "none"
 "plugin.rapidraw.develop" = ["r p"]
 "plugin.rawtherapee.develop" = ["r t"]
 "plugin.art.develop" = ["r a"]
+"plugin.greycard.develop" = ["r g"]
 # Redevelop the shown image in that software, even when its render is cached (a look, a
 # profile or the software itself changed): from the palette, no default shortcut.
 "plugin.darktable.redevelop" = []
 "plugin.rapidraw.redevelop" = []
 "plugin.rawtherapee.redevelop" = []
 "plugin.art.redevelop" = []
+"plugin.greycard.redevelop" = []
 "plugin.darktable.open_folder" = ["r d"]
 "plugin.rawtherapee.open_folder" = ["r t"]
 "plugin.art.open_folder" = ["r a"]
@@ -669,6 +673,7 @@ loupe = "none"
 "plugin.rapidraw.compute_colours" = []
 "plugin.rawtherapee.compute_colours" = []
 "plugin.art.compute_colours" = []
+"plugin.greycard.compute_colours" = []
 # i: the histogram. s: the scale (EV / linear); c: the next channel; r, g, b, a, l:
 # red, green, blue, all, luminance.
 "core.view.histogram_scale" = ["i s"]

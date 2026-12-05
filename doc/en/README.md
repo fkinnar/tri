@@ -61,6 +61,7 @@ exists.
 | [process.md](process.md) | Module `tri::process`: external programs, without a console window on Windows |
 | [metadata.md](metadata.md) | Module `tri::metadata`: capture metadata (LibRaw, EXIF), lines to display |
 | [notes.md](notes.md) | Module `tri::notes`: a folder's notes in memory, editing, filters on notes |
+| [gcd.md](gcd.md) | Module `tri::gcd`: greycard sidecars (`.gcd`, beside or in `.greycard/`), real development or ratings only |
 | [rrdata.md](rrdata.md) | Module `tri::rrdata`: notes in RapidRAW sidecars (`.rrdata`, virtual copies included) |
 | [pp3.md](pp3.md) | Module `tri::pp3`: ratings in RawTherapee (`.pp3`) and ART (`.arp`) profiles, same format |
 | [sidecars.md](sidecars.md) | Module `tri::sidecars`: the formats of the notes sidecars (XMP, `.rrdata`, `.pp3`, `.arp`), all written, the missing ones created according to `[sidecars]` or on demand |

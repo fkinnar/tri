@@ -1,0 +1,40 @@
+# Module `tri::gcd` — greycard sidecars
+
+[greycard](https://github.com/jessolmstead/greycard) (Rust, GPL-3.0, Linux / macOS /
+Windows) keeps a photo's edit in a JSON file: `IMAGE.RAF.gcd`, beside the photo or in the
+hidden `.greycard/` folder of the same folder. Read in greycard 0.13.1's code (schema 10)
+on 2026-12-05 (#624).
+
+## Location
+
+`paths(image)`: both places (beside, then `.greycard/`). `find(image)`: the one that
+exists, the newer if there are two (on a tie, the one beside), like greycard. Reading a
+folder (`media`) also reads `.greycard/`; copying, moving, renaming or trashing a photo
+takes its `.gcd` along, into its hidden folder if it was there
+(`xmp::SidecarIndex::companions`, `files::name_in_folder`); the folder watch sees it too
+(`watch`).
+
+## Development or ratings only
+
+greycard writes a `.gcd` **as soon as a photo is rated** (a `meta` block only), and an
+export from its interface may record the default state in it. `is_development(json)`
+only counts real edits: a `current` (the original's current state) that changes the
+image, `snapshots`, or an edited version (`versions[].line`). Develop nothing on their
+own: `version`, `process`, `placed_under`, `lift`, the learned denoiser's strength, the
+lens turned off (greycard's own rule, `is_default_edit`), and the "stop marker"
+`"history":[{"version":10}]` of older builds.
+
+## Ratings
+
+`parse` / `read`: the `meta` block (`rating` 0 to 5, `flag` `"pick"` / `"reject"`,
+`label` `"red"`…, one colour). **`tri` never writes into a `.gcd`**: greycard reads the
+XMP at every open and puts it before its `meta` as soon as the XMP's bytes changed (a
+fingerprint kept in the `.gcd`). The ratings of a greycard development are therefore
+those of the photo's XMP (`Development::notes_sidecars`).
+
+## Tests
+
+`gcd.rs`: ratings read from `meta`, real edit or not (default state, marker, version,
+snapshot), both locations. `files.rs`, `watch.rs`: the `.gcd` follows its photo, its hidden
+folder is watched. `develop.rs`: finding greycard, the command, the working copy; real
+render `#[ignore]` (`TRI_TEST_RAW`, greycard installed).
