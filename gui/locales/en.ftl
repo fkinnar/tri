@@ -1085,7 +1085,7 @@ export-folder-tip = A template: { "{" }source{ "}" } (each image's folder), ~/�
 export-name = File names
 export-name-tip = A template, without extension: {"{"}name{"}"} (the image's name), {"{"}date{"}"}, {"{"}time{"}"}, {"{"}folder{"}"}, {"{"}camera{"}"}, {"{"}n{"}"} (rank in the export; {"{"}n:3{"}"} = 001). Version, tile and pair JPEG are appended after. Remembered for this preset.
 export-no-developer = No development software found: base render by LibRaw.
-export-rapidraw-srgb = RapidRAW renders in sRGB: the “{ $color }” space is converted from sRGB.
+export-rapidraw-srgb = { $engine } renders in sRGB: the “{ $color }” space is converted from sRGB.
 export-passthrough = Without recompression
 export-metadata = Metadata
 export-metadata-keep = As they are

@@ -2330,6 +2330,17 @@ fn export(settings: &EngineSettings, args: &Args, images: &[PathBuf]) -> AnyResu
             })
         })
         .transpose()?;
+    // Greycard, pour ses développements (05/12/2026).
+    let greycard = developers
+        .then(|| tri::develop::find_greycard(&settings.develop.greycard))
+        .flatten()
+        .map(|cli| -> AnyResult<tri::develop::Greycard> {
+            Ok(tri::develop::Greycard {
+                cli,
+                work_dir: settings.open_cache()?.root().join("greycard-export"),
+            })
+        })
+        .transpose()?;
     // RawTherapee et ART, pour leurs développements (07/11/2026 : ils partaient comme leur
     // photo).
     let profile_tools = [
@@ -2371,7 +2382,8 @@ fn export(settings: &EngineSettings, args: &Args, images: &[PathBuf]) -> AnyResu
     let renderers = profile_tools.iter().fold(
         tri::export::Renderers::new(photos)
             .darktable(darktable.as_ref())
-            .rapidraw(rapidraw.as_ref()),
+            .rapidraw(rapidraw.as_ref())
+            .greycard(greycard.as_ref()),
         |r, tool| r.profile_tool(Some(tool)),
     );
     let report = tri::export::run(

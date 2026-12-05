@@ -457,12 +457,17 @@ impl ExportDialog {
                 if !self.developer && self.render == Render::LibRaw {
                     ui.weak(t!("export-no-developer"));
                 }
-                // RapidRAW rend en sRGB : un autre espace est une conversion depuis sRGB.
-                if self.render == Render::Developed(Engine::RapidRaw)
+                // RapidRAW et Greycard rendent en sRGB : un autre espace est une conversion
+                // depuis sRGB.
+                if let Render::Developed(e @ (Engine::RapidRaw | Engine::Greycard)) = self.render
                     && let Some(p) = self.profiles.get(self.choice)
                     && !matches!(p.color.as_str(), "" | "srgb")
                 {
-                    ui.weak(t!("export-rapidraw-srgb", color = p.color.as_str()));
+                    ui.weak(t!(
+                        "export-rapidraw-srgb",
+                        engine = e.name(),
+                        color = p.color.as_str()
+                    ));
                 }
                 // Sans darktable : ce que LibRaw et le JPEG boîtier ne savent pas faire
                 // (RapidRAW passe par les mêmes conversions que LibRaw).
@@ -835,6 +840,8 @@ pub struct Tools {
     pub rapidraw: Option<RapidRaw>,
     /// RawTherapee et ART (07/11/2026 : leurs développements partaient comme leur photo).
     pub profile_tools: Vec<tri::develop::ProfileTool>,
+    /// Greycard, fichiers de travail à part de ceux des rendus (05/12/2026).
+    pub greycard: Option<tri::develop::Greycard>,
     /// L'image exportée pour les photos (ce qu'on regarde).
     pub render: Render,
 }
@@ -898,7 +905,8 @@ impl Job {
                 let renderers = tools.profile_tools.iter().fold(
                     Renderers::new(photos)
                         .darktable(tools.darktable.as_ref())
-                        .rapidraw(tools.rapidraw.as_ref()),
+                        .rapidraw(tools.rapidraw.as_ref())
+                        .greycard(tools.greycard.as_ref()),
                     |r, t| r.profile_tool(Some(t)),
                 );
                 let result =

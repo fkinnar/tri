@@ -999,17 +999,24 @@ impl Greycard {
         Ok(staged)
     }
 
-    /// La commande `greycard export` de `photo` vers `out` (JPEG), le côté long à `side`,
+    /// La commande `greycard export` de `photo` vers `out` (format selon l'extension :
+    /// JPEG, ou TIFF 16 bits pour un export), le côté long à `side` (sinon pleine taille),
     /// réglages isolés dans `config`.
-    fn export_command(&self, photo: &Path, out: &Path, side: u32, config: &Path) -> Command {
+    fn export_command(
+        &self,
+        photo: &Path,
+        out: &Path,
+        side: Option<u32>,
+        config: &Path,
+    ) -> Command {
         let mut command = self
             .cli
             .command_with_access(&[dir_of(photo)], &[dir_of(out), config]);
+        command.arg("export").arg(photo).arg(out);
+        if let Some(side) = side {
+            command.args(["--long-edge", &side.to_string()]);
+        }
         command
-            .arg("export")
-            .arg(photo)
-            .arg(out)
-            .args(["--long-edge", &side.to_string()])
             .args(["--on-exists", "overwrite"])
             .env("XDG_CONFIG_HOME", config.join("config"))
             .env("XDG_STATE_HOME", config.join("state"));
@@ -1017,20 +1024,20 @@ impl Greycard {
     }
 }
 
-impl Developer for Greycard {
-    fn engine(&self) -> Engine {
-        Engine::Greycard
-    }
-
-    fn render(
+impl Greycard {
+    /// Rend `image` (une photo ou son développement Greycard, réglages de `sidecar`) par
+    /// `greycard export` dans le fichier `name` d'un dossier de travail, côté long `side`
+    /// (sinon pleine taille), puis passe le fichier écrit à `take` avant de tout effacer.
+    fn export_to<T>(
         &self,
         image: &Path,
         sidecar: &Path,
-        out: &Path,
-        side: u32,
+        name: &str,
+        side: Option<u32>,
         cancel: &AtomicBool,
-    ) -> Result<(), DevelopError> {
-        // Un seul rendu de développement à la fois ([`DEVELOP`]).
+        take: impl FnOnce(&Path) -> Result<T, DevelopError>,
+    ) -> Result<T, DevelopError> {
+        // Un seul rendu de développement à la fois ([`DEVELOP`]) : rendus et exports.
         let Some(_turn) = develop_turn(cancel) else {
             return Err(DevelopError::Cancelled);
         };
@@ -1046,7 +1053,7 @@ impl Developer for Greycard {
             crate::developments::get(image).map_or_else(|| image.to_path_buf(), |d| d.photo);
         let result = (|| {
             let staged = Greycard::stage(&stage, &photo, sidecar).map_err(|e| failed(&e))?;
-            let export = stage.join("render.jpg");
+            let export = stage.join(name);
             let log = stage.join("render.log");
             let messages = std::fs::File::create(&log).map_err(|e| failed(&e))?;
             let mut command = self.export_command(&staged, &export, side, &config);
@@ -1088,10 +1095,43 @@ impl Developer for Greycard {
                     ));
                 }
             }
-            shrink(&export, out, side).map_err(|e| failed(&e))
+            take(&export)
         })();
         let _ = std::fs::remove_dir_all(&stage);
         result
+    }
+
+    /// Pour un export (05/12/2026) : `image` rendue par Greycard en **TIFF 16 bits** pleine
+    /// taille, dans l'espace de ses réglages d'export par défaut (sRGB, profil ICC joint),
+    /// passé à `take` (lu, puis effacé avec le dossier de travail).
+    pub fn render_tiff<T>(
+        &self,
+        image: &Path,
+        sidecar: &Path,
+        cancel: &AtomicBool,
+        take: impl FnOnce(&Path) -> Result<T, DevelopError>,
+    ) -> Result<T, DevelopError> {
+        self.export_to(image, sidecar, "export.tif", None, cancel, take)
+    }
+}
+
+impl Developer for Greycard {
+    fn engine(&self) -> Engine {
+        Engine::Greycard
+    }
+
+    fn render(
+        &self,
+        image: &Path,
+        sidecar: &Path,
+        out: &Path,
+        side: u32,
+        cancel: &AtomicBool,
+    ) -> Result<(), DevelopError> {
+        self.export_to(image, sidecar, "render.jpg", Some(side), cancel, |export| {
+            shrink(export, out, side)
+                .map_err(|e| DevelopError::Failed(Engine::Greycard, e.to_string()))
+        })
     }
 }
 
@@ -3467,7 +3507,7 @@ Failed to load module: /usr/lib/x86_64-linux-gnu/gio/modules/libgvfsdbus.so
         let cmd = gc.export_command(
             Path::new("/c/greycard/stage/IMG.RAF"),
             Path::new("/c/greycard/stage/render.jpg"),
-            800,
+            Some(800),
             Path::new("/c/greycard/settings"),
         );
         let args: Vec<String> = cmd
@@ -3563,6 +3603,18 @@ Failed to load module: /usr/lib/x86_64-linux-gnu/gio/modules/libgvfsdbus.so
             means[0] > means[1] + 20.0,
             "+1 IL plus clair que -1 IL : {means:?}"
         );
+        // Pour un export : TIFF 16 bits à pleine taille.
+        let (w, h, deep) = gc
+            .render_tiff(&raw, &sidecar, &AtomicBool::new(false), |tif| {
+                let img = image::open(tif).unwrap();
+                Ok((
+                    img.width(),
+                    img.height(),
+                    img.color().bytes_per_pixel() >= 6,
+                ))
+            })
+            .unwrap();
+        assert!(w.max(h) > 2000 && deep, "{w}×{h} 16 bits : {deep}");
         // Rien de laissé dans le dossier de travail.
         let left: Vec<_> = std::fs::read_dir(dir.path().join("work"))
             .unwrap()

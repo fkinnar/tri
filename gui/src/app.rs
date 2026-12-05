@@ -26012,6 +26012,16 @@ impl TriApp {
                     cli,
                     work_dir: engine.cache.root().join("rapidraw-export"),
                 }),
+            greycard: tri::develop::find_greycard(&self.settings.develop.greycard)
+                .filter(|_| {
+                    self.developers
+                        .get(tri::develop::Engine::Greycard)
+                        .is_some()
+                })
+                .map(|cli| tri::develop::Greycard {
+                    cli,
+                    work_dir: engine.cache.root().join("greycard-export"),
+                }),
             profile_tools: [
                 (
                     tri::develop::Engine::RawTherapee,

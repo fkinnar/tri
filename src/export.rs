@@ -1506,6 +1506,8 @@ pub enum Renderer<'a> {
     RapidRaw(&'a RapidRaw),
     /// Par RawTherapee ou ART (voir [`export_profile_tool`]).
     Profile(&'a ProfileTool),
+    /// Par Greycard, pour ses développements (voir [`export_greycard`]).
+    Greycard(&'a crate::develop::Greycard),
     /// Sans logiciel de développement : LibRaw ou JPEG boîtier.
     Local(Local),
 }
@@ -1526,6 +1528,8 @@ pub struct Renderers<'a> {
     /// RawTherapee et ART, pour leurs développements (07/11/2026 : ils partaient comme
     /// leur photo, sans leur développement).
     pub profile_tools: [Option<&'a ProfileTool>; 2],
+    /// Greycard, pour ses développements (05/12/2026).
+    pub greycard: Option<&'a crate::develop::Greycard>,
 }
 
 impl<'a> Renderers<'a> {
@@ -1546,6 +1550,15 @@ impl<'a> Renderers<'a> {
                 Renderer::Profile(t) => [None, Some(t)],
                 _ => [None, None],
             },
+            greycard: None,
+        }
+    }
+
+    /// Avec Greycard pour ses développements.
+    pub fn greycard(self, greycard: Option<&'a crate::develop::Greycard>) -> Renderers<'a> {
+        Renderers {
+            greycard: greycard.or(self.greycard),
+            ..self
         }
     }
 
@@ -1608,6 +1621,9 @@ impl<'a> Renderers<'a> {
                 Some(Engine::RapidRaw) if self.rapidraw.is_some() => {
                     split.rapidraw.push(raw.clone())
                 }
+                Some(Engine::Greycard) if self.greycard.is_some() => {
+                    split.greycard.push(raw.clone())
+                }
                 Some(Engine::Darktable)
                     if self.darktable.is_some()
                         && !matches!(self.photos, Renderer::Darktable(_)) =>
@@ -1632,6 +1648,8 @@ pub struct Split {
     pub photos: Vec<PathBuf>,
     /// Développements RawTherapee et ART, chacun rendu par son logiciel.
     pub profiles: Vec<(Engine, PathBuf)>,
+    /// Développements Greycard, rendus par Greycard.
+    pub greycard: Vec<PathBuf>,
 }
 
 /// Exporte `batch` : les RAW par `renderers` (chaque développement par son logiciel ;
@@ -1659,6 +1677,11 @@ pub fn run(
         && !split.darktable.is_empty()
     {
         parts.push((Renderer::Darktable(dt), &split.darktable));
+    }
+    if let Some(gc) = renderers.greycard
+        && !split.greycard.is_empty()
+    {
+        parts.push((Renderer::Greycard(gc), &split.greycard));
     }
     let by_tool: Vec<(&ProfileTool, Vec<PathBuf>)> = [Engine::RawTherapee, Engine::Art]
         .into_iter()
@@ -1729,6 +1752,7 @@ fn render_raws(
         Renderer::Darktable(dt) => export(dt, images, req, cancel, progress),
         Renderer::RapidRaw(rr) => export_rapidraw(rr, images, req, cancel, progress),
         Renderer::Profile(tool) => export_profile_tool(tool, images, req, cancel, progress),
+        Renderer::Greycard(gc) => export_greycard(gc, images, req, cancel, progress),
         Renderer::Local(local) => export_libraw(images, req, local, cancel, progress),
     }
 }
@@ -1778,6 +1802,54 @@ pub fn export_rapidraw(
     })();
     let _ = std::fs::remove_dir_all(&tmp);
     result?;
+    report.failed = report.errors.len();
+    Ok(report)
+}
+
+/// Exporte `images` **par Greycard** (05/12/2026, #624), un lancement par image : la
+/// photo et son `.gcd` sur une copie de travail ([`crate::develop::Greycard`]), rendues en
+/// **TIFF 16 bits** pleine taille dans l'espace de ses réglages d'export par défaut (sRGB,
+/// profil ICC lu), puis converties dans l'espace du préréglage, recadrées, réduites,
+/// accentuées et écrites comme les autres ([`finish`]). Comme pour RapidRAW, un espace plus
+/// large que sRGB n'y gagne rien : la ligne de commande de Greycard n'en choisit pas
+/// d'autre sans préréglage d'export à lui. Une image en échec n'arrête pas les autres.
+pub fn export_greycard(
+    gc: &crate::develop::Greycard,
+    images: &[PathBuf],
+    req: &Request<'_>,
+    cancel: &AtomicBool,
+    mut progress: impl FnMut(usize, usize, &Path),
+) -> Result<Report, DevelopError> {
+    libraw_check(req.profile, Local::LibRaw).map_err(DevelopError::Other)?;
+    let images = sources(images);
+    let total = images.len();
+    let mut report = Report::default();
+    for (i, image) in images.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(DevelopError::Cancelled);
+        }
+        let one = || {
+            let sidecar = crate::developments::get(image)
+                .filter(|d| d.engine == Engine::Greycard)
+                .map(|d| d.sidecar)
+                .ok_or_else(|| {
+                    DevelopError::Failed(Engine::Greycard, crate::t!("export-no-profile"))
+                })?;
+            let developed = gc.render_tiff(image, &sidecar, cancel, developed)?;
+            let (pixels, icc) = in_profile_space(developed, req.profile)?;
+            finish(image, pixels, icc.as_deref(), req)
+        };
+        match one() {
+            Ok(outs) => {
+                report.written.extend(outs);
+                if let Some(last) = report.written.last() {
+                    progress(i + 1, total, last);
+                }
+            }
+            Err(DevelopError::Cancelled) => return Err(DevelopError::Cancelled),
+            Err(e) => report.errors.push(failed_image(image, &e)),
+        }
+    }
     report.failed = report.errors.len();
     Ok(report)
 }
@@ -3053,6 +3125,88 @@ mod tests {
             assert!(p[0] > p[1] && p[1] > p[2], "le rendu du logiciel : {p:?}");
             crate::developments::set_for(&photo, &[]);
         }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn greycard_developments_are_exported_by_greycard() {
+        // 05/12/2026 (#624) : un développement Greycard est rendu par Greycard en TIFF
+        // 16 bits pleine taille (`greycard export <photo> <x.tif>`, sans `--long-edge`), sur
+        // une copie de travail avec son `.gcd`, puis fini comme les autres exports.
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let tiff = dir.path().join("rendu.tif");
+        image::ImageBuffer::<image::Rgb<u16>, _>::from_pixel(
+            400,
+            300,
+            image::Rgb([40000, 20000, 10000]),
+        )
+        .save(&tiff)
+        .unwrap();
+        let photo = dir.path().join("DSCF7115.RAF");
+        std::fs::write(&photo, b"raw").unwrap();
+        let [sidecar, _] = crate::gcd::paths(&photo);
+        std::fs::write(
+            &sidecar,
+            r#"{"floors":{"read":10,"write":10},"current":{"light":{"exposure":1.0}}}"#,
+        )
+        .unwrap();
+        let development = crate::developments::Development {
+            engine: Engine::Greycard,
+            copy: crate::developments::Copy::Main,
+            photo: photo.clone(),
+            sidecar: sidecar.clone(),
+        };
+        crate::developments::set_for(&photo, std::slice::from_ref(&development));
+        // Le faux Greycard : `export <photo> <sortie.tif> --on-exists overwrite`, le `.gcd`
+        // à côté de la photo de travail.
+        let script = dir.path().join("greycard");
+        let body = format!(
+            "#!/bin/sh\n[ \"$1\" = export ] || exit 11\n[ -f \"$2.gcd\" ] || exit 12\ncase \"$3\" in *.tif) ;; *) exit 13 ;; esac\n[ \"$4\" = --on-exists ] || exit 14\ncp '{}' \"$3\"\n",
+            tiff.display()
+        );
+        std::fs::write(&script, body).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let gc = crate::develop::Greycard {
+            cli: crate::develop::Cli::native(script),
+            work_dir: dir.path().join("work"),
+        };
+        let renderers = Renderers::new(Renderer::Local(Local::LibRaw)).greycard(Some(&gc));
+        let raws = [development.path(), photo.clone()];
+        let split = renderers.split(&raws);
+        assert_eq!(split.greycard, [development.path()]);
+        assert_eq!(split.photos, std::slice::from_ref(&photo));
+        let profile = Profiles::default().get("web").unwrap().clone();
+        let folder = dir.path().join("out").display().to_string();
+        let batch = Batch::new(&[development.path()], false);
+        let report = run(
+            &batch,
+            renderers,
+            &Request::new(&profile, &folder),
+            "-camera",
+            &AtomicBool::new(false),
+            |_, _, _| {},
+        )
+        .unwrap();
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert_eq!(report.written.len(), 1);
+        let img = image::open(&report.written[0]).unwrap().to_rgb8();
+        assert_eq!(img.dimensions(), (400, 300), "pleine résolution");
+        let p = img.get_pixel(200, 150);
+        assert!(p[0] > p[1] && p[1] > p[2], "le rendu de Greycard : {p:?}");
+        // Le `.gcd` intact, rien de laissé dans le dossier de travail.
+        assert!(
+            std::fs::read_to_string(&sidecar)
+                .unwrap()
+                .contains("exposure")
+        );
+        let left: Vec<_> = std::fs::read_dir(dir.path().join("work"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(left, [std::ffi::OsString::from("settings")], "{left:?}");
+        crate::developments::set_for(&photo, &[]);
     }
 
     /// Export réel par RawTherapee : `TRI_TEST_RAW` et `rawtherapee-cli` installé. Le RAW
