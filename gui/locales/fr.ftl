@@ -212,6 +212,27 @@ action-core-file-reveal = { $os ->
     [caja] Afficher dans Caja
    *[other] Afficher dans le gestionnaire de fichiers
 }
+action-core-folders-open_in_manager = { $os ->
+    [macos] Dossiers : ouvrir dans le Finder
+    [windows] Dossiers : ouvrir dans l'Explorateur
+    [nemo] Dossiers : ouvrir dans Nemo
+    [nautilus] Dossiers : ouvrir dans Fichiers
+    [dolphin] Dossiers : ouvrir dans Dolphin
+    [thunar] Dossiers : ouvrir dans Thunar
+    [caja] Dossiers : ouvrir dans Caja
+   *[other] Dossiers : ouvrir dans le gestionnaire de fichiers
+}
+folder-menu-open-in-manager = { $os ->
+    [macos] Ouvrir dans le Finder
+    [windows] Ouvrir dans l'Explorateur
+    [nemo] Ouvrir dans Nemo
+    [nautilus] Ouvrir dans Fichiers
+    [dolphin] Ouvrir dans Dolphin
+    [thunar] Ouvrir dans Thunar
+    [caja] Ouvrir dans Caja
+   *[other] Ouvrir dans le gestionnaire de fichiers
+}
+kw-core-folders-open-in-manager = ouvrir dossier finder explorateur nemo nautilus fichiers dolphin thunar caja gestionnaire
 action-core-file-edit = Ouvrir dans l'éditeur externe
 action-core-file-iptc = Poser les métadonnées de création (auteur, copyright…)
 action-core-file-copy = Copier vers…

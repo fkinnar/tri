@@ -212,6 +212,27 @@ action-core-file-reveal = { $os ->
     [caja] Show in Caja
    *[other] Show in the file manager
 }
+action-core-folders-open_in_manager = { $os ->
+    [macos] Folders: open in Finder
+    [windows] Folders: open in Explorer
+    [nemo] Folders: open in Nemo
+    [nautilus] Folders: open in Files
+    [dolphin] Folders: open in Dolphin
+    [thunar] Folders: open in Thunar
+    [caja] Folders: open in Caja
+   *[other] Folders: open in the file manager
+}
+folder-menu-open-in-manager = { $os ->
+    [macos] Open in Finder
+    [windows] Open in Explorer
+    [nemo] Open in Nemo
+    [nautilus] Open in Files
+    [dolphin] Open in Dolphin
+    [thunar] Open in Thunar
+    [caja] Open in Caja
+   *[other] Open in the file manager
+}
+kw-core-folders-open-in-manager = open folder finder explorer nemo nautilus files dolphin thunar caja manager
 action-core-file-edit = Open in the external editor
 action-core-file-iptc = Put the creation metadata (author, copyright…)
 action-core-file-copy = Copy to…

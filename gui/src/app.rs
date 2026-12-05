@@ -10142,6 +10142,13 @@ impl TriApp {
                                     // Afficher le dossier dans le Finder / l'Explorateur (demandé le
                                     // 08/11/2026), comme pour une image.
                                     entry(ui, Action::FileReveal, Action::FileReveal.label());
+                                    // Ouvrir le dossier lui-même (demandé le 05/12/2026), pas
+                                    // seulement le montrer dans son parent.
+                                    entry(
+                                        ui,
+                                        Action::FolderOpenInManager,
+                                        t!("folder-menu-open-in-manager", os = crate::i18n::os()),
+                                    );
                                     // Ouvrir le dossier dans un logiciel installé qui le sait
                                     // (darktable ; demandé le 28/10/2026).
                                     // Grisé s'il ne peut pas le recevoir : darktable déjà ouvert sous
@@ -10792,6 +10799,11 @@ impl TriApp {
                 Action::FolderOpen => self.start_mount(&ctx, path),
                 Action::FileReveal => {
                     if let Err(e) = tri::files::reveal(&path) {
+                        self.file_error = Some(e.to_string());
+                    }
+                }
+                Action::FolderOpenInManager => {
+                    if let Err(e) = tri::files::open_dir(&path) {
                         self.file_error = Some(e.to_string());
                     }
                 }
@@ -16250,6 +16262,19 @@ impl TriApp {
                 self.folder_edit_action(ctx, action)
             }
             Action::FolderFavorite => self.toggle_favorite(),
+            // Le dossier pointé dans le panneau, sinon le dossier ouvert.
+            Action::FolderOpenInManager => {
+                let path = self
+                    .tree
+                    .cursor_path()
+                    .unwrap_or_else(|| self.folder.dir.clone());
+                if !path.as_os_str().is_empty()
+                    && !tri::folder::is_virtual(&path)
+                    && let Err(e) = tri::files::open_dir(&path)
+                {
+                    self.file_error = Some(e.to_string());
+                }
+            }
             Action::FolderWatch => {
                 if let Some(path) = self.tree.cursor_path() {
                     self.toggle_watch(path);
@@ -47227,6 +47252,31 @@ mod tests {
         )
         .unwrap();
         assert!(!entry_disabled(&mut h));
+    }
+
+    #[test]
+    fn a_folder_menu_opens_the_folder_itself_in_the_file_manager() {
+        // Demandé le 05/12/2026 : « Ouvrir dans Nemo / le Finder » à côté d'« Afficher
+        // dans… » (qui le montre dans son parent). Pas de clic : il ouvrirait le vrai
+        // gestionnaire de fichiers (la commande est testée dans `tri::files`).
+        let (mut h, dir) = harness();
+        h.run_steps(3);
+        std::fs::create_dir(dir.path().join("séance")).unwrap();
+        let place = tri::places::Place {
+            name: "Test".into(),
+            path: dir.path().to_path_buf(),
+            kind: tri::places::PlaceKind::Home,
+        };
+        h.state_mut().tree = Tree::with_places(vec![place], false);
+        h.state_mut().tree.expand(dir.path());
+        h.run_steps(2);
+        h.get_by_label("séance").click_secondary();
+        h.run_steps(2);
+        let reveal = h.get_by_label(&Action::FileReveal.label()).rect();
+        let label = t!("folder-menu-open-in-manager", os = crate::i18n::os());
+        let open = h.get_by_label(&label).rect();
+        assert!(open.top() > reveal.top(), "juste après « Afficher dans… »");
+        assert_ne!(label, Action::FileReveal.label());
     }
 
     #[test]

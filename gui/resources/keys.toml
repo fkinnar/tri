@@ -378,6 +378,8 @@ loupe = "none"
 
 # --- Folder panel (when it has the keyboard) ---
 "core.folders.open" = ["Enter"]
+# Open the folder under the cursor itself in the file manager (Finder, Nemo, Explorer).
+"core.folders.open_in_manager" = []
 # Name the favourite: "n".
 "core.folders.favorite_name" = ["n"]
 # Watch the folder (walked in the background for "All photos"): "w" like "watch".
