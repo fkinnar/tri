@@ -2136,13 +2136,15 @@ mod tests {
             .get_args()
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
+        // Chemins absolus (sous Windows, avec la lettre du lecteur).
+        let abs = |p: &str| std::path::absolute(p).unwrap().display().to_string();
         assert_eq!(
             args,
             [
-                "run",
-                "--filesystem=/c/work",
-                "--filesystem=/p/séance:ro",
-                "io.github.CyberTimon.RapidRAW"
+                "run".to_string(),
+                format!("--filesystem={}", abs("/c/work")),
+                format!("--filesystem={}:ro", abs("/p/séance")),
+                "io.github.CyberTimon.RapidRAW".to_string()
             ]
         );
         // Un programme installé normalement : rien de plus.
