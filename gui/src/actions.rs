@@ -689,7 +689,7 @@ pub enum Action {
 
 impl Action {
     /// Toutes les actions, pour les listes (aide, fichier de raccourcis).
-    pub const ALL: [Action; 325] = [
+    pub const ALL: [Action; 329] = [
         Action::NavPrev,
         Action::NavNext,
         Action::NavUp,
@@ -759,6 +759,9 @@ impl Action {
         )),
         Action::Render(crate::grid_render::GridRender::Engine(
             tri::develop::Engine::Art,
+        )),
+        Action::Render(crate::grid_render::GridRender::Engine(
+            tri::develop::Engine::Greycard,
         )),
         Action::Render(crate::grid_render::GridRender::LibRaw),
         Action::ShownVersionNext,
@@ -915,6 +918,9 @@ impl Action {
         Action::FolderCompute(tri::compute::Kind::Palette(
             tri::palette::SourceKind::Developed(tri::develop::Engine::Art),
         )),
+        Action::FolderCompute(tri::compute::Kind::Palette(
+            tri::palette::SourceKind::Developed(tri::develop::Engine::Greycard),
+        )),
         Action::FolderComputeAll,
         Action::FolderRecreateAll,
         Action::Compute(tri::compute::Kind::Previews),
@@ -937,6 +943,9 @@ impl Action {
         )),
         Action::Compute(tri::compute::Kind::Palette(
             tri::palette::SourceKind::Developed(tri::develop::Engine::Art),
+        )),
+        Action::Compute(tri::compute::Kind::Palette(
+            tri::palette::SourceKind::Developed(tri::develop::Engine::Greycard),
         )),
         Action::ComputeAll,
         Action::ComputeMissing,
@@ -964,6 +973,7 @@ impl Action {
         Action::DevelopWith(tri::develop::Engine::RapidRaw),
         Action::DevelopWith(tri::develop::Engine::RawTherapee),
         Action::DevelopWith(tri::develop::Engine::Art),
+        Action::DevelopWith(tri::develop::Engine::Greycard),
         Action::DevelopFolder,
         Action::ToggleFolderPanel,
         Action::RefreshFolders,
@@ -1407,6 +1417,7 @@ impl Action {
                     GridRender::Engine(Engine::RapidRaw) => "core.view.render.rapidraw",
                     GridRender::Engine(Engine::RawTherapee) => "core.view.render.rawtherapee",
                     GridRender::Engine(Engine::Art) => "core.view.render.art",
+                    GridRender::Engine(Engine::Greycard) => "core.view.render.greycard",
                     GridRender::LibRaw => "core.view.render.libraw",
                 }
             }
@@ -1539,6 +1550,7 @@ impl Action {
                 "plugin.rawtherapee.open_folder"
             }
             Action::FolderOpenIn(tri::develop::Engine::Art) => "plugin.art.open_folder",
+            Action::FolderOpenIn(tri::develop::Engine::Greycard) => "plugin.greycard.open_folder",
             Action::FolderCompute(kind) => {
                 use tri::compute::Kind;
                 use tri::develop::Engine;
@@ -1564,6 +1576,9 @@ impl Action {
                     }
                     Kind::Palette(SourceKind::Developed(Engine::Art)) => {
                         "plugin.art.compute_colours"
+                    }
+                    Kind::Palette(SourceKind::Developed(Engine::Greycard)) => {
+                        "plugin.greycard.compute_colours"
                     }
                 }
             }
@@ -1592,6 +1607,9 @@ impl Action {
                     }
                     Kind::Palette(SourceKind::Developed(Engine::Art)) => {
                         "plugin.art.compute_image_colours"
+                    }
+                    Kind::Palette(SourceKind::Developed(Engine::Greycard)) => {
+                        "plugin.greycard.compute_image_colours"
                     }
                 }
             }
@@ -1638,6 +1656,7 @@ impl Action {
             Action::DevelopWith(tri::develop::Engine::RapidRaw) => "plugin.rapidraw.develop",
             Action::DevelopWith(tri::develop::Engine::RawTherapee) => "plugin.rawtherapee.develop",
             Action::DevelopWith(tri::develop::Engine::Art) => "plugin.art.develop",
+            Action::DevelopWith(tri::develop::Engine::Greycard) => "plugin.greycard.develop",
             Action::DevelopFolder => "core.develop.folder",
             Action::RefreshFolders => "core.view.refresh_folders",
             Action::ToggleHistogram => "core.view.histogram",
@@ -4108,6 +4127,7 @@ mod tests {
             (Key::P, Action::DevelopWith(Engine::RapidRaw)),
             (Key::T, Action::DevelopWith(Engine::RawTherapee)),
             (Key::A, Action::DevelopWith(Engine::Art)),
+            (Key::G, Action::DevelopWith(Engine::Greycard)),
         ] {
             assert_eq!(seq.feed_one(&km, lead, now), None);
             assert_eq!(seq.feed_one(&km, key(Key::R), now), None);

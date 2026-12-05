@@ -241,11 +241,18 @@ rawtherapee = "auto"
 # ART, dérivé de RawTherapee (ART-cli, profil .arp) : "auto" (PATH, emplacements
 # habituels, AppImage sous Linux), un chemin (ART-cli ou l'AppImage), ou "".
 art = "auto"
+# greycard, pour voir ses développements : trouvé tout seul, un chemin, ou désactivé.
+#
+# greycard (#624, greycard export, sidecar .gcd à côté de l'image ou dans .greycard/) :
+# "auto" (cherché dans le PATH, ~/.local/bin, greycard.app sous macOS, son installation
+# Windows, puis sous Linux en AppImage), un chemin (greycard ou son AppImage), ou "".
+# Rendu sur une copie de travail : ses fichiers ne sont jamais écrits.
+greycard = "auto"
 # Logiciel montré quand une image a été développée dans plusieurs.
 #
 # Logiciel dont le rendu développé s'affiche quand une image a été développée dans
 # plusieurs : "auto" (le développement le plus récent) ou un logiciel ("darktable",
-# "rapidraw", "rawtherapee", "art"), gardé tant qu'il a développé l'image.
+# "rapidraw", "rawtherapee", "art", "greycard"), gardé tant qu'il a développé l'image.
 default = "auto"
 
 [export]

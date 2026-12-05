@@ -99,6 +99,31 @@ sur Windows ; sous Linux, une AppImage `*rapidraw*`, puis le Flatpak
 un tube : un programme bavard ne bloque pas). La vraie résolution du développé n'est
 lue que pour darktable : pour RapidRAW, inconnue plutôt que fausse.
 
+## greycard (05/12/2026, #624)
+
+`greycard export <photo> <sortie.jpg> --long-edge <côté> --on-exists overwrite` applique le
+`.gcd` de la photo ([gcd.md](gcd.md)). Deux précautions, lues dans son code :
+
+- **Une copie de travail** (`Greycard::stage`) : greycard écrit l'export dans le `.gcd`
+  (`last_export`) et peut tourner en même temps que `tri`. Le rendu se fait donc sur un
+  lien vers la photo (symbolique, sinon physique, sinon une copie) et une copie de son
+  `.gcd`, dans le cache de `tri` : les fichiers de l'utilisateur ne sont jamais touchés,
+  et rien ne risque d'écraser une retouche faite pendant le rendu. greycard trouve le
+  `.gcd` à côté du chemin donné, sans suivre le lien ni vérifier l'identité de la photo.
+- **Ses réglages isolés** : `XDG_CONFIG_HOME` et `XDG_STATE_HOME` dans le cache de `tri`
+  (greycard les suit sur tous les systèmes) : son réglage d'export (format, espace,
+  accentuation) ne change pas le rendu, ce sont ses valeurs par défaut (JPEG sRGB). Ses
+  profils, looks et modèles (`XDG_DATA_HOME`, `XDG_CACHE_HOME`) restent les siens, pour un
+  rendu identique au sien.
+
+Code de sortie 0 : écrit ; 2 : écrit, mais il manquait quelque chose que la retouche nomme
+(un look, un modèle) : gardé, noté dans le journal ; 1 : échec. `find_greycard(réglage)` :
+`[develop] greycard` = `"auto"` (`greycard` dans le `PATH`, `greycard.app` dans
+`/Applications` ou `~/Applications`, `~/.local/bin`, `%LOCALAPPDATA%\Programs\greycard`
+sous Windows, puis son AppImage sous Linux, lancée avec `--cli`), un chemin, ou `""`.
+Développer avec greycard : `r g`. Pas encore : l'export par greycard et ses versions en
+vignettes à part (prochaines étapes de #624).
+
 ## Rien n'est écrit chez l'utilisateur
 
 Configuration propre à `tri` (dans son cache), bibliothèque en mémoire : ni la

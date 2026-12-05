@@ -27,15 +27,18 @@ pub enum Engine {
     RawTherapee,
     /// ART, dérivé de RawTherapee (`ART-cli`, profil `IMAGE.RAF.arp` ; 31/10/2026).
     Art,
+    /// greycard (`greycard export`, sidecar `IMAGE.RAF.gcd` ; #624, 05/12/2026).
+    Greycard,
 }
 
 impl Engine {
     /// Tous les logiciels, dans l'ordre des listes.
-    pub const ALL: [Engine; 4] = [
+    pub const ALL: [Engine; 5] = [
         Engine::Darktable,
         Engine::RapidRaw,
         Engine::RawTherapee,
         Engine::Art,
+        Engine::Greycard,
     ];
 
     /// Identifiant (configuration, `--level`, clés de cache).
@@ -45,6 +48,7 @@ impl Engine {
             Engine::RapidRaw => "rapidraw",
             Engine::RawTherapee => "rawtherapee",
             Engine::Art => "art",
+            Engine::Greycard => "greycard",
         }
     }
 
@@ -55,6 +59,8 @@ impl Engine {
             Engine::RapidRaw => "RapidRAW",
             Engine::RawTherapee => "RawTherapee",
             Engine::Art => "ART",
+            // En minuscules, comme le projet l'écrit.
+            Engine::Greycard => "greycard",
         }
     }
 
@@ -65,6 +71,7 @@ impl Engine {
             Engine::RapidRaw => "RR",
             Engine::RawTherapee => "RT",
             Engine::Art => "ART",
+            Engine::Greycard => "GC",
         }
     }
 
@@ -73,14 +80,15 @@ impl Engine {
         match self {
             Engine::RawTherapee => Some("pp3"),
             Engine::Art => Some("arp"),
-            Engine::Darktable | Engine::RapidRaw => None,
+            Engine::Darktable | Engine::RapidRaw | Engine::Greycard => None,
         }
     }
 
     /// Vrai si les notes d'un développement de ce logiciel vivent dans son propre sidecar
     /// (RapidRAW, RawTherapee, ART) plutôt que dans un XMP partagé avec la photo.
     pub fn notes_in_own_sidecar(self) -> bool {
-        !matches!(self, Engine::Darktable)
+        // greycard : dans le XMP de la photo, qu'il relit (#624).
+        !matches!(self, Engine::Darktable | Engine::Greycard)
     }
 
     /// Logiciel d'identifiant `id`.
@@ -104,6 +112,7 @@ impl Engine {
             Engine::RapidRaw => rapidraw_sidecar(image),
             Engine::RawTherapee => profile_sidecar(image, "pp3"),
             Engine::Art => profile_sidecar(image, "arp"),
+            Engine::Greycard => greycard_sidecar(image),
         }
     }
 }
@@ -321,6 +330,13 @@ impl Developers {
             });
             keep(Engine::RapidRaw, &cli, tool);
         }
+        if let Some(cli) = find_greycard(&settings.greycard) {
+            let tool = Arc::new(Greycard {
+                cli: cli.clone(),
+                work_dir: work_dir.join("greycard"),
+            });
+            keep(Engine::Greycard, &cli, tool);
+        }
         for (engine, setting) in [
             (Engine::RawTherapee, &settings.rawtherapee),
             (Engine::Art, &settings.art),
@@ -457,6 +473,10 @@ pub struct DevelopSettings {
     /// `ART-cli` (31/10/2026) : `"auto"` (`PATH`, emplacements habituels, AppImage sous
     /// Linux), un chemin, ou `""` (pas de rendu ART).
     pub art: String,
+    /// greycard (#624, 05/12/2026 : `greycard export`) : `"auto"` (cherché dans le
+    /// `PATH`, `~/.local/bin`, `greycard.app` sous macOS, son installation Windows, puis
+    /// sous Linux en AppImage), un chemin (`greycard` ou son AppImage), ou `""`.
+    pub greycard: String,
     /// Logiciel préféré quand une image a été développée dans plusieurs : `"auto"` (le
     /// développement le plus récent) ou un logiciel (`"darktable"`).
     pub default: Preference,
@@ -471,6 +491,7 @@ impl DevelopSettings {
             Engine::RapidRaw => &self.rapidraw,
             Engine::RawTherapee => &self.rawtherapee,
             Engine::Art => &self.art,
+            Engine::Greycard => &self.greycard,
         }
     }
 
@@ -493,6 +514,7 @@ impl Default for DevelopSettings {
             rapidraw: "auto".into(),
             rawtherapee: "auto".into(),
             art: "auto".into(),
+            greycard: "auto".into(),
             default: Preference::Auto,
         }
     }
@@ -841,6 +863,225 @@ pub fn appimage_cli(appimage: &Path, cli: &str, dir: &Path) -> std::io::Result<(
     }
 }
 
+/// Sidecar de greycard de `image` (à côté ou dans `.greycard/`, [`crate::gcd::find`]),
+/// seulement s'il décrit un vrai développement ([`crate::gcd::is_development`]) : greycard
+/// en écrit un dès qu'on note une photo.
+pub fn greycard_sidecar(image: &Path) -> Option<PathBuf> {
+    crate::gcd::find(image).filter(|s| crate::gcd::file_is_development(s))
+}
+
+/// Emplacements habituels de la ligne de commande de greycard, selon le système
+/// (`packaging/` de greycard, lu le 05/12/2026) : le `.app` (dans `/Applications` ou
+/// `~/Applications`), `~/.local/bin` (installation par son archive), l'installation par
+/// utilisateur de Windows (`%LOCALAPPDATA%\Programs\greycard`).
+fn greycard_defaults(os: &str, home: Option<&Path>, local_app_data: Option<&Path>) -> Vec<PathBuf> {
+    let app = "greycard.app/Contents/MacOS/greycard";
+    match os {
+        "macos" => {
+            let mut v = vec![Path::new("/Applications").join(app)];
+            if let Some(h) = home {
+                v.push(h.join("Applications").join(app));
+                v.push(h.join(".local/bin/greycard"));
+            }
+            v.push(PathBuf::from("/opt/homebrew/bin/greycard"));
+            v
+        }
+        "windows" => local_app_data
+            .map(|d| vec![d.join(r"Programs\greycard\greycard.exe")])
+            .unwrap_or_default(),
+        _ => {
+            let mut v: Vec<PathBuf> = home
+                .map(|h| h.join(".local/bin/greycard"))
+                .into_iter()
+                .collect();
+            v.extend(["/usr/local/bin/greycard", "/usr/bin/greycard"].map(PathBuf::from));
+            v
+        }
+    }
+}
+
+/// greycard selon le réglage `setting` (voir [`DevelopSettings::greycard`]) : `None`
+/// s'il est désactivé ou introuvable. La ligne de commande est `greycard` ; son AppImage
+/// la donne par `--cli` en premier argument.
+pub fn find_greycard(setting: &str) -> Option<Cli> {
+    let for_path = |path: PathBuf| {
+        if is_appimage(&path) {
+            Cli {
+                program: path,
+                args: vec!["--cli".into()],
+            }
+        } else {
+            Cli::native(path)
+        }
+    };
+    match setting.trim() {
+        "" => return None,
+        "auto" => {}
+        path => {
+            let path = crate::settings::expand_home(path);
+            return path.is_file().then(|| for_path(path));
+        }
+    }
+    let name = if cfg!(windows) {
+        "greycard.exe"
+    } else {
+        "greycard"
+    };
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let native = std::env::var_os("PATH")
+        .into_iter()
+        .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+        .map(|dir| dir.join(name))
+        .chain(greycard_defaults(
+            std::env::consts::OS,
+            home.as_deref(),
+            local.as_deref(),
+        ))
+        .find(|p| p.is_file())
+        .map(Cli::native);
+    if native.is_some() || !cfg!(target_os = "linux") {
+        return native;
+    }
+    appimage(home.as_deref(), "greycard").map(for_path)
+}
+
+/// greycard (#624, 05/12/2026) : `greycard export <photo> <sortie.jpg> --long-edge N`
+/// applique le sidecar `.gcd` de la photo.
+///
+/// greycard **écrit l'export dans le `.gcd`** (`last_export`), et peut tourner en même
+/// temps que `tri` : le rendu se fait sur une copie de travail (un lien vers la photo et
+/// une copie de son `.gcd`, [`Greycard::stage`]), jamais sur les fichiers de
+/// l'utilisateur. Ses réglages (format, espace, accentuation de l'export) sont isolés
+/// (`XDG_CONFIG_HOME`, `XDG_STATE_HOME` dans le cache de `tri`) : les valeurs par défaut,
+/// JPEG sRGB ; ses profils, looks et modèles (`XDG_DATA_HOME`, `XDG_CACHE_HOME`) restent
+/// les siens, pour un rendu identique au sien.
+#[derive(Debug)]
+pub struct Greycard {
+    /// La ligne de commande de greycard ([`find_greycard`]).
+    pub cli: Cli,
+    /// Fichiers de travail (copies, export temporaire, messages), dans le cache de `tri`.
+    pub work_dir: PathBuf,
+}
+
+impl Greycard {
+    /// Prépare dans `dir` la copie de travail de la photo `photo` et de son sidecar
+    /// `sidecar` : un lien vers la photo (symbolique, sinon physique, sinon une copie) et
+    /// `<nom>.gcd` à côté. Renvoie le chemin de la photo dans `dir`.
+    fn stage(dir: &Path, photo: &Path, sidecar: &Path) -> std::io::Result<PathBuf> {
+        std::fs::create_dir_all(dir)?;
+        let name = photo
+            .file_name()
+            .ok_or_else(|| std::io::Error::other("photo sans nom"))?;
+        let staged = dir.join(name);
+        let _ = std::fs::remove_file(&staged);
+        let absolute = std::path::absolute(photo)?;
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&absolute, &staged);
+        #[cfg(not(unix))]
+        let linked = std::fs::hard_link(&absolute, &staged);
+        if linked.is_err() {
+            std::fs::copy(&absolute, &staged)?;
+        }
+        let mut gcd = name.to_os_string();
+        gcd.push(".");
+        gcd.push(crate::gcd::EXTENSION);
+        std::fs::copy(sidecar, dir.join(gcd))?;
+        Ok(staged)
+    }
+
+    /// La commande `greycard export` de `photo` vers `out` (JPEG), le côté long à `side`,
+    /// réglages isolés dans `config`.
+    fn export_command(&self, photo: &Path, out: &Path, side: u32, config: &Path) -> Command {
+        let mut command = self
+            .cli
+            .command_with_access(&[dir_of(photo)], &[dir_of(out), config]);
+        command
+            .arg("export")
+            .arg(photo)
+            .arg(out)
+            .args(["--long-edge", &side.to_string()])
+            .args(["--on-exists", "overwrite"])
+            .env("XDG_CONFIG_HOME", config.join("config"))
+            .env("XDG_STATE_HOME", config.join("state"));
+        command
+    }
+}
+
+impl Developer for Greycard {
+    fn engine(&self) -> Engine {
+        Engine::Greycard
+    }
+
+    fn render(
+        &self,
+        image: &Path,
+        sidecar: &Path,
+        out: &Path,
+        side: u32,
+        cancel: &AtomicBool,
+    ) -> Result<(), DevelopError> {
+        let engine = Engine::Greycard;
+        let failed = |e: &dyn std::fmt::Display| DevelopError::Failed(engine, e.to_string());
+        let id = format!("{}-{:?}", std::process::id(), std::thread::current().id());
+        let stage = self.work_dir.join(format!("stage-{id}"));
+        let config = std::path::absolute(&self.work_dir)
+            .map_err(|e| failed(&e))?
+            .join("settings");
+        std::fs::create_dir_all(&config).map_err(|e| failed(&e))?;
+        let photo =
+            crate::developments::get(image).map_or_else(|| image.to_path_buf(), |d| d.photo);
+        let result = (|| {
+            let staged = Greycard::stage(&stage, &photo, sidecar).map_err(|e| failed(&e))?;
+            let export = stage.join("render.jpg");
+            let log = stage.join("render.log");
+            let messages = std::fs::File::create(&log).map_err(|e| failed(&e))?;
+            let mut command = self.export_command(&staged, &export, side, &config);
+            command
+                .stdin(Stdio::null())
+                .stdout(messages.try_clone().map_err(|e| failed(&e))?)
+                .stderr(messages);
+            let child = crate::process::spawn(&mut command).map_err(|e| {
+                tool_failed(
+                    engine,
+                    Some(image),
+                    &command,
+                    None,
+                    &e.to_string(),
+                    "greycard",
+                )
+            })?;
+            let status = wait(child, engine, cancel)?;
+            let text = std::fs::read_to_string(&log).unwrap_or_default();
+            // 2 : écrit, mais il manquait quelque chose que la retouche nomme (profil,
+            // look, modèle) : gardé, et noté dans le journal.
+            match status.code() {
+                Some(0) if export.is_file() => {}
+                Some(2) if export.is_file() => {
+                    crate::log::warning(
+                        "develop",
+                        &format!("greycard : {}", error_line(&text).unwrap_or("2")),
+                        &format!("image: {}\ncommand: {command:?}\n{text}", image.display()),
+                    );
+                }
+                _ => {
+                    return Err(tool_failed(
+                        engine,
+                        Some(image),
+                        &command,
+                        Some(status),
+                        &text,
+                        "greycard",
+                    ));
+                }
+            }
+            shrink(&export, out, side).map_err(|e| failed(&e))
+        })();
+        let _ = std::fs::remove_dir_all(&stage);
+        result
+    }
+}
+
 /// Identifiant Flatpak de RapidRAW (Flathub).
 pub const RAPIDRAW_FLATPAK: &str = "io.github.CyberTimon.RapidRAW";
 
@@ -988,7 +1229,7 @@ fn profile_cli_names(engine: Engine) -> (&'static str, &'static str) {
     match engine {
         Engine::RawTherapee => ("rawtherapee-cli", "rawtherapee"),
         Engine::Art => ("ART-cli", "ART"),
-        Engine::Darktable | Engine::RapidRaw => ("", ""),
+        Engine::Darktable | Engine::RapidRaw | Engine::Greycard => ("", ""),
     }
 }
 
@@ -3104,6 +3345,7 @@ Failed to load module: /usr/lib/x86_64-linux-gnu/gio/modules/libgvfsdbus.so
             rapidraw: String::new(),
             rawtherapee: String::new(),
             art: String::new(),
+            greycard: String::new(),
             ..DevelopSettings::default()
         };
         let work = dir.path().join("work");
@@ -3126,6 +3368,150 @@ Failed to load module: /usr/lib/x86_64-linux-gnu/gio/modules/libgvfsdbus.so
         };
         assert_eq!(flatpak.to_string(), format!("flatpak run {FLATPAK_APP}"));
         assert_eq!(Found::of(Engine::Darktable, &flatpak).path, None);
+    }
+
+    /// greycard trouvé sur la machine de l'utilisateur, et sous ses emplacements habituels.
+    #[test]
+    fn greycard_is_looked_for_where_it_installs() {
+        let home = Path::new("/home/me");
+        assert!(
+            greycard_defaults("macos", Some(home), None).contains(&PathBuf::from(
+                "/Applications/greycard.app/Contents/MacOS/greycard"
+            ))
+        );
+        assert!(
+            greycard_defaults("linux", Some(home), None)
+                .contains(&home.join(".local/bin/greycard"))
+        );
+        let local = Path::new(r"C:\Users\me\AppData\Local");
+        assert_eq!(
+            greycard_defaults("windows", None, Some(local)),
+            [local.join(r"Programs\greycard\greycard.exe")]
+        );
+        assert_eq!(find_greycard(""), None, "désactivé");
+        // Son AppImage : la ligne de commande par `--cli`.
+        let dir = tempfile::tempdir().unwrap();
+        let appimage = dir.path().join("greycard-0.13.1-linux-x86_64.AppImage");
+        std::fs::write(&appimage, b"x").unwrap();
+        let cli = find_greycard(&appimage.to_string_lossy()).unwrap();
+        assert_eq!(cli.args, ["--cli"]);
+    }
+
+    #[test]
+    fn greycard_renders_on_a_working_copy_with_its_own_settings() {
+        // La commande, sans rien lancer : la copie de travail, la taille, l'écrasement, les
+        // réglages isolés ; jamais le dossier de l'utilisateur.
+        let gc = Greycard {
+            cli: Cli::native(PathBuf::from(
+                "/Applications/greycard.app/Contents/MacOS/greycard",
+            )),
+            work_dir: PathBuf::from("/c/greycard"),
+        };
+        let cmd = gc.export_command(
+            Path::new("/c/greycard/stage/IMG.RAF"),
+            Path::new("/c/greycard/stage/render.jpg"),
+            800,
+            Path::new("/c/greycard/settings"),
+        );
+        let args: Vec<String> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            args,
+            [
+                "export",
+                "/c/greycard/stage/IMG.RAF",
+                "/c/greycard/stage/render.jpg",
+                "--long-edge",
+                "800",
+                "--on-exists",
+                "overwrite"
+            ]
+        );
+        let envs: Vec<(String, String)> = cmd
+            .get_envs()
+            .filter_map(|(k, v)| {
+                Some((
+                    k.to_string_lossy().into_owned(),
+                    v?.to_string_lossy().into_owned(),
+                ))
+            })
+            .collect();
+        assert!(
+            envs.contains(&(
+                "XDG_CONFIG_HOME".into(),
+                Path::new("/c/greycard/settings/config")
+                    .display()
+                    .to_string()
+            ))
+        );
+        assert!(envs.iter().any(|(k, _)| k == "XDG_STATE_HOME"));
+        assert!(
+            !envs.iter().any(|(k, _)| k == "XDG_DATA_HOME"),
+            "ses profils et looks restent les siens"
+        );
+        // La copie de travail : la photo liée, le sidecar copié à côté.
+        let dir = tempfile::tempdir().unwrap();
+        let photo = dir.path().join("IMG.RAF");
+        std::fs::write(&photo, b"raw").unwrap();
+        let hidden = dir.path().join(".greycard");
+        std::fs::create_dir(&hidden).unwrap();
+        let sidecar = hidden.join("IMG.RAF.gcd");
+        std::fs::write(&sidecar, b"{}").unwrap();
+        let staged = Greycard::stage(&dir.path().join("stage"), &photo, &sidecar).unwrap();
+        assert_eq!(std::fs::read(&staged).unwrap(), b"raw");
+        assert_eq!(
+            std::fs::read(staged.with_file_name("IMG.RAF.gcd")).unwrap(),
+            b"{}"
+        );
+    }
+
+    /// Rendu réel par greycard : seulement s'il est installé et `TRI_TEST_RAW` désigne un
+    /// RAW, hors du dépôt ; sur une copie, avec un `.gcd` écrit ici (+1 IL puis -1 IL : la
+    /// retouche est bien appliquée), le sidecar intact.
+    #[test]
+    #[ignore]
+    fn greycard_renders_a_raw_with_its_edit() {
+        let cli = find_greycard("auto").expect("greycard installé");
+        let original = PathBuf::from(std::env::var("TRI_TEST_RAW").expect("RAW de test"));
+        let dir = tempfile::tempdir().unwrap();
+        let raw = dir.path().join(original.file_name().unwrap());
+        std::fs::copy(&original, &raw).unwrap();
+        let [sidecar, _] = crate::gcd::paths(&raw);
+        let gc = Greycard {
+            cli,
+            work_dir: dir.path().join("work"),
+        };
+        let mut means = Vec::new();
+        for ev in [1.0, -1.0] {
+            let gcd = format!(
+                r#"{{"floors": {{"read": 10, "write": 10}}, "current": {{"light": {{"exposure": {ev}}}, "process": 1, "version": 10}}, "saved": 1}}"#
+            );
+            std::fs::write(&sidecar, &gcd).unwrap();
+            assert_eq!(greycard_sidecar(&raw), Some(sidecar.clone()));
+            let out = dir.path().join(format!("out{ev}.jpg"));
+            Developer::render(&gc, &raw, &sidecar, &out, 800, &AtomicBool::new(false)).unwrap();
+            assert_eq!(
+                std::fs::read_to_string(&sidecar).unwrap(),
+                gcd,
+                "sidecar intact"
+            );
+            let img = image::open(&out).unwrap().to_luma8();
+            assert_eq!(img.width().max(img.height()), 800);
+            means.push(img.pixels().map(|p| p.0[0] as f64).sum::<f64>() / img.len() as f64);
+        }
+        assert!(
+            means[0] > means[1] + 20.0,
+            "+1 IL plus clair que -1 IL : {means:?}"
+        );
+        // Rien de laissé dans le dossier de travail.
+        let left: Vec<_> = std::fs::read_dir(dir.path().join("work"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(left, [std::ffi::OsString::from("settings")], "{left:?}");
     }
 
     /// Rendu réel : seulement si darktable est installé et `TRI_TEST_DARKTABLE_RAW` désigne

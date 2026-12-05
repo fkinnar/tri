@@ -34448,6 +34448,7 @@ mod tests {
         settings.develop.rapidraw = String::new();
         settings.develop.rawtherapee = String::new();
         settings.develop.art = String::new();
+        settings.develop.greycard = String::new();
         // Déchargements : historique et racine dans le dossier temporaire.
         settings.offload.history = dir.path().join("history.tsv").display().to_string();
         settings.offload.destination = dir.path().join("photos-local").display().to_string();
@@ -35282,6 +35283,7 @@ mod tests {
             settings.develop.rapidraw = rapidraw.to_string();
             settings.develop.rawtherapee = String::new();
             settings.develop.art = String::new();
+            settings.develop.greycard = String::new();
             settings
         };
         let ctx = h.ctx.clone();
@@ -42522,6 +42524,7 @@ mod tests {
             settings.develop.rapidraw = String::new();
             settings.develop.rawtherapee = String::new();
             settings.develop.art = String::new();
+            settings.develop.greycard = String::new();
             settings
         };
         let ctx = h.ctx.clone();
@@ -44248,6 +44251,7 @@ mod tests {
             settings.develop.rapidraw = rapidraw.to_string();
             settings.develop.rawtherapee = String::new();
             settings.develop.art = String::new();
+            settings.develop.greycard = String::new();
             settings
         };
         let ctx = h.ctx.clone();
@@ -44323,6 +44327,7 @@ mod tests {
             settings.develop.rapidraw = rapidraw.to_string();
             settings.develop.rawtherapee = String::new();
             settings.develop.art = String::new();
+            settings.develop.greycard = String::new();
             settings
         };
         let ctx = h.ctx.clone();
@@ -45318,6 +45323,7 @@ mod tests {
         settings.develop.rapidraw = String::new();
         settings.develop.rawtherapee = String::new();
         settings.develop.art = String::new();
+        settings.develop.greycard = String::new();
         let view = crate::state::FolderView {
             render: Some(GridRender::Engine(Engine::Darktable)),
             ..Default::default()

@@ -97,6 +97,30 @@ Flatpak), a path (the executable or the AppImage, which receives `export` direct
 program does not block). The real resolution of the developed image is read for
 darktable only: for RapidRAW, unknown rather than wrong.
 
+## greycard (2026-12-05, #624)
+
+`greycard export <photo> <output.jpg> --long-edge <side> --on-exists overwrite` applies the
+photo's `.gcd` ([gcd.md](gcd.md)). Two precautions, read in its code:
+
+- **A working copy** (`Greycard::stage`): greycard writes the export into the `.gcd`
+  (`last_export`) and may run at the same time as `tri`. The render therefore works on a
+  link to the photo (symbolic, otherwise hard, otherwise a copy) and a copy of its `.gcd`,
+  in `tri`'s cache: the user's files are never touched, and nothing may overwrite an edit
+  made during the render. greycard finds the `.gcd` beside the path it is given, without
+  following the link nor checking the photo's identity.
+- **Its settings isolated**: `XDG_CONFIG_HOME` and `XDG_STATE_HOME` in `tri`'s cache
+  (greycard honours them on every system): its export settings (format, space,
+  sharpening) do not change the render, its defaults are used (JPEG sRGB). Its profiles,
+  looks and models (`XDG_DATA_HOME`, `XDG_CACHE_HOME`) stay its own, for a render
+  identical to its own.
+
+Exit code 0: written; 2: written, but something the edit names was missing (a look, a
+model): kept, logged; 1: failed. `find_greycard(setting)`: `[develop] greycard` = `"auto"`
+(`greycard` in the `PATH`, `greycard.app` in `/Applications` or `~/Applications`,
+`~/.local/bin`, `%LOCALAPPDATA%\Programs\greycard` on Windows, then its AppImage on
+Linux, run with `--cli`), a path, or `""`. Develop with greycard: `r g`. Not yet: export
+through greycard and its versions as separate thumbnails (next steps of #624).
+
 ## Nothing is written in the user's files
 
 Configuration specific to `tri` (in its cache), library in memory: neither darktable's
