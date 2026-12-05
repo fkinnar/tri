@@ -385,6 +385,23 @@ development, silently. It is now rendered by its software (`export_profile_tool`
   (`Render::Developed(RawTherapee | Art)`) goes through it too; on the command line,
   RawTherapee and ART render their developments when found.
 
+## By Greycard
+
+Greycard developments (`IMG.RAF.gcd`, beside or in `.greycard/`) are exported by Greycard
+(`export_greycard`, `Renderer::Greycard`, `Renderers::greycard`, 2026-12-05, #624), one
+image per run:
+
+- **Working copy**: the photo (a link) and its `.gcd` in a working folder of the cache, as
+  for renders (`develop.md`); the user's `.gcd` is never written.
+- **Full-size 16-bit TIFF** (`greycard export <photo> <x.tif>`, no `--long-edge`), in the
+  space of Greycard's default export settings: **sRGB**, ICC profile attached and read.
+  Its command line picks no other space without an export preset of its own; as for
+  RapidRAW, a wider space is a conversion from sRGB, and the dialog says so.
+- Then converted, cut (version), reduced, sharpened and written like the others
+  (`finish`).
+- One development render at a time (`develop_turn`): a Greycard export waits for a grid
+  render to finish.
+
 ## Metadata of the written files (`metadata`, 2026-11-25)
 
 The `metadata` key of a preset, and the "Metadata" list of the export dialog (set to the

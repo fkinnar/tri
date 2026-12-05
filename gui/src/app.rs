@@ -26012,6 +26012,16 @@ impl TriApp {
                     cli,
                     work_dir: engine.cache.root().join("rapidraw-export"),
                 }),
+            greycard: tri::develop::find_greycard(&self.settings.develop.greycard)
+                .filter(|_| {
+                    self.developers
+                        .get(tri::develop::Engine::Greycard)
+                        .is_some()
+                })
+                .map(|cli| tri::develop::Greycard {
+                    cli,
+                    work_dir: engine.cache.root().join("greycard-export"),
+                }),
             profile_tools: [
                 (
                     tri::develop::Engine::RawTherapee,
@@ -54393,15 +54403,31 @@ mod tests {
         let ctx = h.ctx.clone();
         let dt = tri::develop::Engine::Darktable;
         h.state_mut().perform(&ctx, Action::DevelopWith(dt));
-        run_until(&mut h, |_| renders.load(Ordering::SeqCst) == 1);
-        h.run_steps(5);
+        // Compté en écarts, pas en valeurs exactes : la vignette du développement dans la
+        // grille peut être rendue en même temps (CI Windows : bloqué sur `== 1`, compteur
+        // déjà passé à 2). Attendu jusqu'à ce que plus rien ne bouge.
+        run_until(&mut h, |_| renders.load(Ordering::SeqCst) >= 1);
+        let settled = |h: &mut Harness<'_, TriApp>| {
+            let mut last = renders.load(Ordering::SeqCst);
+            loop {
+                h.run_steps(20);
+                std::thread::sleep(Duration::from_millis(100));
+                let now = renders.load(Ordering::SeqCst);
+                if now == last {
+                    return now;
+                }
+                last = now;
+            }
+        };
+        let done = settled(&mut h);
         // Développer à nouveau : déjà en cache, rien de refait.
         h.state_mut().perform(&ctx, Action::DevelopWith(dt));
         h.run_steps(10);
-        assert_eq!(renders.load(Ordering::SeqCst), 1, "en cache");
+        assert_eq!(renders.load(Ordering::SeqCst), done, "en cache");
         // Redévelopper : refait.
         h.state_mut().perform(&ctx, Action::Redevelop(dt));
-        run_until(&mut h, |_| renders.load(Ordering::SeqCst) == 2);
+        run_until(&mut h, |_| renders.load(Ordering::SeqCst) > done);
+        let done = settled(&mut h);
         // Pas installé : grisée, et lancée quand même, dit sans erreur, rien de fait.
         let rr = Action::Redevelop(tri::develop::Engine::RapidRaw);
         assert!(h.state().action_unusable(rr).is_some());
@@ -54410,7 +54436,8 @@ mod tests {
             h.state().notice.as_ref().is_some_and(|n| !n.1),
             "pas une erreur"
         );
-        assert_eq!(renders.load(Ordering::SeqCst), 2);
+        h.run_steps(10);
+        assert_eq!(renders.load(Ordering::SeqCst), done);
     }
 
     #[test]

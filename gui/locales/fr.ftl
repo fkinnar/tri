@@ -1088,7 +1088,7 @@ export-folder-tip = Un gabarit : { "{" }source{ "}" } (le dossier de chaque imag
 export-name = Nom des fichiers
 export-name-tip = Un gabarit, sans extension : {"{"}name{"}"} (le nom de l'image), {"{"}date{"}"}, {"{"}time{"}"}, {"{"}folder{"}"}, {"{"}camera{"}"}, {"{"}n{"}"} (rang dans l'export ; {"{"}n:3{"}"} = 001). Version, morceau et JPEG de paire s'ajoutent après. Retenu pour ce préréglage.
 export-no-developer = Aucun logiciel de développement trouvé : rendu de base par LibRaw.
-export-rapidraw-srgb = RapidRAW rend en sRGB : l'espace « { $color } » est converti depuis sRGB.
+export-rapidraw-srgb = { $engine } rend en sRGB : l'espace « { $color } » est converti depuis sRGB.
 export-passthrough = Sans recompression
 export-metadata = Métadonnées
 export-metadata-keep = Telles quelles

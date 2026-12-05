@@ -55,6 +55,11 @@ to develop. A file from a newer Greycard (`floors` > 10) is not touched.
 while seeing `tri`'s rating (`saw_current_xmp`); its rating, even equal to the one
 thought left behind, is taken (`reconcile.md`).
 
+## Export
+
+A Greycard development is exported by Greycard (full-size 16-bit sRGB TIFF, then finished
+by `tri`): see “By Greycard” in `export.md`.
+
 ## Tests
 
 `gcd.rs`: ratings read from `meta`, real edit or not (default state, marker, version,

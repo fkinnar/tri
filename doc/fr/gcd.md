@@ -56,6 +56,11 @@ plus récente de Greycard (`floors` > 10) n'est pas touché.
 actuel a été enregistré en voyant la note de `tri` (`saw_current_xmp`) ; sa note, même
 égale à celle qu'on croyait en retard, est reprise (`reconcile.md`).
 
+## Export
+
+Un développement Greycard est exporté par Greycard (TIFF 16 bits sRGB pleine taille, puis
+fini par `tri`) : voir « Par Greycard » dans `export.md`.
+
 ## Tests
 
 `gcd.rs` : notes lues dans `meta`, vraie retouche ou non (état par défaut, marqueur, version,
