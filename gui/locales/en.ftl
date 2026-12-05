@@ -1375,6 +1375,7 @@ settings-choice-files-group-pairs-ask = Ask
 settings-choice-files-group-pairs-separate = Separate
 settings-choice-files-group-pairs-grouped = Grouped
 settings-section-xmp-fields = Ratings: fields handled per program
+settings-section-sidecars = Software sidecars (missing)
 settings-section-sidecars-rapidraw = RapidRAW sidecars (ratings)
 settings-section-sidecars-rawtherapee = RawTherapee sidecars (ratings)
 settings-section-sidecars-art = ART sidecars (ratings)
@@ -1769,6 +1770,18 @@ remove-sidecars-elsewhere = Elsewhere: right-click a folder › Purge the sideca
 remove-sidecars-searching = Searching: { $done } / { $total } folders
 remove-sidecars-disabled-notice = { $engine } disabled: its sidecars stay; right-click a folder › Purge the sidecars of a software…
 remove-sidecars-nothing = No RapidRAW, RawTherapee, ART or darktable sidecar in this folder and its subfolders
+sidecars-missing-title = Missing sidecars in "{ $folder }"
+sidecars-later = Later
+sidecars-never-here = Don't ask again for this folder
+create-sidecars-title = { $engine } enabled again: create its sidecars?
+create-sidecars-in-known = For the rated photos of the { $n } folders tri knows on local disks
+create-sidecars-count = { $n ->
+    [one] 1 .{ $id } sidecar to create
+   *[other] { $n } .{ $id } sidecars to create
+}, with tri's ratings.
+create-sidecars-none = Nothing to create: the rated photos already have theirs.
+create-sidecars-creating = Creating: { $done } / { $total } folders
+create-sidecars-done = { $n } sidecars created
 remove-sidecars-go = Delete
 remove-sidecars-done = { $engine }: { $n } sidecars deleted or rewritten
 remove-sidecars-keep = Keep

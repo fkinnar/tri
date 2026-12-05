@@ -144,6 +144,15 @@ digikam = true
 # xmpDM:pick et xmpDM:good : accepté / rejeté de Lightroom Classic.
 lightroom = true
 
+# Proposer de créer les sidecars manquants des logiciels actifs à l'ouverture d'un dossier.
+#
+# Sidecars manquants (#659, 05/12/2026) : à l'ouverture d'un dossier dont des photos
+# notées n'ont pas le sidecar d'un logiciel de développement actif (RapidRAW,
+# RawTherapee, ART), la boîte « Générer les sidecars » s'ouvre ; « Ne plus demander pour
+# ce dossier » s'en souvient pour lui. false : jamais (<core.file.sidecars> à la demande).
+[sidecars]
+ask_missing = true
+
 # Quand créer le sidecar d'un logiciel de développement qui manque.
 #
 # Sidecars des logiciels de développement (31/10/2026) : une sous-section par logiciel qui

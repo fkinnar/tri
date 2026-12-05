@@ -102,6 +102,22 @@ dialog recalls that other folders are purged by right-click. Without any known f
 word in the status bar. **Never because a software is not found** (software isn't on
 every machine, an unplugged disk hides an AppImage).
 
+## Offered by themselves: missing sidecars (#659)
+
+- **When a folder opens** (its ratings read): if rated photos lack the sidecar of an
+  **active** development software whose `create` is not `"never"`, the "Generate the
+  sidecars" dialog opens by itself (`TriApp::offer_missing_sidecars`), titled "Missing
+  sidecars in …", with "Later" (not again this session) and "Don't ask again for this
+  folder" (kept in the folder's data, `tri::store` key `no-sidecar-offer`).
+  `[sidecars] ask_missing = false`: never. The count comes from what the note book
+  already knows (dry run of `NoteBook::generate`), no extra disk reads.
+- **When a software is enabled again in the settings** (`[develop] <software>` from
+  `""` to Auto or a path): "<software> enabled again: create its sidecars?"
+  (`files::CreateSidecars`) for the rated photos of the folders tri knows on local disks
+  (index, as for the purge; network disks on request): the count first, then the
+  creation, both in the background (`sidecars::generate_in`, progress), the status bar
+  gives the summary. darktable has no own sidecar: nothing to offer.
+
 ## A `.rrdata` without adjustments is not a development
 
 RapidRAW writes an `IMG.RAF.rrdata` as soon as an image is rated, with null adjustments

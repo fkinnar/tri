@@ -215,9 +215,12 @@ pub struct FormatSettings {
 }
 
 /// Section `[sidecars]` : une sous-section par logiciel à sidecar propre.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SidecarSettings {
+    /// Proposer de créer les sidecars manquants des logiciels actifs à l'ouverture d'un
+    /// dossier (#659).
+    pub ask_missing: bool,
     /// RapidRAW (`.rrdata`).
     pub rapidraw: FormatSettings,
     /// RawTherapee (`.pp3`, 31/10/2026).
@@ -226,9 +229,20 @@ pub struct SidecarSettings {
     pub art: FormatSettings,
 }
 
+impl Default for SidecarSettings {
+    fn default() -> Self {
+        SidecarSettings {
+            ask_missing: true,
+            rapidraw: FormatSettings::default(),
+            rawtherapee: FormatSettings::default(),
+            art: FormatSettings::default(),
+        }
+    }
+}
+
 impl SidecarSettings {
     /// Réglages du format `format` (le XMP n'en a pas : toujours créé).
-    fn of(&self, format: &dyn Format) -> Option<FormatSettings> {
+    pub fn of(&self, format: &dyn Format) -> Option<FormatSettings> {
         match format.engine()? {
             Engine::RapidRaw => Some(self.rapidraw),
             Engine::RawTherapee => Some(self.rawtherapee),
@@ -426,6 +440,54 @@ impl EngineSidecars {
     }
 }
 
+/// Crée les sidecars manquants des formats `formats` pour les photos notées de dossiers
+/// entiers (#659 : un logiciel réactivé, ses sidecars dans les dossiers que `tri`
+/// connaît) : chaque (dossier, profondeur) parcouru comme [`crate::media::scan`], ses
+/// notes lues ([`crate::notes::NoteBook::load_files`]), puis
+/// [`crate::notes::NoteBook::generate`] (simulation si `dry_run`). `stop` interrompt
+/// (erreur `Interrupted`) ; `progress` reçoit (dossiers faits, total). Un dossier
+/// illisible est passé.
+pub fn generate_in(
+    formats: &[&'static dyn Format],
+    dirs: &[(PathBuf, usize)],
+    convention: Convention,
+    dry_run: bool,
+    stop: &std::sync::atomic::AtomicBool,
+    progress: &dyn Fn(usize, usize),
+) -> std::io::Result<crate::notes::Generated> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let mut all = crate::notes::Generated::default();
+    for (i, (dir, depth)) in dirs.iter().enumerate() {
+        let files = match crate::media::scan_counting(
+            dir,
+            *depth,
+            std::time::Duration::MAX,
+            stop,
+            &AtomicUsize::new(0),
+        ) {
+            Ok(files) => files,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Err(e),
+            Err(_) => Vec::new(),
+        };
+        if stop.load(Ordering::Relaxed) {
+            return Err(std::io::ErrorKind::Interrupted.into());
+        }
+        let images: Vec<PathBuf> = files.iter().map(|f| f.path.clone()).collect();
+        let mut book = crate::notes::NoteBook::load_files(&files, convention);
+        let done = book.generate(&images, formats, dry_run, false);
+        for path in done.created {
+            if !all.created.contains(&path) {
+                all.created.push(path);
+            }
+        }
+        all.unchanged += done.unchanged;
+        all.skipped += done.skipped;
+        all.errors.extend(done.errors);
+        progress(i + 1, dirs.len());
+    }
+    Ok(all)
+}
+
 /// Vérification rapide avant de proposer une purge (#659, retour du 05/12/2026 : griser
 /// l'entrée du menu quand il n'y a rien) : `Some(true)` dès qu'un sidecar d'un logiciel
 /// est vu sous `dir` (`.rrdata`, `.pp3`, `.arp`, ou un XMP de darktable), `Some(false)`
@@ -619,6 +681,52 @@ mod tests {
         assert_eq!(*steps.lock().unwrap(), [(1, 1)]);
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         assert!(rapidraw(2, &stop).is_err(), "interrompu");
+    }
+
+    #[test]
+    fn missing_sidecars_are_created_in_whole_folders() {
+        // #659 : un logiciel réactivé, ses sidecars créés pour les photos notées des
+        // dossiers connus, sous-dossiers selon la profondeur.
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let rated = Notes {
+            stars: 4,
+            ..Notes::default()
+        };
+        for d in [dir.path(), sub.as_path()] {
+            std::fs::write(d.join("a.jpg"), b"jpeg").unwrap();
+            Xmp.create(&d.join("a.jpg.xmp"), &rated).unwrap();
+            std::fs::write(d.join("b.jpg"), b"jpeg").unwrap();
+        }
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let run = |depth: usize, dry_run: bool| {
+            generate_in(
+                &[&Rrdata],
+                &[(dir.path().into(), depth)],
+                Convention::Darktable,
+                dry_run,
+                &stop,
+                &|_, _| {},
+            )
+            .unwrap()
+        };
+        let preview = run(2, true);
+        assert_eq!(preview.created.len(), 2, "les deux photos notées");
+        assert!(!dir.path().join("a.jpg.rrdata").exists(), "simulation");
+        let done = run(1, false);
+        assert_eq!(done.created, [dir.path().join("a.jpg.rrdata")]);
+        assert_eq!(crate::rrdata::read(&done.created[0]).unwrap().stars, 4);
+        assert!(
+            !dir.path().join("b.jpg.rrdata").exists(),
+            "sans note : rien"
+        );
+        assert!(!sub.join("a.jpg.rrdata").exists(), "le dossier seul");
+        assert_eq!(
+            run(2, true).created.len(),
+            1,
+            "il reste celui du sous-dossier"
+        );
     }
 
     #[test]
