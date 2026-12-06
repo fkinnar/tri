@@ -17811,6 +17811,7 @@ impl TriApp {
             // (retour du 06/12/2026 : `<leader> c /`, `c l`, `c L`).
             Action::ColoursMassesAuto => {
                 self.palette_view_masses_auto = !self.palette_view_masses_auto;
+                self.open_colours_box_in_grid();
             }
             Action::ColoursSmoothMore | Action::ColoursSmoothLess => {
                 let s = &self.gui.palette_view;
@@ -17820,6 +17821,7 @@ impl TriApp {
                     -s.masses_smooth_step
                 };
                 self.palette_view_smooth_by(step);
+                self.open_colours_box_in_grid();
                 // Sa dernière touche seule le refait un moment, relancé à chaque appui.
                 self.repeat_until =
                     Some(Instant::now() + Duration::from_millis(self.gui.key_repeat_timeout_ms));
@@ -17842,8 +17844,12 @@ impl TriApp {
                             self.palette_view_k =
                                 usize::from(n).min(self.gui.palette_view.max.clamp(1, 16));
                             self.palette_view_auto = false;
+                            self.open_colours_box_in_grid();
                         }
-                        Action::ColoursAuto => self.palette_view_auto = !self.palette_view_auto,
+                        Action::ColoursAuto => {
+                            self.palette_view_auto = !self.palette_view_auto;
+                            self.open_colours_box_in_grid();
+                        }
                         Action::ColoursPerceived => {
                             let before = self.colour_options();
                             self.palette_view_perceived = !self.palette_view_perceived;
@@ -25191,6 +25197,19 @@ impl TriApp {
         ))
     }
 
+    /// Hors plein écran (grille, comparaison), les raccourcis `<leader> c …` ouvrent la boîte
+    /// des couleurs pour montrer leur effet (retour du 06/12/2026 : en grille, rien ne
+    /// semblait se passer). Vrai hors plein écran.
+    fn open_colours_box_in_grid(&mut self) -> bool {
+        if self.mode == Mode::View {
+            return false;
+        }
+        if !self.palette_view && self.palette_source.is_some() {
+            self.palette_view = true;
+        }
+        true
+    }
+
     /// Couleurs perçues, N&B et masses, dans cet ordre.
     fn colour_options(&self) -> (bool, bool, bool) {
         (
@@ -25206,7 +25225,7 @@ impl TriApp {
     /// s'éteignent quand les options reviennent toutes comme avant (`c g` deux fois de
     /// suite : l'image initiale). `before` : les options d'avant ce raccourci.
     fn show_colours_on_image(&mut self, before: (bool, bool, bool)) {
-        if self.palette_view {
+        if self.palette_view || self.open_colours_box_in_grid() {
             return;
         }
         if !self.colours_on_image {
@@ -38395,6 +38414,27 @@ mod tests {
             press(h, Key::C, Modifiers::NONE);
             press(h, key, Modifiers::NONE);
         };
+        // En grille, chaque raccourci ouvre la boîte (rien ne se voyait, retour du
+        // 06/12/2026).
+        for key in [Key::G, Key::M, Key::P, Key::Num3, Key::L] {
+            h.state_mut().palette_view = false;
+            leader_c(&mut h, key);
+            assert!(h.state().palette_view, "{key:?} en grille : la boîte");
+            assert!(
+                !h.state().colours_on_image,
+                "{key:?} en grille : pas sur l'image"
+            );
+        }
+        h.state_mut().palette_view = false;
+        h.state_mut().palette_view_auto = true;
+        h.state_mut().palette_view_masses_auto = true;
+        h.state_mut().palette_view_masses = false;
+        h.state_mut().palette_view_grey = false;
+        h.state_mut().palette_view_perceived = false;
+        // En plein écran : les couleurs sur l'image.
+        h.state_mut().open_view();
+        h.run_steps(3);
+        assert_eq!(h.state().mode, Mode::View);
         for (key, option) in [
             (
                 Key::G,
@@ -38457,6 +38497,10 @@ mod tests {
             h.state().palette_view_masses_auto,
             "lissage en « Auto » au départ"
         );
+        // En plein écran : en grille, la boîte s'ouvrirait (testé à part) et recalerait le
+        // lissage sur celui qu'elle trouve.
+        h.state_mut().open_view();
+        h.run_steps(3);
         let leader_c = |h: &mut Harness<'_, TriApp>| {
             press(h, Key::B, Modifiers::CTRL);
             press(h, Key::C, Modifiers::NONE);
