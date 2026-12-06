@@ -32019,6 +32019,13 @@ impl eframe::App for TriApp {
         }
         steps.mark("fonds");
         self.handle_keys(&ctx);
+        // Les couleurs sur l'image (`<leader> c v`) ne survivent pas à la sortie du plein
+        // écran (retour du 06/12/2026 : Entrée, `c v`, Échap, Entrée remontrait les
+        // couleurs au lieu de la vraie image).
+        if self.mode != Mode::View && self.colours_on_image {
+            self.colours_on_image = false;
+            self.colours_image_from = None;
+        }
         self.arrive_version();
         self.sync_chosen_folders();
         self.loupe_wheel_input(&ctx);
@@ -38424,6 +38431,35 @@ mod tests {
     }
 
     #[test]
+    fn the_colours_on_the_image_end_with_full_screen() {
+        // Retour du 06/12/2026 : Entrée, `<leader> c v`, Échap, Entrée remontrait les
+        // couleurs ; la vraie image, désormais.
+        use tri::palette::SourceKind;
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        choose_palette(&mut h, Some(SourceKind::Camera));
+        press(&mut h, Key::Enter, Modifiers::NONE);
+        h.run_steps(3);
+        assert_eq!(h.state().mode, Mode::View);
+        for key in [Key::B, Key::C, Key::V] {
+            let m = if key == Key::B {
+                Modifiers::CTRL
+            } else {
+                Modifiers::NONE
+            };
+            press(&mut h, key, m);
+        }
+        assert!(h.state().colours_on_image, "c v");
+        press(&mut h, Key::Escape, Modifiers::NONE);
+        h.run_steps(3);
+        assert_eq!(h.state().mode, Mode::Grid);
+        press(&mut h, Key::Enter, Modifiers::NONE);
+        h.run_steps(3);
+        assert_eq!(h.state().mode, Mode::View);
+        assert!(!h.state().colours_on_image, "la vraie image");
+    }
+
+    #[test]
     fn colour_options_show_the_colours_on_the_image() {
         // Retour du 06/12/2026 : boîte fermée, `<leader> c p`, `c g`, `c m` montrent aussi
         // les couleurs sur l'image, comme `c v` ; déjà montrées, seule l'option change ;
@@ -42926,8 +42962,11 @@ mod tests {
     #[test]
     fn c_starts_the_colour_keys_like_f_the_filters() {
         // Idée de l'utilisateur (28/11/2026) : `c` comme `f`, un préfixe ; après le leader
-        // aussi (`<leader> c v`, comme avant).
+        // aussi (`<leader> c v`, comme avant). En plein écran : hors de lui, les couleurs
+        // sur l'image s'éteignent (06/12/2026).
         let (mut h, _dir) = harness();
+        h.run_steps(3);
+        h.state_mut().open_view();
         h.run_steps(3);
         let before = h.state().colours_on_image;
         press(&mut h, Key::C, Modifiers::NONE);
