@@ -186,6 +186,12 @@ jumper and a dark yellow background were only 0.05 apart, both dark, and merged 
 mass on the darktable development, darker than the camera JPEG); the eye sees them as
 clearly different. With this measure, the photo gives its three areas (navy, yellow, pink)
 at 0.15, even 2 EV darker.
+Colours are also chosen in that space for "Auto" (`posterize_shaded`): on another,
+darker photo, blue and yellow already fell into the same colour before the merge, the 8
+colours spent on the face. Its k-means get a third start, by splitting (`split_centres`:
+the costliest group gets a second centre), large masses split first; the two other starts
+stayed stuck with one centre on each light colour. Only for "Auto": cached palettes do not
+change.
 
 **Cached perceived palette** (2026-11-24): next to the measured palette, the cache keeps
 its perceived-colour version (`Palette::perceived`, `extract_perceived`: the same

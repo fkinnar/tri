@@ -194,6 +194,12 @@ bleu nuit et un fond jaune foncé n'étaient qu'à 0,05 l'un de l'autre, sombres
 fusionnaient (une seule masse sur le développement darktable, plus sombre que le JPEG de
 l'appareil) ; l'œil les voit franchement différents. Avec cette mesure, la photo donne
 ses trois zones (bleu nuit, jaune, rose) à 0,15, même assombrie de 2 IL.
+Le choix des couleurs se fait aussi dans cet espace pour « Auto » (`posterize_shaded`) :
+sur une autre photo, plus sombre, le bleu et le jaune tombaient déjà dans la même couleur
+avant la fusion, les 8 couleurs dépensées sur le visage. Ses k-moyennes ont un troisième
+départ, par découpages (`split_centres` : le groupe qui coûte le plus reçoit un second
+centre), les grandes masses coupées d'abord ; les deux autres départs restaient coincés
+avec un centre sur chaque clair. Réservé à « Auto » : les palettes en cache ne changent pas.
 
 **Palette perçue en cache** (24/11/2026) : à côté de la palette mesurée, le cache range sa
 version en couleurs perçues (`Palette::perceived`, `extract_perceived` : même calcul au

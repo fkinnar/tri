@@ -94,7 +94,7 @@ fn main() -> AnyResult<()> {
     let image = load(&input)?.fit(side);
     save(&image, &dir.join(format!("{stem}-orig.png")))?;
     let settings = PaletteSettings::default();
-    let (posterized, raw_swatches) = palette::posterize(&image, k, &settings);
+    let (posterized, raw_swatches) = palette::posterize_shaded(&image, k, &settings);
     let (base, swatches) = palette::masses(&posterized, &raw_swatches, AREA, SMOOTH);
     println!(
         "{stem} : {k} couleurs demandées, {} en masses",

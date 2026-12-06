@@ -1031,6 +1031,61 @@ fn cluster_best(
     if cost(&b) < cost(&a) { b } else { a }
 }
 
+/// [`cluster_best`] avec un troisième départ, par découpages ([`split_centres`]), le
+/// meilleur des trois gardé : pour « Auto » (retour du 06/12/2026 : 90 % de sombres de deux
+/// teintes et quelques clairs variés, les deux départs mettaient un centre sur chaque
+/// clair et laissaient les sombres ensemble, coincés là).
+fn cluster_best_split(samples: &[[f32; 3]], k: usize, iterations: u32) -> Vec<[f32; 3]> {
+    let cost = |centres: &[[f32; 3]]| -> f64 {
+        samples
+            .iter()
+            .map(|p| f64::from(oklab_distance(*p, centres[nearest(centres, *p)]).powi(2)))
+            .sum()
+    };
+    let best = cluster_best(samples, None, k, iterations);
+    let split = split_centres(samples, k, iterations);
+    if split.len() == k && cost(&split) < cost(&best) {
+        split
+    } else {
+        best
+    }
+}
+
+/// Départ par découpages : un centre (la moyenne), puis tant qu'il en manque, le groupe
+/// qui coûte le plus (somme des carrés des écarts) reçoit un second centre, son point le
+/// plus éloigné, et les k-moyennes reprennent. Les grandes masses sont coupées d'abord.
+fn split_centres(samples: &[[f32; 3]], k: usize, iterations: u32) -> Vec<[f32; 3]> {
+    let n = samples.len() as f32;
+    if samples.is_empty() {
+        return Vec::new();
+    }
+    let mean = samples.iter().fold([0.0f32; 3], |m, p| {
+        [m[0] + p[0] / n, m[1] + p[1] / n, m[2] + p[2] / n]
+    });
+    let mut centres = vec![mean];
+    while centres.len() < k {
+        let members: Vec<usize> = samples.iter().map(|p| nearest(&centres, *p)).collect();
+        let mut cost = vec![0.0f64; centres.len()];
+        let mut far = vec![(0.0f32, None::<usize>); centres.len()];
+        for (i, (&m, p)) in members.iter().zip(samples).enumerate() {
+            let d = oklab_distance(*p, centres[m]);
+            cost[m] += f64::from(d * d);
+            if d > far[m].0 {
+                far[m] = (d, Some(i));
+            }
+        }
+        let worst = (0..centres.len())
+            .max_by(|&a, &b| cost[a].total_cmp(&cost[b]))
+            .unwrap_or(0);
+        let Some(i) = far[worst].1 else {
+            break;
+        };
+        centres.push(samples[i]);
+        centres = cluster_from(samples, None, centres, iterations).0;
+    }
+    centres
+}
+
 /// Centres de départ éloignés : le point le plus sombre, puis à chaque fois le point le
 /// plus loin des centres déjà pris (sans hasard).
 fn spread_centres(samples: &[[f32; 3]], k: usize) -> Vec<[f32; 3]> {
@@ -1132,6 +1187,41 @@ pub fn posterize_with(
     if perceived {
         return posterize_perceived(bitmap, k, settings);
     }
+    posterize_in(bitmap, k, settings, false)
+}
+
+/// [`posterize`], les couleurs choisies **comme l'œil les voit dans les ombres**
+/// ([`shade_distance`] : teintes rapportées à la clarté), pour « Auto » (retour du
+/// 06/12/2026 : sur une photo sombre, un pull bleu nuit et un fond jaune foncé tombaient
+/// dans la même couleur dès ce choix, les 8 couleurs dépensées sur le visage).
+pub fn posterize_shaded(
+    bitmap: &Bitmap,
+    k: usize,
+    settings: &PaletteSettings,
+) -> (Bitmap, Vec<Swatch>) {
+    posterize_in(bitmap, k, settings, true)
+}
+
+/// OKLab vers l'espace de [`shade_distance`] (`a`, `b` rapportés à la clarté), et retour.
+fn to_shade(p: [f32; 3]) -> [f32; 3] {
+    let k = (0.6 + SHADE_FLOOR) / (p[0].max(0.0) + SHADE_FLOOR);
+    [p[0], p[1] * k, p[2] * k]
+}
+
+fn from_shade(p: [f32; 3]) -> [f32; 3] {
+    let k = (0.6 + SHADE_FLOOR) / (p[0].max(0.0) + SHADE_FLOOR);
+    [p[0], p[1] / k, p[2] / k]
+}
+
+/// [`posterize_with`] hors couleurs perçues, dans l'espace des ombres avec `shade`.
+fn posterize_in(
+    bitmap: &Bitmap,
+    k: usize,
+    settings: &PaletteSettings,
+    shade: bool,
+) -> (Bitmap, Vec<Swatch>) {
+    let space = |p: [f32; 3]| if shade { to_shade(p) } else { p };
+    let unspace = |p: [f32; 3]| if shade { from_shade(p) } else { p };
     let (w, h) = (bitmap.width, bitmap.height);
     let n = (w * h) as usize;
     let samples = sample(bitmap, settings.side.max(1));
@@ -1143,14 +1233,18 @@ pub fn posterize_with(
     let (up, down) = lightness_scale(settings);
     let scaled = if k <= 1 {
         let m = samples.len() as f32;
-        vec![up.apply(samples.iter().fold([0.0f32; 3], |a, p| {
+        vec![up.apply(space(samples.iter().fold([0.0f32; 3], |a, p| {
             [a[0] + p[0] / m, a[1] + p[1] / m, a[2] + p[2] / m]
-        }))]
+        })))]
     } else {
-        let samples: Vec<[f32; 3]> = samples.iter().map(|&p| up.apply(p)).collect();
-        cluster_best(&samples, None, k.min(16), settings.iterations)
+        let samples: Vec<[f32; 3]> = samples.iter().map(|&p| up.apply(space(p))).collect();
+        if shade {
+            cluster_best_split(&samples, k.min(16), settings.iterations)
+        } else {
+            cluster_best(&samples, None, k.min(16), settings.iterations)
+        }
     };
-    let centres: Vec<[f32; 3]> = scaled.iter().map(|&c| down.apply(c)).collect();
+    let centres: Vec<[f32; 3]> = scaled.iter().map(|&c| unspace(down.apply(c))).collect();
     let centres = steady_colours(centres, settings, || {
         cluster_best(&samples, None, k.min(16), settings.iterations)
     });
@@ -1166,7 +1260,7 @@ pub fn posterize_with(
     for &rgb in bitmap.data[..n * 3].as_chunks::<3>().0 {
         let i = *memo
             .entry(rgb)
-            .or_insert_with(|| nearest(&scaled, up.apply(working_to_oklab(rgb))) as u8);
+            .or_insert_with(|| nearest(&scaled, up.apply(space(working_to_oklab(rgb)))) as u8);
         counts[i as usize] += 1;
         data.extend_from_slice(&colours[i as usize]);
     }
@@ -1954,6 +2048,48 @@ mod tests {
             height,
             data,
         }
+    }
+
+    #[test]
+    fn shaded_posterize_keeps_dark_hues_apart() {
+        // Retour du 06/12/2026 : 90 % de sombres (bleu nuit, jaune foncé) et quelques
+        // clairs variés ; à 4 couleurs, le choix en OKLab dépense ses couleurs sur les
+        // clairs et met les deux sombres ensemble, celui des ombres les sépare.
+        let colours: [[u8; 3]; 5] = [
+            [5, 12, 21],
+            [48, 34, 13],
+            [230, 180, 180],
+            [120, 200, 90],
+            [200, 90, 200],
+        ];
+        let (w, h) = (100u32, 40u32);
+        let mut data = Vec::new();
+        for _ in 0..h {
+            for x in 0..w {
+                let c = match x {
+                    0..45 => colours[0],
+                    45..90 => colours[1],
+                    90..94 => colours[2],
+                    94..97 => colours[3],
+                    _ => colours[4],
+                };
+                data.extend_from_slice(&c);
+            }
+        }
+        let bitmap = Bitmap {
+            width: w,
+            height: h,
+            data,
+        };
+        let settings = PaletteSettings::default();
+        let apart = |out: &Bitmap| {
+            let px = |x: usize| out.data[x * 3..x * 3 + 3].to_vec();
+            px(10) != px(60)
+        };
+        let (shaded, sw) = posterize_shaded(&bitmap, 4, &settings);
+        assert!(apart(&shaded), "ombres : bleu nuit et jaune séparés {sw:?}");
+        let (plain, _) = posterize(&bitmap, 4, &settings);
+        assert!(!apart(&plain), "OKLab : ensemble (le cas corrigé)");
     }
 
     #[test]
