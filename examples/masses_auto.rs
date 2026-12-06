@@ -87,6 +87,7 @@ fn main() -> AnyResult<()> {
         .split(',')
         .map(str::parse)
         .collect::<Result<_, _>>()?;
+    let settle: Option<f32> = flag("--settle").map(|v| v.parse()).transpose()?;
     let input = PathBuf::from(input);
     let dir = PathBuf::from(dir);
     std::fs::create_dir_all(&dir)?;
@@ -122,6 +123,10 @@ fn main() -> AnyResult<()> {
     for radius in radii {
         // Comme dans l'interface : fusion sur la réduction, puis les masses.
         let (merged_image, merged) = palette::merge_colours(&posterized, &raw_swatches, radius);
+        let (merged_image, merged) = match settle {
+            Some(r) => palette::settle_ambiguous(&image, &merged_image, &merged, r),
+            None => (merged_image, merged),
+        };
         let (out, merged) = palette::masses(&merged_image, &merged, AREA, SMOOTH);
         println!(
             "  seuil {radius:.3} → {} couleurs : {}",

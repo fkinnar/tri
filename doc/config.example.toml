@@ -1643,6 +1643,13 @@ masses_lightness_max = 4.0
 # restent sous cet écart, le nombre restant est celui affiché. Plus haut : moins de
 # couleurs (0,20 confondait des vêtements voisins à l'essai), plus bas : plus.
 auto_radius = 0.15
+# Pixels ambigus (noirs, ombres) rattachés à la couleur de leur voisinage.
+#
+# Un pixel est sûr quand l'écart à sa couleur est au plus cette part de l'écart à la
+# deuxième ; les autres prennent l'une de leurs deux couleurs depuis les zones sûres
+# voisines (un bord vignetté d'un fond jaune reste jaune plutôt que de prendre le bleu
+# d'un pull). Plus bas : plus de pixels suivent leur voisinage ; 1 : aucun.
+settle_ratio = 0.5
 
 [gui.position]
 # Repère « Photo 12 / 94 » à chaque changement d'image : durée d'affichage.

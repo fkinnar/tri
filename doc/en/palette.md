@@ -193,6 +193,14 @@ the costliest group gets a second centre), large masses split first; the two oth
 stayed stuck with one centre on each light colour. Then for every step of the large
 colours, chosen by hand too (same feedback: reducing, the jumper and the background, both
 dark, fell into one brown); cached palettes (`extract`) do not change.
+**Ambiguous pixels** (`settle_ambiguous`, the user's idea, 2026-12-06: the dark, vignetted
+edge of a yellow background took the jumper's navy; surrounded by yellow, it should lean
+yellow): a pixel is sure when its gap to its colour is at most
+`[gui.colours_view] settle_ratio` (0.5) times the gap to the second; the colours of sure
+pixels spread step by step into the ambiguous ones, each taking only one of its two closest
+colours. By region it would not have done: that edge touched the jumper and made one region
+with it. Trial on the same photos: background edges and dark hair join the background rather
+than the jumper, backgrounds more continuous; red braces a little less marked.
 
 **Cached perceived palette** (2026-11-24): next to the measured palette, the cache keeps
 its perceived-colour version (`Palette::perceived`, `extract_perceived`: the same

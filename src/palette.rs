@@ -1677,6 +1677,141 @@ pub fn shade_distance(x: [f32; 3], y: [f32; 3]) -> f32 {
 /// profonds (a et b presque nuls, L aussi) passerait pour des couleurs vives.
 const SHADE_FLOOR: f32 = 0.1;
 
+/// Les pixels **ambigus** de `posterized` (réduction de `image` aux couleurs `swatches`)
+/// rattachés à leur voisinage (idée de l'utilisateur, 06/12/2026 : le bord sombre d'un fond
+/// jaune, vignetté, prenait le bleu nuit du pull ; entouré de jaune, il devait tirer vers
+/// le jaune). Un pixel est sûr quand sa vraie couleur est nettement plus proche de sa
+/// couleur que de la deuxième ([`shade_distance`] ; écart au plus `ratio` fois le second),
+/// ambigu sinon (noirs, ombres, vignetage). Les couleurs des pixels sûrs se propagent de
+/// proche en proche (4-voisins) dans les pixels ambigus, chacun ne prenant que l'une de
+/// ses deux couleurs les plus proches ; sinon il garde la sienne. Renvoie l'image et ses
+/// couleurs, parts recalculées, les plus présentes d'abord.
+pub fn settle_ambiguous(
+    image: &Bitmap,
+    posterized: &Bitmap,
+    swatches: &[Swatch],
+    ratio: f32,
+) -> (Bitmap, Vec<Swatch>) {
+    let (w, h) = (posterized.width as usize, posterized.height as usize);
+    let n = w * h;
+    if n == 0
+        || swatches.len() < 2
+        || image.width != posterized.width
+        || image.height != posterized.height
+        || image.data.len() < n * 3
+        || posterized.data.len() < n * 3
+    {
+        return (posterized.clone(), swatches.to_vec());
+    }
+    let colours: Vec<[u8; 3]> = swatches.iter().map(Swatch::working).collect();
+    let index: std::collections::HashMap<[u8; 3], u8> = colours
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| (c, i as u8))
+        .collect();
+    let centres: Vec<[f32; 3]> = swatches.iter().map(|s| to_shade(s.oklab)).collect();
+    // Les deux couleurs les plus proches de chaque vraie couleur, et si elle est sûre.
+    let mut memo: std::collections::HashMap<[u8; 3], (u8, u8, bool)> =
+        std::collections::HashMap::new();
+    let mut choice = Vec::with_capacity(n);
+    for &rgb in image.data[..n * 3].as_chunks::<3>().0 {
+        let c = *memo.entry(rgb).or_insert_with(|| {
+            let p = to_shade(working_to_oklab(rgb));
+            let mut d: Vec<(f32, u8)> = centres
+                .iter()
+                .enumerate()
+                .map(|(i, &c)| (oklab_distance(p, c), i as u8))
+                .collect();
+            d.sort_by(|a, b| a.0.total_cmp(&b.0));
+            (d[0].1, d[1].1, d[0].0 <= ratio * d[1].0)
+        });
+        choice.push(c);
+    }
+    const NONE: u8 = u8::MAX;
+    let mut labels: Vec<u8> = posterized.data[..n * 3]
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|rgb| index.get(rgb).copied().unwrap_or(NONE))
+        .collect();
+    // Départ : les pixels sûrs ; les ambigus attendent leur voisinage.
+    let mut queue = std::collections::VecDeque::new();
+    let mut settled = vec![false; n];
+    for i in 0..n {
+        if labels[i] == NONE || choice[i].2 {
+            settled[i] = true;
+            if labels[i] != NONE {
+                queue.push_back(i);
+            }
+        }
+    }
+    // De proche en proche depuis les pixels sûrs ; puis les ambigus que rien n'a
+    // atteints (aucun voisin d'une de leurs deux couleurs) prennent la leur et propagent à
+    // leur tour, en un seul passage.
+    let spread = |queue: &mut std::collections::VecDeque<usize>,
+                  labels: &mut Vec<u8>,
+                  settled: &mut Vec<bool>| {
+        while let Some(i) = queue.pop_front() {
+            let (x, y) = (i % w, i / w);
+            let neighbours = [
+                (x > 0).then(|| i - 1),
+                (x + 1 < w).then(|| i + 1),
+                (y > 0).then(|| i - w),
+                (y + 1 < h).then(|| i + w),
+            ];
+            for j in neighbours.into_iter().flatten() {
+                if settled[j] {
+                    continue;
+                }
+                let (best, second, _) = choice[j];
+                if labels[i] == best || labels[i] == second {
+                    labels[j] = labels[i];
+                    settled[j] = true;
+                    queue.push_back(j);
+                }
+            }
+        }
+    };
+    spread(&mut queue, &mut labels, &mut settled);
+    for i in 0..n {
+        if !settled[i] {
+            labels[i] = choice[i].0;
+            settled[i] = true;
+            queue.push_back(i);
+            spread(&mut queue, &mut labels, &mut settled);
+        }
+    }
+    let mut counts = vec![0usize; colours.len()];
+    let mut data = Vec::with_capacity(n * 3);
+    for (i, &l) in labels.iter().enumerate() {
+        match colours.get(l as usize) {
+            Some(c) => {
+                counts[l as usize] += 1;
+                data.extend_from_slice(c);
+            }
+            None => data.extend_from_slice(&posterized.data[i * 3..i * 3 + 3]),
+        }
+    }
+    let mut out: Vec<Swatch> = swatches
+        .iter()
+        .zip(counts)
+        .filter(|(_, c)| *c > 0)
+        .map(|(s, c)| Swatch {
+            oklab: s.oklab,
+            share: c as f32 / n as f32,
+        })
+        .collect();
+    out.sort_by(|a, b| b.share.total_cmp(&a.share));
+    (
+        Bitmap {
+            width: posterized.width,
+            height: posterized.height,
+            data,
+        },
+        out,
+    )
+}
+
 /// Couleurs **au nombre trouvé** (idée de l'utilisateur, 06/12/2026 : que les couleurs
 /// franchement différentes restent à part, et les couleurs proches se rejoignent) :
 /// `bitmap`, une image postérisée aux couleurs `swatches` ([`Swatch::working`]), dont les
@@ -2090,6 +2225,67 @@ mod tests {
         assert!(apart(&shaded), "ombres : bleu nuit et jaune séparés {sw:?}");
         let (plain, _) = posterize(&bitmap, 4, &settings);
         assert!(!apart(&plain), "OKLab : ensemble (le cas corrigé)");
+    }
+
+    #[test]
+    fn an_ambiguous_dark_strip_takes_the_colour_around_it() {
+        // Idée de l'utilisateur, 06/12/2026 : le bord sombre d'un fond jaune, vignetté,
+        // prenait le bleu nuit du pull ; entouré de jaune, il doit tirer vers le jaune.
+        let (navy, yellow, dark) = ([5u8, 12, 21], [48u8, 34, 13], [9u8, 9, 10]);
+        let swatches = [
+            Swatch {
+                oklab: working_to_oklab(navy),
+                share: 0.5,
+            },
+            Swatch {
+                oklab: working_to_oklab(yellow),
+                share: 0.5,
+            },
+        ];
+        let (w, h) = (20u32, 60u32);
+        let row = |y: u32| match y {
+            10..14 => dark,
+            0..30 => yellow,
+            _ => navy,
+        };
+        let mut image = Vec::new();
+        let mut posterized = Vec::new();
+        for y in 0..h {
+            for _ in 0..w {
+                let c = row(y);
+                image.extend_from_slice(&c);
+                // La réduction seule : le noir va au bleu nuit, plus proche.
+                let near = if c == dark || c == navy { 0 } else { 1 };
+                posterized.extend_from_slice(&swatches[near].working());
+            }
+        }
+        let image = Bitmap {
+            width: w,
+            height: h,
+            data: image,
+        };
+        let posterized = Bitmap {
+            width: w,
+            height: h,
+            data: posterized,
+        };
+        let at =
+            |b: &Bitmap, y: u32| b.data[(y * w * 3) as usize..(y * w * 3 + 3) as usize].to_vec();
+        assert_eq!(at(&posterized, 12), swatches[0].working().to_vec());
+        let (out, _) = settle_ambiguous(&image, &posterized, &swatches, 0.5);
+        assert_eq!(
+            at(&out, 12),
+            swatches[1].working().to_vec(),
+            "la bande : jaune"
+        );
+        assert_eq!(
+            at(&out, 45),
+            swatches[0].working().to_vec(),
+            "le pull : bleu nuit"
+        );
+        // À 1, chaque pixel est sûr : rien ne change.
+        let (same, _) = settle_ambiguous(&image, &posterized, &swatches, 1.0);
+        assert_eq!(same.data, posterized.data);
     }
 
     #[test]

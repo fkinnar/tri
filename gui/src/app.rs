@@ -2476,6 +2476,7 @@ fn posterized_image(
     perceived: bool,
     grey: bool,
     masses: Masses,
+    settle: f32,
 ) -> (egui::ColorImage, Vec<tri::palette::Swatch>) {
     // « Auto » : le plus de couleurs, puis les proches fusionnées.
     let (k, merge) = match step {
@@ -2488,7 +2489,7 @@ fn posterized_image(
         settings.posterize_lightness = f32::from_bits(lightness);
     }
     let (mut bitmap, mut swatches) = if k == 0 && !perceived {
-        (image, Vec::new())
+        (image.clone(), Vec::new())
     } else if !perceived {
         // Les couleurs choisies comme l'œil les voit dans les ombres (retour du
         // 06/12/2026 : en réduisant, un pull bleu nuit et un fond jaune foncé, sombres,
@@ -2499,6 +2500,11 @@ fn posterized_image(
     };
     if let Some(radius) = merge {
         (bitmap, swatches) = tri::palette::merge_colours(&bitmap, &swatches, radius);
+    }
+    // Les pixels ambigus (noirs, ombres, vignetage) rattachés à leur voisinage (idée du
+    // 06/12/2026 : le bord sombre d'un fond jaune prenait le bleu du pull).
+    if !perceived && swatches.len() >= 2 {
+        (bitmap, swatches) = tri::palette::settle_ambiguous(&image, &bitmap, &swatches, settle);
     }
     // Puis les taches reprises par leur masse, les bords lissés.
     if let Some((area, smooth, _)) = masses {
@@ -24933,6 +24939,7 @@ impl TriApp {
         if !pending && let Some(engine) = &self.engine {
             let (cache, preview) = (engine.cache.clone(), engine.preview);
             let settings = self.settings.palette;
+            let settle = self.gui.palette_view.settle_ratio;
             let (_, _, k, grey, perceived, masses) = wanted.clone();
             let file = file.clone();
             let (tx, rx) = mpsc::channel();
@@ -24941,8 +24948,9 @@ impl TriApp {
                 let image = preview::key(&file, level, &preview)
                     .ok()
                     .and_then(|key| cache.get(&key));
-                let out = image
-                    .map(|image| posterized_image(image, k, &settings, perceived, grey, masses).0);
+                let out = image.map(|image| {
+                    posterized_image(image, k, &settings, perceived, grey, masses, settle).0
+                });
                 let _ = tx.send(out);
                 repaint.request_repaint();
             });
@@ -25107,6 +25115,7 @@ impl TriApp {
         };
         let (cache, preview) = (engine.cache.clone(), engine.preview);
         let settings = self.settings.palette;
+        let settle = self.gui.palette_view.settle_ratio;
         let (path, source, k, grey, perceived, masses) = wanted.clone();
         let _ = path;
         let (tx, rx) = mpsc::channel();
@@ -25115,8 +25124,9 @@ impl TriApp {
             let image = preview::key(&file, preview::palette_input(source), &preview)
                 .ok()
                 .and_then(|key| cache.get(&key));
-            let out =
-                image.map(|image| posterized_image(image, k, &settings, perceived, grey, masses));
+            let out = image.map(|image| {
+                posterized_image(image, k, &settings, perceived, grey, masses, settle)
+            });
             let _ = tx.send(out);
             repaint.request_repaint();
         });

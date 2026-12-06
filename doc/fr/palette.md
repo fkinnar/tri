@@ -202,6 +202,15 @@ centre), les grandes masses coupées d'abord ; les deux autres départs restaien
 avec un centre sur chaque clair. Puis pour tous les crans des couleurs en grand, choisis à
 la main aussi (même retour : en réduisant, le pull et le fond, sombres, tombaient dans un
 même brun) ; les palettes en cache (`extract`) ne changent pas.
+**Pixels ambigus** (`settle_ambiguous`, idée de l'utilisateur, 06/12/2026 : le bord sombre
+et vignetté d'un fond jaune prenait le bleu nuit du pull ; entouré de jaune, il devait
+tirer vers le jaune) : un pixel est sûr quand l'écart à sa couleur est au plus
+`[gui.colours_view] settle_ratio` (0,5) fois l'écart à la deuxième ; les couleurs des
+pixels sûrs se propagent de proche en proche dans les ambigus, chacun ne prenant que l'une
+de ses deux couleurs les plus proches. Par région, ça n'aurait pas suffi : ce bord touchait
+le pull et ne faisait qu'une région avec lui. Essai sur les mêmes photos : bords de fond et
+cheveux sombres rejoignent le fond plutôt que le pull, fonds plus continus ; des bretelles
+rouges un peu moins marquées.
 
 **Palette perçue en cache** (24/11/2026) : à côté de la palette mesurée, le cache range sa
 version en couleurs perçues (`Palette::perceived`, `extract_perceived` : même calcul au

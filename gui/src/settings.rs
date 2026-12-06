@@ -1204,6 +1204,9 @@ pub struct PaletteViewSettings {
     /// « Auto » : deux couleurs plus proches que cet écart (distance OKLab) sont
     /// fusionnées, en partant de `max` couleurs (`palette::merge_colours`).
     pub auto_radius: f32,
+    /// Pixels ambigus rattachés à leur voisinage : sûr quand l'écart à sa couleur est au
+    /// plus cette part de l'écart à la deuxième (`palette::settle_ambiguous`).
+    pub settle_ratio: f32,
 }
 
 impl Default for PaletteViewSettings {
@@ -1220,6 +1223,7 @@ impl Default for PaletteViewSettings {
             masses_lightness: 1.0,
             masses_lightness_max: 4.0,
             auto_radius: 0.15,
+            settle_ratio: 0.5,
         }
     }
 }

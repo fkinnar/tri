@@ -1623,6 +1623,13 @@ masses_lightness_max = 4.0
 # this gap, the number left is the one shown. Higher: fewer colours (0.20 merged
 # neighbouring clothes in the trial), lower: more.
 auto_radius = 0.15
+# Ambiguous pixels (blacks, shadows) joined to the colour of their surroundings.
+#
+# A pixel is sure when its gap to its colour is at most this share of the gap to the second
+# one; the others take one of their two colours from the nearby sure areas (the vignetted
+# edge of a yellow background stays yellow rather than taking a jumper's blue). Lower: more
+# pixels follow their surroundings; 1: none.
+settle_ratio = 0.5
 
 [gui.position]
 # "Photo 12 / 94" marker at each image change: how long it shows.
