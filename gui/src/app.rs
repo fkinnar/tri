@@ -857,7 +857,14 @@ struct MassesKey {
 type ColoursImageKey = (PathBuf, Level, ColourStep, bool, bool, Masses);
 
 /// L'image de la palette en grand, prête pour l'écran, et ses couleurs.
-type PaletteViewImage = (egui::ColorImage, Vec<tri::palette::Swatch>, Option<f32>);
+/// L'image des couleurs en grand, ses couleurs, le lissage des masses appliqué, et le
+/// nombre de couleurs d'avant les masses (celui que montre le curseur en « Auto »).
+type PaletteViewImage = (
+    egui::ColorImage,
+    Vec<tri::palette::Swatch>,
+    Option<f32>,
+    usize,
+);
 
 /// La palette en grand, montrée.
 #[derive(Clone)]
@@ -867,6 +874,10 @@ struct PaletteViewShown {
     swatches: Vec<tri::palette::Swatch>,
     /// Le lissage des masses appliqué (trouvé en « Auto »), `None` sans masses.
     smooth: Option<f32>,
+    /// Le nombre de couleurs d'avant les masses : en « Auto », celui du curseur (retour du
+    /// 06/12/2026 : un lissage fort qui effaçait une petite masse faisait bouger le
+    /// curseur des couleurs).
+    colours: usize,
 }
 
 /// Un clic dans le détail d'une palette (roue, liste) : rien, la palette en grand (roue du
@@ -2567,6 +2578,7 @@ fn posterized_image(
     }
     // Puis les taches reprises par leur masse, les bords lissés : au lissage choisi, ou
     // au plus fort qui garde toutes les couleurs (« Auto »).
+    let colours = swatches.len();
     let mut used = None;
     if let Some(m) = masses
         && swatches.len() >= 2
@@ -2605,7 +2617,7 @@ fn posterized_image(
         [bitmap.width as usize, bitmap.height as usize],
         &bitmap.data,
     );
-    (image, swatches, used)
+    (image, swatches, used, colours)
 }
 
 /// Le gris de clarté OKLab `l` (0 noir, 1 blanc), dans l'espace de travail.
@@ -24795,12 +24807,12 @@ impl TriApp {
         // « Auto » : le nombre trouvé, une fois l'image de ce réglage arrivée.
         let found = shown
             .filter(|s| auto && wanted.as_ref() == Some(&s.key))
-            .map(|s| s.swatches.len());
+            .map(|s| s.colours);
         // Un calcul en cours : l'image montrée n'est pas encore celle de ce réglage (retour
         // du 06/12/2026 : dit sur l'image, pas par une ligne qui change la taille de la
         // boîte). En « Auto », le nombre d'avant reste à côté du curseur en attendant.
         let computing = wanted.is_some() && shown.is_none_or(|s| wanted.as_ref() != Some(&s.key));
-        let before = shown.map(|s| s.swatches.len());
+        let before = shown.map(|s| s.colours);
         // Le lissage des masses appliqué à l'image de ce réglage (trouvé en « Auto »).
         let shown_smooth = shown
             .filter(|s| wanted.as_ref() == Some(&s.key))
@@ -25215,13 +25227,14 @@ impl TriApp {
     fn palette_view_poll(&mut self, ctx: &egui::Context, wanted: Option<&PaletteViewKey>) {
         if let Some((key, rx)) = &self.palette_view_rx {
             match rx.try_recv() {
-                Ok(Some((image, swatches, smooth))) => {
+                Ok(Some((image, swatches, smooth, colours))) => {
                     let texture = ctx.load_texture("palette_view", image, Default::default());
                     let shown = PaletteViewShown {
                         key: key.clone(),
                         texture,
                         swatches,
                         smooth,
+                        colours,
                     };
                     self.palette_view_cache.retain(|s| s.key != shown.key);
                     self.palette_view_cache.push(shown.clone());
@@ -45405,6 +45418,49 @@ mod tests {
                 rects[0]
             );
         }
+    }
+
+    #[test]
+    fn the_colour_count_does_not_follow_the_masses_smoothing() {
+        // Retour du 06/12/2026 : en « Auto », un lissage fort qui effaçait une petite masse
+        // faisait bouger le curseur des couleurs ; il montre le nombre d'avant les masses.
+        let mut data = Vec::new();
+        for y in 0..120u32 {
+            for x in 0..120u32 {
+                let c: [u8; 3] = if (56..62).contains(&x) && (56..62).contains(&y) {
+                    [40, 200, 60]
+                } else if y < 50 {
+                    [30, 50, 190]
+                } else {
+                    [200, 70, 40]
+                };
+                data.extend_from_slice(&c);
+            }
+        }
+        let image = tri::bitmap::Bitmap {
+            width: 120,
+            height: 120,
+            data,
+        };
+        let settings = tri::palette::PaletteSettings::default();
+        let strong = MassesKey {
+            smooth: Some(0.2f32.to_bits()),
+            max: 0.2f32.to_bits(),
+            area: 1.25f32.to_bits(),
+            lightness: 1.0f32.to_bits(),
+            side: 400,
+        };
+        let (_, swatches, _, colours) = posterized_image(
+            image,
+            ColourStep::Count(3),
+            &settings,
+            false,
+            false,
+            Some(strong),
+            1.0,
+        );
+        assert_eq!(colours, 3, "avant les masses");
+        assert!(swatches.len() < 3, "le carré effacé : {swatches:?}");
     }
 
     #[test]
