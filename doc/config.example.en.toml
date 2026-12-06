@@ -1601,22 +1601,23 @@ side = 420.0
 # A step already seen (same photo, same number of colours, perceived or not) comes back
 # without being computed again; the oldest go.
 cache = 64
-# "Masses" mode: minimum size of a patch, as a share of the image (slider start).
-#
-# A smaller patch takes the colour of the mass around it: a clear map of the photo, for
-# composition, without the details.
-masses_area = 0.005
-# "Masses" mode: end of the minimum size slider.
-masses_area_max = 0.05
 # "Masses" mode: edge smoothing, radius as a share of the long side (slider start).
+#
+# The slider next to "Masses", when "Auto" is unticked. Ticked (at first), the strongest
+# smoothing up to masses_smooth_max that keeps every colour.
 masses_smooth = 0.004
-# "Masses" mode: end of the smoothing slider.
+# "Masses" mode: end of the smoothing slider, and strongest smoothing tried in "Auto".
 masses_smooth_max = 0.02
-# "Masses" mode: weight of lightness against hue (slider start; see [colours]
-# posterize_lightness).
+# "Masses" mode: minimum size of a patch, times the smoothing (share of the image).
+#
+# A smaller patch takes the colour of the mass around it. It follows the smoothing rather
+# than a slider of its own (feedback of 2026-12-06: not intuitive); 1.25 gives the former
+# starting values (0.005 for a smoothing of 0.004).
+masses_area_per_smooth = 1.25
+# "Masses" mode: weight of lightness against hue (see [colours] posterize_lightness).
 masses_lightness = 1.0
-# "Masses" mode: end of the lightness slider.
-masses_lightness_max = 4.0
+# "Masses" mode, "Auto": side of the image where the smoothing is searched (pixels).
+masses_auto_side = 400
 # "Auto": minimum gain of one more colour (share).
 #
 # From 1 to max colours, one more colour is kept while it reduces the gap between the image

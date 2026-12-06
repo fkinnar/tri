@@ -2072,6 +2072,75 @@ pub fn merge_colours(bitmap: &Bitmap, swatches: &[Swatch], radius: f32) -> (Bitm
     )
 }
 
+/// Lissage **automatique** du mode « masses » (idée de l'utilisateur, 06/12/2026 : le but
+/// est de grands aplats qui schématisent l'image ; il mettait le lissage au plus fort) : le
+/// plus fort lissage, jusqu'à `max` (part du grand côté), qui garde toutes les couleurs de
+/// `posterized` (ses `swatches`) ; la taille minimale d'une tache le suit
+/// (`area_per_smooth` fois le lissage, part de l'image). Cherché par dichotomie sur
+/// l'image réduite à `side` au plus proche voisin (les deux valeurs sont des parts de
+/// l'image : elles valent à toute taille), en `steps` essais.
+pub fn auto_smooth(
+    posterized: &Bitmap,
+    swatches: &[Swatch],
+    max: f32,
+    area_per_smooth: f32,
+    side: u32,
+    steps: u32,
+) -> f32 {
+    let target = swatches.len();
+    if target < 2 || max <= 0.0 {
+        return max.max(0.0);
+    }
+    let small = nearest_fit(posterized, side.max(16));
+    let keeps = |smooth: f32| {
+        masses(&small, swatches, area_per_smooth * smooth, smooth)
+            .1
+            .len()
+            >= target
+    };
+    if keeps(max) {
+        return max;
+    }
+    let (mut lo, mut hi) = (0.0f32, max);
+    for _ in 0..steps.max(1) {
+        let mid = (lo + hi) / 2.0;
+        if keeps(mid) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+/// `bitmap` réduit au plus proche voisin, grand côté `side` au plus : aucune couleur
+/// nouvelle (une réduction lissée en mélangerait, inconnues de [`masses`]).
+fn nearest_fit(bitmap: &Bitmap, side: u32) -> Bitmap {
+    let (w, h) = (bitmap.width, bitmap.height);
+    let long = w.max(h);
+    if long <= side || w == 0 || h == 0 {
+        return bitmap.clone();
+    }
+    let (nw, nh) = (
+        (w as u64 * side as u64 / long as u64).max(1) as u32,
+        (h as u64 * side as u64 / long as u64).max(1) as u32,
+    );
+    let mut data = Vec::with_capacity((nw * nh * 3) as usize);
+    for y in 0..nh {
+        let sy = (y as u64 * h as u64 / nh as u64) as usize;
+        for x in 0..nw {
+            let sx = (x as u64 * w as u64 / nw as u64) as usize;
+            let i = (sy * w as usize + sx) * 3;
+            data.extend_from_slice(&bitmap.data[i..i + 3]);
+        }
+    }
+    Bitmap {
+        width: nw,
+        height: nh,
+        data,
+    }
+}
+
 /// Taches (4-connexes, même étiquette) de moins de `min_pixels` pixels : reprises par
 /// l'étiquette la plus présente sur leur pourtour, des plus petites aux plus grandes.
 fn absorb_small(labels: &mut [u8], w: usize, h: usize, min_pixels: usize, k: usize) {
@@ -2443,6 +2512,65 @@ mod tests {
         let settings = PaletteSettings::default();
         let (_, swatches) = auto_colours(&image, 8, &settings, 0.4, 0.38, 200);
         assert_eq!(swatches.len(), 2, "{swatches:?}");
+    }
+
+    #[test]
+    fn auto_smooth_is_the_strongest_that_keeps_every_colour() {
+        // Idée du 06/12/2026 : le plus fort lissage qui garde toutes les couleurs. Un grand
+        // fond, une bande moyenne et un petit carré : au plus fort, le carré disparaîtrait.
+        let (a, b, c) = (
+            Swatch {
+                oklab: srgb_to_oklab([200, 60, 40]),
+                share: 0.0,
+            },
+            Swatch {
+                oklab: srgb_to_oklab([40, 60, 200]),
+                share: 0.0,
+            },
+            Swatch {
+                oklab: srgb_to_oklab([60, 180, 60]),
+                share: 0.0,
+            },
+        );
+        let swatches = [a, b, c];
+        let (w, h) = (200u32, 200u32);
+        let mut data = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let s = if (90..106).contains(&x) && (90..106).contains(&y) {
+                    c
+                } else if y < 70 {
+                    b
+                } else {
+                    a
+                };
+                data.extend_from_slice(&s.working());
+            }
+        }
+        let image = Bitmap {
+            width: w,
+            height: h,
+            data,
+        };
+        let max = 0.2;
+        assert!(masses(&image, &swatches, 1.25 * max, max).1.len() < 3);
+        let smooth = auto_smooth(&image, &swatches, max, 1.25, 200, 8);
+        assert!(smooth > 0.0 && smooth < max, "{smooth}");
+        assert_eq!(masses(&image, &swatches, 1.25 * smooth, smooth).1.len(), 3);
+        // Rien à perdre : le plus fort.
+        let two = [a, b];
+        let mut data2 = Vec::new();
+        for y in 0..h {
+            for _ in 0..w {
+                data2.extend_from_slice(&(if y < 100 { b } else { a }).working());
+            }
+        }
+        let halves = Bitmap {
+            width: w,
+            height: h,
+            data: data2,
+        };
+        assert_eq!(auto_smooth(&halves, &two, max, 1.25, 200, 8), max);
     }
 
     #[test]

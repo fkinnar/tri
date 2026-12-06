@@ -1621,22 +1621,24 @@ side = 420.0
 # Un cran déjà vu (même photo, même nombre de couleurs, perçues ou non) revient sans être
 # recalculé ; les plus anciens partent.
 cache = 64
-# Mode « masses » : taille minimale d'une tache, en part de l'image (départ du curseur).
-#
-# Une tache plus petite prend la couleur de la masse qui l'entoure : une carte claire de la
-# photo, pour la composition, sans les détails.
-masses_area = 0.005
-# Mode « masses » : bout du curseur de la taille minimale.
-masses_area_max = 0.05
 # Mode « masses » : lissage des bords, rayon en part du grand côté (départ du curseur).
+#
+# Le curseur à côté de « Masses », quand « Auto » est décoché. Coché (au départ), le plus
+# fort lissage jusqu'à masses_smooth_max qui garde toutes les couleurs.
 masses_smooth = 0.004
-# Mode « masses » : bout du curseur du lissage.
+# Mode « masses » : bout du curseur du lissage, et plus fort lissage essayé en « Auto ».
 masses_smooth_max = 0.02
-# Mode « masses » : poids de la clarté face à la teinte (départ du curseur ; voir
-# [colours] posterize_lightness).
+# Mode « masses » : taille minimale d'une tache, cette fois le lissage (part de l'image).
+#
+# Une tache plus petite prend la couleur de la masse qui l'entoure. Elle suit le lissage
+# plutôt qu'un curseur à part (retour du 06/12/2026 : peu intuitif) ; 1,25 donne les
+# anciennes valeurs de départ (0,005 pour un lissage de 0,004).
+masses_area_per_smooth = 1.25
+# Mode « masses » : poids de la clarté face à la teinte (voir [colours]
+# posterize_lightness).
 masses_lightness = 1.0
-# Mode « masses » : bout du curseur de la clarté.
-masses_lightness_max = 4.0
+# Mode « masses », « Auto » : côté de l'image où le lissage est cherché (pixels).
+masses_auto_side = 400
 # « Auto » : gain minimal d'une couleur de plus (part).
 #
 # De 1 à max couleurs, une couleur de plus est gardée tant qu'elle réduit l'écart entre

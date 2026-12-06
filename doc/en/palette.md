@@ -218,6 +218,15 @@ Result on the seven trial photos: 3 colours for portraits (on the dark render, n
 and pink finally apart), 3 for the blue background and orange face, the sky in two blues
 and its silhouette.
 
+**Automatic masses smoothing** (`auto_smooth`, the user's idea, 2026-12-06: the aim is
+large flat areas that sketch the image; he set the smoothing to the strongest and left the
+two other sliders, not intuitive): a single setting, the smoothing, the minimum patch size
+following it (`masses_area_per_smooth` times it, 1.25: the former starting values). In
+"Auto", the strongest smoothing up to `masses_smooth_max` that keeps every colour, by
+bisection (8 tries) on the image reduced by nearest neighbour (no new colour; smoothing and
+size are shares of the image, valid at any size). Trial on the seven photos: the strongest
+(0.02) kept every colour each time, in 5 to 6 ms.
+
 **Ambiguous pixels** (`settle_ambiguous`, the user's idea, 2026-12-06: the dark, vignetted
 edge of a yellow background took the jumper's navy; surrounded by yellow, it should lean
 yellow): a pixel is sure when its gap to its colour is at most

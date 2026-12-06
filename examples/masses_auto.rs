@@ -256,8 +256,15 @@ fn main() -> AnyResult<()> {
         let settings = PaletteSettings::default();
         let (post, sw) = palette::auto_colours(&image, k, &settings, 0.4, 0.38, 200);
         let (post, sw) = palette::settle_ambiguous(&image, &post, &sw, 0.5);
-        let (out, sw) = palette::masses(&post, &sw, AREA, SMOOTH);
-        println!("  auto → {} : {}", sw.len(), hexes(&sw));
+        let started = std::time::Instant::now();
+        let smooth = palette::auto_smooth(&post, &sw, 0.02, 1.25, 400, 8);
+        let took = started.elapsed();
+        let (out, sw) = palette::masses(&post, &sw, 1.25 * smooth, smooth);
+        println!(
+            "  auto → {} : {}  (lissage {smooth:.4}, cherché en {took:?})",
+            sw.len(),
+            hexes(&sw)
+        );
         save(&out, &dir.join(format!("{stem}-auto-colour.png")))?;
         save(&grey(&out, &sw), &dir.join(format!("{stem}-auto-grey.png")))?;
         return Ok(());

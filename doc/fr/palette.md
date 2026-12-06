@@ -228,6 +228,16 @@ Résultat sur les sept photos de l'essai : 3 couleurs pour les portraits (sur le
 sombre, bleu nuit, jaune et rose enfin séparés), 3 pour le fond bleu et le visage orange,
 le ciel en deux bleus et sa silhouette.
 
+**Lissage automatique des masses** (`auto_smooth`, idée de l'utilisateur, 06/12/2026 : le
+but est de grands aplats qui schématisent l'image ; il mettait le lissage au plus fort et ne
+touchait pas aux deux autres curseurs, peu intuitifs) : un seul réglage, le lissage, la
+taille minimale d'une tache le suivant (`masses_area_per_smooth` fois lui, 1,25 : les
+anciennes valeurs de départ). En « Auto », le plus fort lissage jusqu'à
+`masses_smooth_max` qui garde toutes les couleurs, par dichotomie (8 essais) sur l'image
+réduite au plus proche voisin (aucune couleur nouvelle ; lissage et taille sont des parts
+de l'image, valables à toute taille). Essai sur les sept photos : le plus fort (0,02)
+gardait chaque fois toutes les couleurs, en 5 à 6 ms.
+
 **Pixels ambigus** (`settle_ambiguous`, idée de l'utilisateur, 06/12/2026 : le bord sombre
 et vignetté d'un fond jaune prenait le bleu nuit du pull ; entouré de jaune, il devait
 tirer vers le jaune) : un pixel est sûr quand l'écart à sa couleur est au plus

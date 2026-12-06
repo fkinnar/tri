@@ -1186,21 +1186,19 @@ pub struct PaletteViewSettings {
     /// et ignorée, pour qu'un fichier qui l'a encore reste valable.
     #[serde(rename = "false_colours")]
     pub old_false_colours: serde::de::IgnoredAny,
-    /// Mode « masses » : taille minimale d'une tache, en part de l'image (au départ du
-    /// curseur) ; plus petite, elle prend la couleur de la masse qui l'entoure.
-    pub masses_area: f32,
-    /// Mode « masses » : bout du curseur de la taille minimale.
-    pub masses_area_max: f32,
-    /// Mode « masses » : lissage des bords, rayon en part du grand côté (au départ du
-    /// curseur).
+    /// Mode « masses » : lissage des bords, rayon en part du grand côté (départ du curseur,
+    /// « Auto » décoché).
     pub masses_smooth: f32,
-    /// Mode « masses » : bout du curseur du lissage.
+    /// Mode « masses » : bout du curseur du lissage, et plus fort lissage essayé en « Auto ».
     pub masses_smooth_max: f32,
-    /// Mode « masses » : poids de la clarté face à la teinte, au départ du curseur
-    /// (`[colours] posterize_lightness` sans le mode).
+    /// Mode « masses » : taille minimale d'une tache (part de l'image), cette fois le
+    /// lissage ; plus petite, elle prend la couleur de la masse qui l'entoure.
+    pub masses_area_per_smooth: f32,
+    /// Mode « masses » : poids de la clarté face à la teinte (`[colours]
+    /// posterize_lightness` sans le mode).
     pub masses_lightness: f32,
-    /// Mode « masses » : bout du curseur de la clarté.
-    pub masses_lightness_max: f32,
+    /// Mode « masses », « Auto » : côté de l'image où le lissage est cherché (pixels).
+    pub masses_auto_side: u32,
     /// « Auto » : une couleur de plus est gardée tant qu'elle réduit l'écart entre l'image
     /// et sa réduction d'au moins cette part (`palette::auto_count`).
     pub auto_gain: f32,
@@ -1221,12 +1219,11 @@ impl Default for PaletteViewSettings {
             side: 420.0,
             cache: 64,
             old_false_colours: serde::de::IgnoredAny,
-            masses_area: 0.005,
-            masses_area_max: 0.05,
             masses_smooth: 0.004,
             masses_smooth_max: 0.02,
+            masses_area_per_smooth: 1.25,
             masses_lightness: 1.0,
-            masses_lightness_max: 4.0,
+            masses_auto_side: 400,
             auto_gain: 0.4,
             auto_soft: 0.38,
             auto_side: 200,
