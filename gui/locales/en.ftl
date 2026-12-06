@@ -108,6 +108,7 @@ palette-view-colours = { $n ->
    *[other] { $n } colours
 }
 palette-view-auto = Auto
+palette-view-computing = Computing…
 palette-view-auto-tip = The number of colours found from the photo: clearly different colours stay apart, close ones join
 palette-view-auto-found = Auto · { $n ->
     [one] { $n } colour

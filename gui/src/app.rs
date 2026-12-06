@@ -2482,6 +2482,35 @@ pub fn development_label(path: &Path) -> String {
     }
 }
 
+/// Texte à côté du curseur des couleurs en grand : le cran (0 l'image, 1 la moyenne, n
+/// couleurs), ou en « Auto » le nombre trouvé (`found`, celui d'avant pendant un calcul ;
+/// rien au tout premier). Jamais « en cours de calcul » : dit sur l'image (retour du
+/// 06/12/2026 : la ligne changeait la taille de la boîte).
+fn step_label(auto: bool, found: Option<usize>, k: usize) -> String {
+    match (auto, found, k) {
+        (true, Some(n), _) => t!("palette-view-colours", n = n),
+        (true, None, _) => String::new(),
+        (false, _, 0) => t!("palette-view-original"),
+        (false, _, 1) => t!("palette-view-mean"),
+        (false, _, n) => t!("palette-view-colours", n = n),
+    }
+}
+
+/// « Calcul en cours… » au milieu de l'imagette des couleurs en grand, sur un fond
+/// translucide (retour du 06/12/2026 : une ligne à côté du curseur changeait la taille de
+/// la boîte).
+fn computing_badge(ui: &Ui, centre: egui::Pos2) {
+    let painter = ui.painter();
+    let galley = painter.layout_no_wrap(
+        t!("palette-view-computing"),
+        egui::TextStyle::Body.resolve(ui.style()),
+        Color32::WHITE,
+    );
+    let back = Rect::from_center_size(centre, galley.size() + vec2(20.0, 10.0));
+    painter.rect_filled(back, 6.0, Color32::from_black_alpha(170));
+    painter.galley(back.center() - galley.size() / 2.0, galley, Color32::WHITE);
+}
+
 /// `image` au cran `k` (0 : telle quelle, ou perçue avec `perceived`), nettoyée en
 /// masses avec `masses`, en gris avec `grey` (« N&B »), prête pour l'écran ; et ses
 /// couleurs. Fait en fond : couleurs en grand, image du plein écran (`<leader> c v`).
@@ -24688,6 +24717,11 @@ impl TriApp {
         let found = shown
             .filter(|s| auto && wanted.as_ref() == Some(&s.key))
             .map(|s| s.swatches.len());
+        // Un calcul en cours : l'image montrée n'est pas encore celle de ce réglage (retour
+        // du 06/12/2026 : dit sur l'image, pas par une ligne qui change la taille de la
+        // boîte). En « Auto », le nombre d'avant reste à côté du curseur en attendant.
+        let computing = wanted.is_some() && shown.is_none_or(|s| wanted.as_ref() != Some(&s.key));
+        let before = shown.map(|s| s.swatches.len());
         // Le lissage des masses appliqué à l'image de ce réglage (trouvé en « Auto »).
         let shown_smooth = shown
             .filter(|s| wanted.as_ref() == Some(&s.key))
@@ -24738,16 +24772,11 @@ impl TriApp {
                                 // 24/11/2026).
                                 let ctx = ui.ctx().clone();
                                 self.draw_overlay(&ctx, ui.painter(), Some(shown));
+                                if computing {
+                                    computing_badge(ui, rect.center());
+                                }
                             }
-                            None => {
-                                ui.painter().text(
-                                    rect.center(),
-                                    egui::Align2::CENTER_CENTER,
-                                    t!("palette-computing"),
-                                    egui::TextStyle::Body.resolve(ui.style()),
-                                    ui.visuals().weak_text_color(),
-                                );
-                            }
+                            None => computing_badge(ui, rect.center()),
                         }
                     });
                     ui.add_space(16.0);
@@ -24757,13 +24786,7 @@ impl TriApp {
                         // du 23/11/2026 : dessous, la boîte était déséquilibrée).
                         // Le cran : 0 l'image, 1 la moyenne, n couleurs ; en « Auto », le
                         // nombre trouvé d'après la photo (idée du 06/12/2026), curseur grisé.
-                        let label = match (auto, found, k) {
-                            (true, Some(n), _) => t!("palette-view-colours", n = n),
-                            (true, None, _) => t!("palette-computing"),
-                            (false, _, 0) => t!("palette-view-original"),
-                            (false, _, 1) => t!("palette-view-mean"),
-                            (false, _, n) => t!("palette-view-colours", n = n),
-                        };
+                        let label = step_label(auto, found.or(before), k);
                         ui.horizontal(|ui| {
                             ui.checkbox(&mut auto, t!("palette-view-auto"))
                                 .on_hover_text(t!("palette-view-auto-tip"));
@@ -45160,6 +45183,26 @@ mod tests {
                 "{name} : {rect:?} / {:?}",
                 rects[0]
             );
+        }
+    }
+
+    #[test]
+    fn the_step_label_never_says_computing() {
+        // Retour du 06/12/2026 : en « Auto », « couleurs en cours de calcul » à côté du
+        // curseur changeait la taille de la boîte ; le nombre d'avant reste, le calcul est
+        // dit sur l'image.
+        assert_eq!(
+            step_label(true, Some(3), 0),
+            t!("palette-view-colours", n = 3)
+        );
+        assert_eq!(step_label(true, None, 5), "");
+        assert_eq!(step_label(false, None, 0), t!("palette-view-original"));
+        assert_eq!(
+            step_label(false, Some(9), 4),
+            t!("palette-view-colours", n = 4)
+        );
+        for (auto, found, k) in [(true, None, 0), (true, Some(2), 3), (false, None, 2)] {
+            assert_ne!(step_label(auto, found, k), t!("palette-computing"));
         }
     }
 
