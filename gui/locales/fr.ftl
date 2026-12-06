@@ -109,6 +109,7 @@ palette-view-colours = { $n ->
 }
 palette-view-auto = Auto
 palette-view-no-source = Pas de rendu de cette source pour cette image
+palette-smooth-notice = Lissage des masses : { $value } %
 palette-view-computing = Calcul en cours…
 palette-view-auto-tip = Le nombre de couleurs trouvé d'après la photo : les couleurs franchement différentes restent à part, les couleurs proches se rejoignent
 palette-view-grey = N&B

@@ -1875,6 +1875,9 @@ pub struct TriApp {
     /// 06/12/2026 : un seul réglage, l'utilisateur le mettait au plus fort).
     palette_view_masses_smooth: f32,
     palette_view_masses_auto: bool,
+    /// Fin du délai de répétition : jusque-là, la dernière touche d'une action qui se répète
+    /// (lissage des masses) la refait seule (`[gui] key_repeat_timeout_ms`).
+    repeat_until: Option<Instant>,
     /// Ses images, calculées à la demande, la plus récente à la fin
     /// (`[gui.colours_view] cache`).
     colours_images: Vec<(ColoursImageKey, TextureHandle)>,
@@ -3262,6 +3265,7 @@ impl TriApp {
             palette_view_masses: false,
             palette_view_masses_smooth: gui.palette_view.masses_smooth,
             palette_view_masses_auto: true,
+            repeat_until: None,
             colours_images: Vec::new(),
             colours_image_rx: None,
             palette_view_shown: None,
@@ -15967,6 +15971,21 @@ impl TriApp {
                 self.copy_metadata(ctx, &rows);
                 continue;
             }
+            // Répétition (retour du 06/12/2026 : `<leader> c l` en boucle, « trop relou ») :
+            // juste après le lissage des masses, sa dernière touche seule le refait ; toute
+            // autre touche en sort, et agit.
+            if let Some(until) = self.repeat_until {
+                let again = [Action::ColoursSmoothMore, Action::ColoursSmoothLess]
+                    .into_iter()
+                    .find(|a| self.keymap.repeat_chords(*a).contains(&chord));
+                match again {
+                    Some(a) if now < until && self.sequencer.prefix(now).is_none() => {
+                        actions.push(a);
+                        continue;
+                    }
+                    _ => self.repeat_until = None,
+                }
+            }
             let fed = self.feed_chord(chord, now);
             // Touche tenue : seules les actions faites pour se répéter (#160).
             actions.extend(fed.into_iter().filter(|a| !repeated || a.repeats()));
@@ -17769,6 +17788,17 @@ impl TriApp {
                     -s.masses_smooth_step
                 };
                 self.palette_view_smooth_by(step);
+                // Sa dernière touche seule le refait un moment, relancé à chaque appui.
+                self.repeat_until =
+                    Some(Instant::now() + Duration::from_millis(self.gui.key_repeat_timeout_ms));
+                let max = self.gui.palette_view.masses_smooth_max.max(1e-6);
+                self.notice = Some((
+                    t!(
+                        "palette-smooth-notice",
+                        value = format!("{:.0}", 100.0 * self.palette_view_masses_smooth / max)
+                    ),
+                    false,
+                ));
             }
             Action::ColoursStep(_) | Action::ColoursPerceived | Action::ColoursAuto => {
                 if self.palette_source.is_none() {
@@ -25029,10 +25059,11 @@ impl TriApp {
         if let Some((_, t)) = self.colours_images.iter().find(|(k, _)| *k == wanted) {
             return Some(t.clone());
         }
-        let pending = self
-            .colours_image_rx
-            .as_ref()
-            .is_some_and(|(k, _)| *k == wanted);
+        // Un seul calcul à la fois (retour du 06/12/2026 : en faisant glisser le lissage,
+        // chaque valeur lançait le sien sans arrêter les autres, et la mémoire d'une petite
+        // machine n'y suffisait plus) : celui en cours finit, puis la dernière valeur
+        // demandée part ; les valeurs traversées entre-temps sont sautées.
+        let pending = self.colours_image_rx.is_some();
         if !pending && let Some(engine) = &self.engine {
             let (cache, preview) = (engine.cache.clone(), engine.preview);
             let settings = self.settings.palette;
@@ -25221,10 +25252,11 @@ impl TriApp {
             .palette_view_shown
             .as_ref()
             .is_some_and(|s| &s.key == wanted);
-        let pending = self
-            .palette_view_rx
-            .as_ref()
-            .is_some_and(|(k, _)| k == wanted);
+        // Un seul calcul à la fois (retour du 06/12/2026 : en faisant glisser le lissage,
+        // chaque valeur lançait le sien sans arrêter les autres, et la mémoire d'une petite
+        // machine n'y suffisait plus) : celui en cours finit (rangé, montré en attendant),
+        // puis la dernière valeur demandée part ; celles traversées entre-temps sont sautées.
+        let pending = self.palette_view_rx.is_some();
         if done || pending {
             return;
         }
@@ -38273,6 +38305,27 @@ mod tests {
         assert!(h.state().palette_view_masses, "les masses allumées");
         let more = h.state().palette_view_masses_smooth;
         assert!((more - (start + step)).abs() < 1e-6, "{more}");
+        // Juste après, « l » ou « L » seuls continuent (comme le repeat-time de tmux).
+        press(&mut h, Key::L, Modifiers::NONE);
+        let twice = h.state().palette_view_masses_smooth;
+        assert!(
+            (twice - (start + 2.0 * step)).abs() < 1e-6,
+            "l seul : {twice}"
+        );
+        press(&mut h, Key::L, Modifiers::SHIFT);
+        assert!(
+            (h.state().palette_view_masses_smooth - more).abs() < 1e-6,
+            "L seul"
+        );
+        // Une autre touche en sort : « l » seul ne touche plus au lissage.
+        press(&mut h, Key::F1, Modifiers::NONE);
+        press(&mut h, Key::Escape, Modifiers::NONE);
+        press(&mut h, Key::L, Modifiers::NONE);
+        assert!(
+            (h.state().palette_view_masses_smooth - more).abs() < 1e-6,
+            "hors répétition"
+        );
+        assert!(h.state().repeat_until.is_none());
         leader_c(&mut h);
         press(&mut h, Key::L, Modifiers::SHIFT);
         assert!((h.state().palette_view_masses_smooth - start).abs() < 1e-6);
@@ -38282,6 +38335,42 @@ mod tests {
             press(&mut h, Key::L, Modifiers::SHIFT);
         }
         assert_eq!(h.state().palette_view_masses_smooth, 0.0);
+    }
+
+    #[test]
+    fn one_colours_computation_at_a_time() {
+        // Retour du 06/12/2026 (plantage en faisant glisser le lissage) : chaque valeur
+        // lançait son calcul sans arrêter les autres. Un seul à la fois ; la dernière
+        // valeur demandée part ensuite.
+        use tri::palette::SourceKind;
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        choose_palette(&mut h, Some(SourceKind::Camera));
+        h.state_mut().palette_view = true;
+        h.state_mut().palette_view_masses = true;
+        h.state_mut().palette_view_masses_auto = false;
+        h.state_mut().palette_view_masses_smooth = 0.001;
+        // Un calcul en vol qui ne finit pas tant que `hold` vit.
+        let key = h.state_mut().palette_view_key().unwrap();
+        let (hold, rx) = mpsc::channel();
+        h.state_mut().palette_view_rx = Some((key.clone(), rx));
+        for v in [0.002, 0.003, 0.004] {
+            h.state_mut().palette_view_masses_smooth = v;
+            h.run_steps(2);
+            let in_flight = h.state().palette_view_rx.as_ref().map(|(k, _)| k.clone());
+            assert_eq!(
+                in_flight.as_ref(),
+                Some(&key),
+                "pas d'autre calcul pendant celui-ci"
+            );
+        }
+        // Fini (ici, abandonné) : la dernière valeur part, et finit montrée.
+        drop(hold);
+        run_until(&mut h, |app| {
+            app.palette_view_shown
+                .as_ref()
+                .is_some_and(|s| s.key.5.and_then(|m| m.smooth) == Some(0.004f32.to_bits()))
+        });
     }
 
     #[test]

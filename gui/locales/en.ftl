@@ -109,6 +109,7 @@ palette-view-colours = { $n ->
 }
 palette-view-auto = Auto
 palette-view-no-source = No render of this source for this image
+palette-smooth-notice = Masses smoothing: { $value } %
 palette-view-computing = Computing…
 palette-view-auto-tip = The number of colours found from the photo: clearly different colours stay apart, close ones join
 palette-view-grey = B&W

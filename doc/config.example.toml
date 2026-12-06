@@ -1067,6 +1067,10 @@ leader = ""
 # Délai maximal entre deux touches d'une séquence (ms), comme le timeoutlen de vim : « gg »
 # (première image, profil vim) doit être tapé dans ce délai.
 key_sequence_timeout_ms = 1000
+# Délai de répétition (ms) : après <leader> c l (lissage des masses plus fort), « l » seul
+# continue tant qu'on le tape dans ce délai, relancé à chaque appui (comme le repeat-time
+# de tmux) ; de même « L » pour moins fort. Toute autre touche en sort.
+key_repeat_timeout_ms = 1500
 # Touche qui est un raccourci et le début d'un autre (en vim, y copie, y ) la pile) : délai
 # d'attente de la suite (ms) avant d'agir seule.
 key_ambiguous_timeout_ms = 300

@@ -2811,6 +2811,16 @@ impl Keymap {
             .collect()
     }
 
+    /// Dernières touches des séquences liées à `action` (`c l` → `l`) : celles qui la
+    /// refont seules pendant le délai de répétition (`[gui] key_repeat_timeout_ms`).
+    pub fn repeat_chords(&self, action: Action) -> Vec<Chord> {
+        self.bindings
+            .iter()
+            .filter(|(k, a)| *a == action && k.len() > 1)
+            .filter_map(|(k, _)| k.last().copied())
+            .collect()
+    }
+
     /// Raccourcis associés à une action, lisibles (« Flèche gauche », « Maj+g », « gg »...),
     /// pour l'aide : ceux du jeu choisi s'il en a, sinon les communs. Une touche liée avec et sans Maj n'apparaît qu'une fois (« 3 », pas
     /// « 3, Maj+3 »). Une séquence qui commence par le leader l'écrit `<leader>` (« <leader>

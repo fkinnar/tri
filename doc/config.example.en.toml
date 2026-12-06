@@ -1052,6 +1052,10 @@ leader = ""
 # Maximum delay between two keys of a sequence (ms), like vim's timeoutlen: "gg"
 # (first image, vim set) must be typed within this delay.
 key_sequence_timeout_ms = 1000
+# Repeat delay (ms): after <leader> c l (stronger masses smoothing), "l" alone goes on while
+# typed within this delay, restarted at each press (like tmux's repeat-time); likewise "L"
+# for weaker. Any other key leaves it.
+key_repeat_timeout_ms = 1500
 # Key that is both a shortcut and the start of another (in vim, y copies, y ) the stack):
 # how long to wait for the rest (ms) before acting alone.
 key_ambiguous_timeout_ms = 300

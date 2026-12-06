@@ -217,6 +217,10 @@ pub struct GuiSettings {
     /// Délai maximal entre deux touches d'une séquence (`g g`), en ms, comme le
     /// `timeoutlen` de vim.
     pub key_sequence_timeout_ms: u64,
+    /// Après une action qui se répète (lissage des masses, `<leader> c l` / `c L`), sa
+    /// dernière touche seule la refait pendant ce délai (ms), relancé à chaque appui, comme
+    /// le `repeat-time` de tmux.
+    pub key_repeat_timeout_ms: u64,
     /// Touche qui est un raccourci et le début d'un autre (`y` et `y w`) : délai d'attente
     /// de la suite (ms) avant d'agir seule.
     pub key_ambiguous_timeout_ms: u64,
@@ -373,6 +377,7 @@ impl Default for GuiSettings {
             profile: Profile::Classic,
             leader: String::new(),
             key_sequence_timeout_ms: 1000,
+            key_repeat_timeout_ms: 1500,
             key_ambiguous_timeout_ms: 300,
             key_menu: true,
             key_menu_delay_ms: 400,
