@@ -401,7 +401,7 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   max` (8) ; **N&B** au choix (`<leader> c g`, `core.colours.grey`, à la place des fausses couleurs
   depuis le 24/11/2026, « en moins criard » : chaque couleur en gris selon sa clarté, du
   noir au blanc à pas égaux selon le nombre de couleurs, `palette::grey_levels`, la bande des
-  proportions coupée en deux en légende, chaque gris au-dessus de sa couleur (06/12/2026 :
+  proportions coupée en deux en légende, à la même hauteur, chaque gris au-dessus de sa couleur (06/12/2026 :
   une rangée de pastilles côte à côte ne se lisait pas) ; au cran 0, l'image en gris ; l'ancienne clé `false_colours`
   est ignorée) ; à droite, la palette du cran (un clic sur une couleur la
   ferme et ouvre la boîte des couleurs sur elle, sans chercher encore ; la main seulement

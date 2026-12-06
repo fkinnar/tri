@@ -24697,11 +24697,10 @@ impl TriApp {
                         match &palette {
                             Some(p) => {
                                 // « N&B » : la bande sert de légende, chaque gris juste
-                                // au-dessus de sa couleur (bande deux fois plus haute).
-                                let height = crate::palette_view::BAND_HEIGHT
-                                    * if legend.is_empty() { 1.0 } else { 2.0 };
+                                // au-dessus de sa couleur, à la même hauteur : la boîte ne
+                                // bouge pas d'un mode à l'autre.
                                 let (band, _) = ui.allocate_exact_size(
-                                    vec2(ui.available_width(), height),
+                                    vec2(ui.available_width(), crate::palette_view::BAND_HEIGHT),
                                     Sense::hover(),
                                 );
                                 if legend.is_empty() {
