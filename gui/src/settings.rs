@@ -1201,9 +1201,14 @@ pub struct PaletteViewSettings {
     pub masses_lightness: f32,
     /// Mode « masses » : bout du curseur de la clarté.
     pub masses_lightness_max: f32,
-    /// « Auto » : deux couleurs plus proches que cet écart (distance OKLab) sont
-    /// fusionnées, en partant de `max` couleurs (`palette::merge_colours`).
-    pub auto_radius: f32,
+    /// « Auto » : une couleur de plus est gardée tant qu'elle réduit l'écart entre l'image
+    /// et sa réduction d'au moins cette part (`palette::auto_count`).
+    pub auto_gain: f32,
+    /// « Auto » : deux couleurs voisines sont réunies quand elles se fondent l'une dans
+    /// l'autre, sous cette part de leur écart (`palette::merge_soft`).
+    pub auto_soft: f32,
+    /// « Auto » : côté de l'image analysée pour le nombre de couleurs (pixels).
+    pub auto_side: u32,
     /// Pixels ambigus rattachés à leur voisinage : sûr quand l'écart à sa couleur est au
     /// plus cette part de l'écart à la deuxième (`palette::settle_ambiguous`).
     pub settle_ratio: f32,
@@ -1222,7 +1227,9 @@ impl Default for PaletteViewSettings {
             masses_smooth_max: 0.02,
             masses_lightness: 1.0,
             masses_lightness_max: 4.0,
-            auto_radius: 0.15,
+            auto_gain: 0.4,
+            auto_soft: 0.38,
+            auto_side: 200,
             settle_ratio: 0.5,
         }
     }

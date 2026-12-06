@@ -202,6 +202,32 @@ centre), les grandes masses coupées d'abord ; les deux autres départs restaien
 avec un centre sur chaque clair. Puis pour tous les crans des couleurs en grand, choisis à
 la main aussi (même retour : en réduisant, le pull et le fond, sombres, tombaient dans un
 même brun) ; les palettes en cache (`extract`) ne changent pas.
+**« Auto » : le coude et les dégradés** (`auto_colours`, `auto_count`, `merge_soft`,
+06/12/2026). La fusion par la couleur seule (`merge_colours`, ci-dessus) a échoué sur un
+rendu Greycard sombre de l'utilisateur : le pull bleu nuit et le fond jaune n'y étaient
+qu'à 0,152 l'un de l'autre, et reliés par leurs ombres (un noir intermédiaire à 0,06 de
+l'un et 0,09 de l'autre), la fusion enchaînait par lui. Aucun seuil de couleur ne les
+tenait séparés sans casser autre chose ; la silhouette, essayée aussi, préférait 2
+couleurs (sombre / clair) pour tout portrait. Deux règles, sans seuil de couleur :
+
+1. **Le coude** : de 1 à `max` couleurs (`posterize_shaded` sur l'image réduite à
+   `auto_side`), une couleur de plus est gardée tant qu'elle réduit l'écart moyen entre
+   l'image et sa réduction d'au moins `auto_gain` (40 %). Une grande masse de deux teintes
+   coûte cher tant qu'elle n'est pas coupée : à 4 couleurs fixes, la réduction séparait
+   déjà le pull du fond. Gains mesurés : portraits 55–65 % jusqu'à 3, puis 25–30 %.
+2. **Les dégradés** : un dégradé continue de « payer » à chaque couleur (ciel : 61, 65,
+   48 %). Deux couleurs voisines sont réunies si elles se fondent : de part et d'autre de
+   leur frontière, les vrais pixels **à 2 % du grand côté** (juste à la frontière, ils se
+   ressemblent toujours, même sur un vrai bord : 0,22–0,26 à 3 couleurs) diffèrent de
+   moins de `auto_soft` (0,38) fois l'écart de leurs couleurs, sur une vraie frontière
+   (un quart du grand côté au moins : un visage qui effleure un pull sur 60 pixels ne
+   compte pas). Mesuré : bandes d'un ciel 0,34 ; vrais bords 0,42 (mur brun et pull
+   tricoté) à 0,87.
+
+Résultat sur les sept photos de l'essai : 3 couleurs pour les portraits (sur le rendu
+sombre, bleu nuit, jaune et rose enfin séparés), 3 pour le fond bleu et le visage orange,
+le ciel en deux bleus et sa silhouette.
+
 **Pixels ambigus** (`settle_ambiguous`, idée de l'utilisateur, 06/12/2026 : le bord sombre
 et vignetté d'un fond jaune prenait le bleu nuit du pull ; entouré de jaune, il devait
 tirer vers le jaune) : un pixel est sûr quand l'écart à sa couleur est au plus

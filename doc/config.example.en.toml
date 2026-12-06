@@ -1617,12 +1617,18 @@ masses_smooth_max = 0.02
 masses_lightness = 1.0
 # "Masses" mode: end of the lightness slider.
 masses_lightness_max = 4.0
-# "Auto": gap under which two colours are merged.
+# "Auto": minimum gain of one more colour (share).
 #
-# OKLab distance; starting from max colours, the two closest merge while they stay under
-# this gap, the number left is the one shown. Higher: fewer colours (0.20 merged
-# neighbouring clothes in the trial), lower: more.
-auto_radius = 0.15
+# From 1 to max colours, one more colour is kept while it reduces the gap between the image
+# and its reduction by at least this share (0.4: 40 %), the "elbow". Lower: more colours.
+auto_gain = 0.4
+# "Auto": under this ratio, two neighbouring colours of one gradient are joined.
+#
+# Gap of the real pixels on either side of their border, relative to that of their colours:
+# in the trial, 0.34 between the bands of a sky, 0.42 and more at real edges.
+auto_soft = 0.38
+# "Auto": side of the image analysed to find the number of colours (pixels).
+auto_side = 200
 # Ambiguous pixels (blacks, shadows) joined to the colour of their surroundings.
 #
 # A pixel is sure when its gap to its colour is at most this share of the gap to the second

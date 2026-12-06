@@ -193,6 +193,31 @@ the costliest group gets a second centre), large masses split first; the two oth
 stayed stuck with one centre on each light colour. Then for every step of the large
 colours, chosen by hand too (same feedback: reducing, the jumper and the background, both
 dark, fell into one brown); cached palettes (`extract`) do not change.
+**"Auto": the elbow and gradients** (`auto_colours`, `auto_count`, `merge_soft`,
+2026-12-06). Merging by colour alone (`merge_colours`, above) failed on a dark Greycard
+render of the user's: the navy jumper and the yellow background were only 0.152 apart, and
+linked by their shadows (an intermediate black 0.06 from one, 0.09 from the other), the
+merge chained through it. No colour threshold kept them apart without breaking something
+else; the silhouette score, tried too, preferred 2 colours (dark / light) for any portrait.
+Two rules, with no colour threshold:
+
+1. **The elbow**: from 1 to `max` colours (`posterize_shaded` on the image reduced to
+   `auto_side`), one more colour is kept while it reduces the mean gap between the image
+   and its reduction by at least `auto_gain` (40 %). A large mass of two hues costs a lot
+   until it is split: at a fixed 4 colours, the reduction already separated jumper and
+   background. Measured gains: portraits 55–65 % up to 3, then 25–30 %.
+2. **Gradients**: a gradient keeps "paying" for each colour (sky: 61, 65, 48 %). Two
+   neighbouring colours are joined if they blend: on either side of their border, the real
+   pixels **2 % of the long side away** (right at the border they always look alike, even
+   at a real edge: 0.22–0.26 at 3 colours) differ by less than `auto_soft` (0.38) times
+   their colours' gap, along a real border (at least a quarter of the long side: a face
+   brushing a jumper over 60 pixels does not count). Measured: sky bands 0.34; real edges
+   0.42 (brown wall and knitted jumper) to 0.87.
+
+Result on the seven trial photos: 3 colours for portraits (on the dark render, navy, yellow
+and pink finally apart), 3 for the blue background and orange face, the sky in two blues
+and its silhouette.
+
 **Ambiguous pixels** (`settle_ambiguous`, the user's idea, 2026-12-06: the dark, vignetted
 edge of a yellow background took the jumper's navy; surrounded by yellow, it should lean
 yellow): a pixel is sure when its gap to its colour is at most

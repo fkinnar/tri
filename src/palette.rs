@@ -1812,6 +1812,197 @@ pub fn settle_ambiguous(
     )
 }
 
+/// Le **nombre de couleurs que la photo demande** (« Auto », idée de l'utilisateur,
+/// 06/12/2026), et l'image réduite à lui. Deux règles, sans seuil de couleur :
+///
+/// 1. **Le coude** : de 1 à `max` couleurs ([`posterize_shaded`], sur l'image réduite à
+///    `side`), on garde le premier nombre au-delà duquel une couleur de plus ne réduit plus
+///    l'écart entre l'image et sa réduction d'au moins `gain` (part, 0,4 : 40 %). Une
+///    grande masse de deux teintes proches (un pull bleu nuit sur un fond jaune foncé, à
+///    0,15 l'un de l'autre et reliés par leurs ombres) coûte cher tant qu'elle n'est pas
+///    coupée : le coude la coupe, là où une fusion par la couleur les réunissait.
+/// 2. **Les dégradés** : deux couleurs voisines qui se fondent l'une dans l'autre (de part
+///    et d'autre de leur frontière, les vrais pixels diffèrent de moins de `soft` fois
+///    l'écart de leurs couleurs : 0,3 ; 0,17 à 0,21 entre les bandes d'un ciel, 0,35 et
+///    plus aux vrais bords d'un portrait) sont fusionnées : un ciel reste un ciel.
+pub fn auto_colours(
+    image: &Bitmap,
+    max: usize,
+    settings: &PaletteSettings,
+    gain: f32,
+    soft: f32,
+    side: u32,
+) -> (Bitmap, Vec<Swatch>) {
+    let k = auto_count(image, max, settings, gain, side);
+    let (posterized, swatches) = posterize_shaded(image, k, settings);
+    merge_soft(image, &posterized, &swatches, soft)
+}
+
+/// Règle 1 d'[`auto_colours`] seule : le nombre de couleurs au coude.
+pub fn auto_count(
+    image: &Bitmap,
+    max: usize,
+    settings: &PaletteSettings,
+    gain: f32,
+    side: u32,
+) -> usize {
+    let small = image.clone().fit(side.max(16));
+    let pixels: Vec<[f32; 3]> = small
+        .data
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|&p| to_shade(working_to_oklab(p)))
+        .collect();
+    let error = |swatches: &[Swatch]| -> f64 {
+        let centres: Vec<[f32; 3]> = swatches.iter().map(|s| to_shade(s.oklab)).collect();
+        pixels
+            .iter()
+            .map(|&p| f64::from(oklab_distance(p, centres[nearest(&centres, p)]).powi(2)))
+            .sum::<f64>()
+            / pixels.len().max(1) as f64
+    };
+    let max = max.clamp(1, 16);
+    let mut k = 1;
+    let mut previous = error(&posterize_shaded(&small, 1, settings).1);
+    for next in 2..=max {
+        let now = error(&posterize_shaded(&small, next, settings).1);
+        if previous <= 0.0 || 1.0 - now / previous < f64::from(gain) {
+            break;
+        }
+        k = next;
+        previous = now;
+    }
+    k
+}
+
+/// Les couleurs voisines qui se fondent l'une dans l'autre fusionnées ([`auto_colours`],
+/// règle 2) : pour chaque couple qui se touche (4-voisins), l'écart moyen des vrais pixels
+/// de part et d'autre de la frontière, rapporté à l'écart de leurs couleurs
+/// ([`shade_distance`]) ; sous `soft`, fusionnés (moyenne pondérée par les parts).
+pub fn merge_soft(
+    image: &Bitmap,
+    posterized: &Bitmap,
+    swatches: &[Swatch],
+    soft: f32,
+) -> (Bitmap, Vec<Swatch>) {
+    let (w, h) = (posterized.width as usize, posterized.height as usize);
+    let n = w * h;
+    let m = swatches.len();
+    if m < 2 || image.data.len() < n * 3 || posterized.data.len() < n * 3 {
+        return (posterized.clone(), swatches.to_vec());
+    }
+    let index: std::collections::HashMap<[u8; 3], usize> = swatches
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.working(), i))
+        .collect();
+    let labels: Vec<Option<usize>> = posterized.data[..n * 3]
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|p| index.get(p).copied())
+        .collect();
+    let mut memo: std::collections::HashMap<[u8; 3], [f32; 3]> = std::collections::HashMap::new();
+    let real: Vec<[f32; 3]> = image.data[..n * 3]
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|&p| *memo.entry(p).or_insert_with(|| working_to_oklab(p)))
+        .collect();
+    // De part et d'autre de chaque frontière, les vrais pixels à `reach` de distance (2 %
+    // du grand côté) : juste à la frontière, ils se ressemblent toujours (elle passe entre
+    // deux couleurs voisines), même sur un vrai bord ; un peu plus loin, ceux d'un dégradé
+    // restent proches, ceux d'un bord (même doux) diffèrent.
+    let reach = (w.max(h) / 50).max(2);
+    let mut count = vec![0usize; m * m];
+    let mut sum = vec![0.0f64; m * m];
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            let pairs = [
+                (x + 1 < w).then(|| (i + 1, x >= reach && x + 1 + reach < w, 1)),
+                (y + 1 < h).then(|| (i + w, y >= reach && y + 1 + reach < h, w)),
+            ];
+            for (j, inside, step) in pairs.into_iter().flatten() {
+                if let (Some(a), Some(b)) = (labels[i], labels[j])
+                    && a != b
+                    && inside
+                {
+                    let (a, b) = (a.min(b), a.max(b));
+                    count[a * m + b] += 1;
+                    let (before, after) = (i - reach * step, j + reach * step);
+                    sum[a * m + b] += f64::from(shade_distance(real[before], real[after]));
+                }
+            }
+        }
+    }
+    // Les couples qui se fondent, réunis : sur une vraie frontière (un quart du grand côté
+    // au moins), pas un contact de quelques pixels (un visage qui effleure un pull).
+    let mut group: Vec<usize> = (0..m).collect();
+    fn root(group: &mut [usize], mut i: usize) -> usize {
+        while group[i] != i {
+            group[i] = group[group[i]];
+            i = group[i];
+        }
+        i
+    }
+    let least = (w.max(h) / 4).max(4);
+    for a in 0..m {
+        for b in a + 1..m {
+            let c = count[a * m + b];
+            if c < least {
+                continue;
+            }
+            let gap = f64::from(shade_distance(swatches[a].oklab, swatches[b].oklab));
+            if gap > 0.0 && sum[a * m + b] / (c as f64) < f64::from(soft) * gap {
+                let (ra, rb) = (root(&mut group, a), root(&mut group, b));
+                group[rb] = ra;
+            }
+        }
+    }
+    let roots: Vec<usize> = (0..m).map(|i| root(&mut group, i)).collect();
+    let mut merged: Vec<(usize, Swatch)> = Vec::new();
+    for (i, s) in swatches.iter().enumerate() {
+        match merged.iter_mut().find(|(r, _)| *r == roots[i]) {
+            Some((_, g)) => {
+                let share = (g.share + s.share).max(f32::EPSILON);
+                g.oklab =
+                    std::array::from_fn(|c| (g.oklab[c] * g.share + s.oklab[c] * s.share) / share);
+                g.share += s.share;
+            }
+            None => merged.push((roots[i], *s)),
+        }
+    }
+    if merged.len() == m {
+        return (posterized.clone(), swatches.to_vec());
+    }
+    let colour_of: Vec<[u8; 3]> = (0..m)
+        .map(|i| {
+            merged
+                .iter()
+                .find(|(r, _)| *r == roots[i])
+                .map_or(swatches[i].working(), |(_, g)| g.working())
+        })
+        .collect();
+    let mut data = posterized.data[..n * 3].to_vec();
+    for (px, l) in data.as_chunks_mut::<3>().0.iter_mut().zip(&labels) {
+        if let Some(l) = l {
+            *px = colour_of[*l];
+        }
+    }
+    let mut out: Vec<Swatch> = merged.into_iter().map(|(_, s)| s).collect();
+    out.sort_by(|a, b| b.share.total_cmp(&a.share));
+    (
+        Bitmap {
+            width: posterized.width,
+            height: posterized.height,
+            data,
+        },
+        out,
+    )
+}
+
 /// Couleurs **au nombre trouvé** (idée de l'utilisateur, 06/12/2026 : que les couleurs
 /// franchement différentes restent à part, et les couleurs proches se rejoignent) :
 /// `bitmap`, une image postérisée aux couleurs `swatches` ([`Swatch::working`]), dont les
@@ -2225,6 +2416,33 @@ mod tests {
         assert!(apart(&shaded), "ombres : bleu nuit et jaune séparés {sw:?}");
         let (plain, _) = posterize(&bitmap, 4, &settings);
         assert!(!apart(&plain), "OKLab : ensemble (le cas corrigé)");
+    }
+
+    #[test]
+    fn auto_keeps_a_gradient_whole_and_a_real_edge_apart() {
+        // Idée du 06/12/2026 : un ciel en dégradé reste un ciel (ses bandes se fondent),
+        // une silhouette sombre devant reste à part (vrai bord).
+        let (w, h) = (240u32, 160u32);
+        let mut data = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                if y > 110 && (60..180).contains(&x) {
+                    data.extend_from_slice(&[25, 20, 18]);
+                } else {
+                    let t = y as f32 / h as f32;
+                    let mix = |a: f32, b: f32| (a + (b - a) * t) as u8;
+                    data.extend_from_slice(&[mix(10.0, 40.0), mix(60.0, 120.0), mix(110.0, 190.0)]);
+                }
+            }
+        }
+        let image = Bitmap {
+            width: w,
+            height: h,
+            data,
+        };
+        let settings = PaletteSettings::default();
+        let (_, swatches) = auto_colours(&image, 8, &settings, 0.4, 0.38, 200);
+        assert_eq!(swatches.len(), 2, "{swatches:?}");
     }
 
     #[test]

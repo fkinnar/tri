@@ -94,6 +94,174 @@ fn main() -> AnyResult<()> {
     let stem = input.file_stem().unwrap_or_default().to_string_lossy();
     let image = load(&input)?.fit(side);
     save(&image, &dir.join(format!("{stem}-orig.png")))?;
+    // `--linkage` : fusion « complète » (toutes les couleurs d'origine proches) face à la
+    // fusion de moyenne à moyenne, et `--silhouette` : le nombre de couleurs aux groupes
+    // les plus nets, de 2 à `k`, sans seuil.
+    if args.iter().any(|a| a == "--linkage") {
+        let settings = PaletteSettings::default();
+        let (_, sw) = palette::posterize_shaded(&image, k, &settings);
+        for radius in &radii {
+            let groups = complete_linkage(&sw, *radius);
+            println!(
+                "  complète {radius:.3} → {} : {}",
+                groups.len(),
+                hexes(&groups)
+            );
+        }
+    }
+    if args.iter().any(|a| a == "--silhouette") {
+        let settings = PaletteSettings::default();
+        let pixels: Vec<[f32; 3]> = image
+            .clone()
+            .fit(160)
+            .data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|&p| palette::working_to_oklab(p))
+            .collect();
+        for kk in 2..=k {
+            let (_, sw) = palette::posterize_shaded(&image, kk, &settings);
+            let s = silhouette(&pixels, &sw);
+            println!("  silhouette k={kk} : {s:.3}  {}", hexes(&sw));
+        }
+    }
+    // `--borders` : pour chaque couple de couleurs qui se touchent, l'écart moyen des
+    // vrais pixels de part et d'autre de la frontière, rapporté à l'écart des couleurs.
+    if args.iter().any(|a| a == "--borders") {
+        let settings = PaletteSettings::default();
+        let (post, sw) = palette::posterize_shaded(&image, k, &settings);
+        let index: std::collections::HashMap<[u8; 3], usize> = sw
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.working(), i))
+            .collect();
+        let (w, h) = (image.width as usize, image.height as usize);
+        let label: Vec<usize> = post
+            .data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|p| index[p])
+            .collect();
+        let lab: Vec<[f32; 3]> = image
+            .data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|&p| palette::working_to_oklab(p))
+            .collect();
+        let m = sw.len();
+        let mut count = vec![0usize; m * m];
+        let mut sum = vec![0.0f64; m * m];
+        for y in 0..h {
+            for x in 0..w {
+                let i = y * w + x;
+                for j in [(x + 1 < w).then(|| i + 1), (y + 1 < h).then(|| i + w)]
+                    .into_iter()
+                    .flatten()
+                {
+                    let (a, b) = (label[i], label[j]);
+                    if a != b {
+                        let (a, b) = (a.min(b), a.max(b));
+                        count[a * m + b] += 1;
+                        let r = (w.max(h) / 50).max(2);
+                        let step = if j == i + 1 { 1 } else { w };
+                        let ok = if step == 1 {
+                            x >= r && x + 1 + r < w
+                        } else {
+                            y >= r && y + 1 + r < h
+                        };
+                        if !ok {
+                            count[a * m + b] -= 1;
+                            continue;
+                        }
+                        sum[a * m + b] += f64::from(palette::shade_distance(
+                            lab[i - r * step],
+                            lab[j + r * step],
+                        ));
+                    }
+                }
+            }
+        }
+        for a in 0..m {
+            for b in a + 1..m {
+                let c = count[a * m + b];
+                if c < 20 {
+                    continue;
+                }
+                let d = palette::shade_distance(sw[a].oklab, sw[b].oklab);
+                let step = sum[a * m + b] / c as f64;
+                println!(
+                    "  {} | {} : écart {d:.3}, bord {step:.3}, rapport {:.2}, {c} px",
+                    hexes(&[sw[a]]),
+                    hexes(&[sw[b]]),
+                    step / f64::from(d)
+                );
+            }
+        }
+        return Ok(());
+    }
+    // `--perceived` : « Auto » sur les couleurs perçues.
+    if args.iter().any(|a| a == "--perceived") {
+        let settings = PaletteSettings::default();
+        let (post, sw) = palette::posterize_with(&image, k, &settings, true);
+        println!("  perçues k={k} : {}", hexes(&sw));
+        for radius in &radii {
+            let (_, merged) = palette::merge_colours(&post, &sw, *radius);
+            println!(
+                "  perçues {radius:.3} → {} : {}",
+                merged.len(),
+                hexes(&merged)
+            );
+        }
+        return Ok(());
+    }
+    // `--elbow` : l'écart moyen (ombres) entre l'image et sa réduction, de 1 à `k` couleurs.
+    if args.iter().any(|a| a == "--elbow") {
+        let settings = PaletteSettings::default();
+        let pixels: Vec<[f32; 3]> = image
+            .clone()
+            .fit(200)
+            .data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|&p| palette::working_to_oklab(p))
+            .collect();
+        let mut previous = None;
+        for kk in 1..=k {
+            let (_, sw) = palette::posterize_shaded(&image, kk, &settings);
+            let sse: f64 = pixels
+                .iter()
+                .map(|&p| {
+                    sw.iter()
+                        .map(|s| f64::from(palette::shade_distance(p, s.oklab)).powi(2))
+                        .fold(f64::INFINITY, f64::min)
+                })
+                .sum::<f64>()
+                / pixels.len() as f64;
+            let gain = previous.map_or(0.0, |p: f64| 1.0 - sse / p);
+            println!(
+                "  k={kk} : erreur {sse:.5}, gain {:.0} %  {}",
+                gain * 100.0,
+                hexes(&sw)
+            );
+            previous = Some(sse);
+        }
+        return Ok(());
+    }
+    // `--auto` : la règle d'« Auto » (coude puis dégradés), masses ensuite.
+    if args.iter().any(|a| a == "--auto") {
+        let settings = PaletteSettings::default();
+        let (post, sw) = palette::auto_colours(&image, k, &settings, 0.4, 0.38, 200);
+        let (post, sw) = palette::settle_ambiguous(&image, &post, &sw, 0.5);
+        let (out, sw) = palette::masses(&post, &sw, AREA, SMOOTH);
+        println!("  auto → {} : {}", sw.len(), hexes(&sw));
+        save(&out, &dir.join(format!("{stem}-auto-colour.png")))?;
+        save(&grey(&out, &sw), &dir.join(format!("{stem}-auto-grey.png")))?;
+        return Ok(());
+    }
     // `--compare 3,4,8` : la réduction manuelle (OKLab) face à celle d'« Auto » (ombres).
     if let Some(list) = flag("--compare") {
         let settings = PaletteSettings::default();
@@ -138,4 +306,65 @@ fn main() -> AnyResult<()> {
         save(&out, &dir.join(format!("{name}-colour.png")))?;
     }
     Ok(())
+}
+
+/// Fusion « complète » : deux groupes ne fusionnent que si toutes leurs couleurs
+/// d'origine sont à moins de `radius` les unes des autres.
+fn complete_linkage(swatches: &[Swatch], radius: f32) -> Vec<Swatch> {
+    let mut groups: Vec<Vec<usize>> = (0..swatches.len()).map(|i| vec![i]).collect();
+    loop {
+        let mut best: Option<(f32, usize, usize)> = None;
+        for i in 0..groups.len() {
+            for j in i + 1..groups.len() {
+                let d = groups[i]
+                    .iter()
+                    .flat_map(|&a| groups[j].iter().map(move |&b| (a, b)))
+                    .map(|(a, b)| palette::shade_distance(swatches[a].oklab, swatches[b].oklab))
+                    .fold(0.0f32, f32::max);
+                if d < radius && best.is_none_or(|b| d < b.0) {
+                    best = Some((d, i, j));
+                }
+            }
+        }
+        let Some((_, i, j)) = best else { break };
+        let g = groups.remove(j);
+        groups[i].extend(g);
+    }
+    let mut out: Vec<Swatch> = groups
+        .iter()
+        .map(|g| {
+            let share: f32 = g.iter().map(|&i| swatches[i].share).sum();
+            Swatch {
+                oklab: std::array::from_fn(|c| {
+                    g.iter()
+                        .map(|&i| swatches[i].oklab[c] * swatches[i].share)
+                        .sum::<f32>()
+                        / share
+                }),
+                share,
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| b.share.total_cmp(&a.share));
+    out
+}
+
+/// Silhouette simplifiée (aux centres) des pixels répartis entre `swatches`, en écarts
+/// des ombres : 1 groupes nets, 0 confus.
+fn silhouette(pixels: &[[f32; 3]], swatches: &[Swatch]) -> f32 {
+    let mut total = 0.0;
+    for &p in pixels {
+        let mut d: Vec<f32> = swatches
+            .iter()
+            .map(|s| palette::shade_distance(p, s.oklab))
+            .collect();
+        d.sort_by(f32::total_cmp);
+        let (a, b) = (d[0], d[1]);
+        total += if a.max(b) > 0.0 {
+            (b - a) / a.max(b)
+        } else {
+            0.0
+        };
+    }
+    total / pixels.len() as f32
 }

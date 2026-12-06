@@ -1637,12 +1637,19 @@ masses_smooth_max = 0.02
 masses_lightness = 1.0
 # Mode « masses » : bout du curseur de la clarté.
 masses_lightness_max = 4.0
-# « Auto » : écart sous lequel deux couleurs sont fusionnées.
+# « Auto » : gain minimal d'une couleur de plus (part).
 #
-# Distance OKLab ; on part de max couleurs, les deux plus proches fusionnent tant qu'elles
-# restent sous cet écart, le nombre restant est celui affiché. Plus haut : moins de
-# couleurs (0,20 confondait des vêtements voisins à l'essai), plus bas : plus.
-auto_radius = 0.15
+# De 1 à max couleurs, une couleur de plus est gardée tant qu'elle réduit l'écart entre
+# l'image et sa réduction d'au moins cette part (0,4 : 40 %), le « coude ». Plus bas : plus
+# de couleurs.
+auto_gain = 0.4
+# « Auto » : sous ce rapport, deux couleurs voisines d'un même dégradé sont réunies.
+#
+# Écart des vrais pixels de part et d'autre de leur frontière, rapporté à celui de leurs
+# couleurs : à l'essai, 0,34 entre les bandes d'un ciel, 0,42 et plus aux vrais bords.
+auto_soft = 0.38
+# « Auto » : côté de l'image analysée pour trouver le nombre de couleurs (pixels).
+auto_side = 200
 # Pixels ambigus (noirs, ombres) rattachés à la couleur de leur voisinage.
 #
 # Un pixel est sûr quand l'écart à sa couleur est au plus cette part de l'écart à la

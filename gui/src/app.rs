@@ -822,12 +822,18 @@ type PaletteViewKey = (
 );
 
 /// Cran des couleurs en grand : un nombre choisi (0 l'image, 1 la moyenne), ou « Auto »
-/// (idée du 06/12/2026) : de `max` couleurs, les proches fusionnées sous `radius`
-/// (`f32::to_bits`, pour servir de clé ; `palette::merge_colours`).
+/// (idée du 06/12/2026) : le nombre au coude jusqu'à `max` (`gain`, analyse à `side`), puis
+/// les couleurs qui se fondent réunies (`soft`) ; `f32::to_bits`, pour servir de clé
+/// (`palette::auto_count`, `palette::merge_soft`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum ColourStep {
     Count(usize),
-    Auto { max: usize, radius: u32 },
+    Auto {
+        max: usize,
+        gain: u32,
+        soft: u32,
+        side: u32,
+    },
 }
 
 /// Mode « masses » d'une image au cran choisi : aire minimale, lissage et poids de la
@@ -2478,16 +2484,25 @@ fn posterized_image(
     masses: Masses,
     settle: f32,
 ) -> (egui::ColorImage, Vec<tri::palette::Swatch>) {
-    // « Auto » : le plus de couleurs, puis les proches fusionnées.
-    let (k, merge) = match step {
-        ColourStep::Count(k) => (k, None),
-        ColourStep::Auto { max, radius } => (max.max(2), Some(f32::from_bits(radius))),
-    };
     // Mode « masses » : son poids de la clarté pour répartir l'image en couleurs.
     let mut settings = *settings;
     if let Some((_, _, lightness)) = masses {
         settings.posterize_lightness = f32::from_bits(lightness);
     }
+    // « Auto » : le nombre de couleurs que la photo demande (au coude), puis les couleurs
+    // d'un même dégradé réunies.
+    let (k, soft) = match step {
+        ColourStep::Count(k) => (k, None),
+        ColourStep::Auto {
+            max,
+            gain,
+            soft,
+            side,
+        } => (
+            tri::palette::auto_count(&image, max, &settings, f32::from_bits(gain), side),
+            Some(f32::from_bits(soft)),
+        ),
+    };
     let (mut bitmap, mut swatches) = if k == 0 && !perceived {
         (image.clone(), Vec::new())
     } else if !perceived {
@@ -2498,8 +2513,10 @@ fn posterized_image(
     } else {
         tri::palette::posterize_with(&image, k, &settings, perceived)
     };
-    if let Some(radius) = merge {
-        (bitmap, swatches) = tri::palette::merge_colours(&bitmap, &swatches, radius);
+    if let Some(soft) = soft
+        && !perceived
+    {
+        (bitmap, swatches) = tri::palette::merge_soft(&image, &bitmap, &swatches, soft);
     }
     // Les pixels ambigus (noirs, ombres, vignetage) rattachés à leur voisinage (idée du
     // 06/12/2026 : le bord sombre d'un fond jaune prenait le bleu du pull).
@@ -25014,7 +25031,9 @@ impl TriApp {
         if self.palette_view_auto {
             ColourStep::Auto {
                 max: self.gui.palette_view.max.clamp(2, 16),
-                radius: self.gui.palette_view.auto_radius.to_bits(),
+                gain: self.gui.palette_view.auto_gain.to_bits(),
+                soft: self.gui.palette_view.auto_soft.to_bits(),
+                side: self.gui.palette_view.auto_side,
             }
         } else {
             ColourStep::Count(self.palette_view_k)
@@ -38121,15 +38140,17 @@ mod tests {
 
     #[test]
     fn auto_finds_the_number_of_colours_from_the_photo() {
-        // Idée du 06/12/2026 : deux bleus voisins et un orange, « Auto » en trouve 2 ; un
-        // cran choisi au clavier la retire.
+        // Idée du 06/12/2026 : un dégradé de bleu et un orange, « Auto » en trouve 2 (le
+        // dégradé reste un) ; un cran choisi au clavier la retire.
         use tri::palette::SourceKind;
-        let bands = image::RgbImage::from_fn(60, 40, |x, _| {
-            image::Rgb(match x {
-                0..20 => [30, 60, 160],
-                20..40 => [40, 72, 178],
-                _ => [220, 120, 40],
-            })
+        let bands = image::RgbImage::from_fn(240, 160, |x, _| {
+            if x < 160 {
+                let t = x as f32 / 160.0;
+                let mix = |a: f32, b: f32| (a + (b - a) * t) as u8;
+                image::Rgb([mix(20.0, 70.0), mix(50.0, 110.0), mix(130.0, 210.0)])
+            } else {
+                image::Rgb([220, 120, 40])
+            }
         });
         let (mut h, _dir) = harness_images(vec![("bands.jpg", bands)]);
         h.run_steps(3);
