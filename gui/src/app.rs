@@ -32234,7 +32234,16 @@ impl eframe::App for TriApp {
                 self.crop_action(action);
             }
         } else if self.rating_bar && !self.focus_mode && self.error.is_none() {
-            egui::Panel::bottom("rating").show(ui, |ui| {
+            // Un panneau par mode, comme celui des tâches : egui donne à un panneau la
+            // hauteur mesurée à l'image d'avant, et la barre, sur deux lignes en grille et
+            // une en plein écran, gardait un instant celle de l'autre mode (retour du
+            // 06/12/2026 : elle clignotait en passant en plein écran).
+            let id = match self.mode {
+                Mode::Grid => "rating",
+                Mode::View => "rating-view",
+                Mode::Compare => "rating-compare",
+            };
+            egui::Panel::bottom(id).show(ui, |ui| {
                 bar_texts(ui);
                 self.rating_bar(ui);
                 hand_over_clickable(ui);
