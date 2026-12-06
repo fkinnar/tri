@@ -1052,6 +1052,10 @@ leader = ""
 # Maximum delay between two keys of a sequence (ms), like vim's timeoutlen: "gg"
 # (first image, vim set) must be typed within this delay.
 key_sequence_timeout_ms = 1000
+# Repeat delay (ms): after <leader> c l (stronger masses smoothing), "l" alone goes on while
+# typed within this delay, restarted at each press (like tmux's repeat-time); likewise "L"
+# for weaker. Any other key leaves it.
+key_repeat_timeout_ms = 1500
 # Key that is both a shortcut and the start of another (in vim, y copies, y ) the stack):
 # how long to wait for the rest (ms) before acting alone.
 key_ambiguous_timeout_ms = 300
@@ -1601,22 +1605,44 @@ side = 420.0
 # A step already seen (same photo, same number of colours, perceived or not) comes back
 # without being computed again; the oldest go.
 cache = 64
-# "Masses" mode: minimum size of a patch, as a share of the image (slider start).
-#
-# A smaller patch takes the colour of the mass around it: a clear map of the photo, for
-# composition, without the details.
-masses_area = 0.005
-# "Masses" mode: end of the minimum size slider.
-masses_area_max = 0.05
 # "Masses" mode: edge smoothing, radius as a share of the long side (slider start).
+#
+# The slider next to "Masses", when "Auto" is unticked. Ticked (at first), the strongest
+# smoothing up to masses_smooth_max that keeps every colour.
 masses_smooth = 0.004
-# "Masses" mode: end of the smoothing slider.
+# "Masses" mode: end of the smoothing slider, and strongest smoothing tried in "Auto".
 masses_smooth_max = 0.02
-# "Masses" mode: weight of lightness against hue (slider start; see [colours]
-# posterize_lightness).
+# "Masses" mode: smoothing step from the keyboard (<leader> c l stronger, c L weaker).
+masses_smooth_step = 0.002
+# "Masses" mode: minimum size of a patch, times the smoothing (share of the image).
+#
+# A smaller patch takes the colour of the mass around it. It follows the smoothing rather
+# than a slider of its own (feedback of 2026-12-06: not intuitive); 1.25 gives the former
+# starting values (0.005 for a smoothing of 0.004).
+masses_area_per_smooth = 1.25
+# "Masses" mode: weight of lightness against hue (see [colours] posterize_lightness).
 masses_lightness = 1.0
-# "Masses" mode: end of the lightness slider.
-masses_lightness_max = 4.0
+# "Masses" mode, "Auto": side of the image where the smoothing is searched (pixels).
+masses_auto_side = 400
+# "Auto": minimum gain of one more colour (share).
+#
+# From 1 to max colours, one more colour is kept while it reduces the gap between the image
+# and its reduction by at least this share (0.4: 40 %), the "elbow". Lower: more colours.
+auto_gain = 0.4
+# "Auto": under this ratio, two neighbouring colours of one gradient are joined.
+#
+# Gap of the real pixels on either side of their border, relative to that of their colours:
+# in the trial, 0.34 between the bands of a sky, 0.42 and more at real edges.
+auto_soft = 0.38
+# "Auto": side of the image analysed to find the number of colours (pixels).
+auto_side = 200
+# Ambiguous pixels (blacks, shadows) joined to the colour of their surroundings.
+#
+# A pixel is sure when its gap to its colour is at most this share of the gap to the second
+# one; the others take one of their two colours from the nearby sure areas (the vignetted
+# edge of a yellow background stays yellow rather than taking a jumper's blue). Lower: more
+# pixels follow their surroundings; 1: none.
+settle_ratio = 0.5
 
 [gui.position]
 # "Photo 12 / 94" marker at each image change: how long it shows.

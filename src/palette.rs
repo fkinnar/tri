@@ -1031,6 +1031,61 @@ fn cluster_best(
     if cost(&b) < cost(&a) { b } else { a }
 }
 
+/// [`cluster_best`] avec un troisième départ, par découpages ([`split_centres`]), le
+/// meilleur des trois gardé : pour « Auto » (retour du 06/12/2026 : 90 % de sombres de deux
+/// teintes et quelques clairs variés, les deux départs mettaient un centre sur chaque
+/// clair et laissaient les sombres ensemble, coincés là).
+fn cluster_best_split(samples: &[[f32; 3]], k: usize, iterations: u32) -> Vec<[f32; 3]> {
+    let cost = |centres: &[[f32; 3]]| -> f64 {
+        samples
+            .iter()
+            .map(|p| f64::from(oklab_distance(*p, centres[nearest(centres, *p)]).powi(2)))
+            .sum()
+    };
+    let best = cluster_best(samples, None, k, iterations);
+    let split = split_centres(samples, k, iterations);
+    if split.len() == k && cost(&split) < cost(&best) {
+        split
+    } else {
+        best
+    }
+}
+
+/// Départ par découpages : un centre (la moyenne), puis tant qu'il en manque, le groupe
+/// qui coûte le plus (somme des carrés des écarts) reçoit un second centre, son point le
+/// plus éloigné, et les k-moyennes reprennent. Les grandes masses sont coupées d'abord.
+fn split_centres(samples: &[[f32; 3]], k: usize, iterations: u32) -> Vec<[f32; 3]> {
+    let n = samples.len() as f32;
+    if samples.is_empty() {
+        return Vec::new();
+    }
+    let mean = samples.iter().fold([0.0f32; 3], |m, p| {
+        [m[0] + p[0] / n, m[1] + p[1] / n, m[2] + p[2] / n]
+    });
+    let mut centres = vec![mean];
+    while centres.len() < k {
+        let members: Vec<usize> = samples.iter().map(|p| nearest(&centres, *p)).collect();
+        let mut cost = vec![0.0f64; centres.len()];
+        let mut far = vec![(0.0f32, None::<usize>); centres.len()];
+        for (i, (&m, p)) in members.iter().zip(samples).enumerate() {
+            let d = oklab_distance(*p, centres[m]);
+            cost[m] += f64::from(d * d);
+            if d > far[m].0 {
+                far[m] = (d, Some(i));
+            }
+        }
+        let worst = (0..centres.len())
+            .max_by(|&a, &b| cost[a].total_cmp(&cost[b]))
+            .unwrap_or(0);
+        let Some(i) = far[worst].1 else {
+            break;
+        };
+        centres.push(samples[i]);
+        centres = cluster_from(samples, None, centres, iterations).0;
+    }
+    centres
+}
+
 /// Centres de départ éloignés : le point le plus sombre, puis à chaque fois le point le
 /// plus loin des centres déjà pris (sans hasard).
 fn spread_centres(samples: &[[f32; 3]], k: usize) -> Vec<[f32; 3]> {
@@ -1132,6 +1187,41 @@ pub fn posterize_with(
     if perceived {
         return posterize_perceived(bitmap, k, settings);
     }
+    posterize_in(bitmap, k, settings, false)
+}
+
+/// [`posterize`], les couleurs choisies **comme l'œil les voit dans les ombres**
+/// ([`shade_distance`] : teintes rapportées à la clarté), pour « Auto » (retour du
+/// 06/12/2026 : sur une photo sombre, un pull bleu nuit et un fond jaune foncé tombaient
+/// dans la même couleur dès ce choix, les 8 couleurs dépensées sur le visage).
+pub fn posterize_shaded(
+    bitmap: &Bitmap,
+    k: usize,
+    settings: &PaletteSettings,
+) -> (Bitmap, Vec<Swatch>) {
+    posterize_in(bitmap, k, settings, true)
+}
+
+/// OKLab vers l'espace de [`shade_distance`] (`a`, `b` rapportés à la clarté), et retour.
+fn to_shade(p: [f32; 3]) -> [f32; 3] {
+    let k = (0.6 + SHADE_FLOOR) / (p[0].max(0.0) + SHADE_FLOOR);
+    [p[0], p[1] * k, p[2] * k]
+}
+
+fn from_shade(p: [f32; 3]) -> [f32; 3] {
+    let k = (0.6 + SHADE_FLOOR) / (p[0].max(0.0) + SHADE_FLOOR);
+    [p[0], p[1] / k, p[2] / k]
+}
+
+/// [`posterize_with`] hors couleurs perçues, dans l'espace des ombres avec `shade`.
+fn posterize_in(
+    bitmap: &Bitmap,
+    k: usize,
+    settings: &PaletteSettings,
+    shade: bool,
+) -> (Bitmap, Vec<Swatch>) {
+    let space = |p: [f32; 3]| if shade { to_shade(p) } else { p };
+    let unspace = |p: [f32; 3]| if shade { from_shade(p) } else { p };
     let (w, h) = (bitmap.width, bitmap.height);
     let n = (w * h) as usize;
     let samples = sample(bitmap, settings.side.max(1));
@@ -1143,14 +1233,18 @@ pub fn posterize_with(
     let (up, down) = lightness_scale(settings);
     let scaled = if k <= 1 {
         let m = samples.len() as f32;
-        vec![up.apply(samples.iter().fold([0.0f32; 3], |a, p| {
+        vec![up.apply(space(samples.iter().fold([0.0f32; 3], |a, p| {
             [a[0] + p[0] / m, a[1] + p[1] / m, a[2] + p[2] / m]
-        }))]
+        })))]
     } else {
-        let samples: Vec<[f32; 3]> = samples.iter().map(|&p| up.apply(p)).collect();
-        cluster_best(&samples, None, k.min(16), settings.iterations)
+        let samples: Vec<[f32; 3]> = samples.iter().map(|&p| up.apply(space(p))).collect();
+        if shade {
+            cluster_best_split(&samples, k.min(16), settings.iterations)
+        } else {
+            cluster_best(&samples, None, k.min(16), settings.iterations)
+        }
     };
-    let centres: Vec<[f32; 3]> = scaled.iter().map(|&c| down.apply(c)).collect();
+    let centres: Vec<[f32; 3]> = scaled.iter().map(|&c| unspace(down.apply(c))).collect();
     let centres = steady_colours(centres, settings, || {
         cluster_best(&samples, None, k.min(16), settings.iterations)
     });
@@ -1166,7 +1260,7 @@ pub fn posterize_with(
     for &rgb in bitmap.data[..n * 3].as_chunks::<3>().0 {
         let i = *memo
             .entry(rgb)
-            .or_insert_with(|| nearest(&scaled, up.apply(working_to_oklab(rgb))) as u8);
+            .or_insert_with(|| nearest(&scaled, up.apply(space(working_to_oklab(rgb)))) as u8);
         counts[i as usize] += 1;
         data.extend_from_slice(&colours[i as usize]);
     }
@@ -1562,6 +1656,491 @@ pub fn masses(
     )
 }
 
+/// Écart de deux couleurs **tel que l'œil le voit aussi dans les ombres** (retour du
+/// 06/12/2026 : un pull bleu nuit et un fond jaune foncé, à 0,05 l'un de l'autre en
+/// OKLab, fusionnaient alors qu'on les voit franchement différents) : l'écart de clarté,
+/// et celui des teintes rapportées à leur clarté (`a` et `b` divisés par `L` +
+/// [`SHADE_FLOOR`], un noir restant neutre), ramené à l'échelle d'OKLab vers le milieu
+/// des clartés. En pleine lumière, à peu près la distance OKLab.
+pub fn shade_distance(x: [f32; 3], y: [f32; 3]) -> f32 {
+    let scale = 0.6 + SHADE_FLOOR;
+    let chroma = |c: [f32; 3]| {
+        let k = scale / (c[0].max(0.0) + SHADE_FLOOR);
+        [c[1] * k, c[2] * k]
+    };
+    let (cx, cy) = (chroma(x), chroma(y));
+    let dl = x[0] - y[0];
+    (dl * dl + (cx[0] - cy[0]).powi(2) + (cx[1] - cy[1]).powi(2)).sqrt()
+}
+
+/// Clarté ajoutée sous la division de [`shade_distance`] : sans elle, le bruit des noirs
+/// profonds (a et b presque nuls, L aussi) passerait pour des couleurs vives.
+const SHADE_FLOOR: f32 = 0.1;
+
+/// Les pixels **ambigus** de `posterized` (réduction de `image` aux couleurs `swatches`)
+/// rattachés à leur voisinage (idée de l'utilisateur, 06/12/2026 : le bord sombre d'un fond
+/// jaune, vignetté, prenait le bleu nuit du pull ; entouré de jaune, il devait tirer vers
+/// le jaune). Un pixel est sûr quand sa vraie couleur est nettement plus proche de sa
+/// couleur que de la deuxième ([`shade_distance`] ; écart au plus `ratio` fois le second),
+/// ambigu sinon (noirs, ombres, vignetage). Les couleurs des pixels sûrs se propagent de
+/// proche en proche (4-voisins) dans les pixels ambigus, chacun ne prenant que l'une de
+/// ses deux couleurs les plus proches ; sinon il garde la sienne. Renvoie l'image et ses
+/// couleurs, parts recalculées, les plus présentes d'abord.
+pub fn settle_ambiguous(
+    image: &Bitmap,
+    posterized: &Bitmap,
+    swatches: &[Swatch],
+    ratio: f32,
+) -> (Bitmap, Vec<Swatch>) {
+    let (w, h) = (posterized.width as usize, posterized.height as usize);
+    let n = w * h;
+    if n == 0
+        || swatches.len() < 2
+        || image.width != posterized.width
+        || image.height != posterized.height
+        || image.data.len() < n * 3
+        || posterized.data.len() < n * 3
+    {
+        return (posterized.clone(), swatches.to_vec());
+    }
+    let colours: Vec<[u8; 3]> = swatches.iter().map(Swatch::working).collect();
+    let index: std::collections::HashMap<[u8; 3], u8> = colours
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| (c, i as u8))
+        .collect();
+    let centres: Vec<[f32; 3]> = swatches.iter().map(|s| to_shade(s.oklab)).collect();
+    // Les deux couleurs les plus proches de chaque vraie couleur, et si elle est sûre.
+    let mut memo: std::collections::HashMap<[u8; 3], (u8, u8, bool)> =
+        std::collections::HashMap::new();
+    let mut choice = Vec::with_capacity(n);
+    for &rgb in image.data[..n * 3].as_chunks::<3>().0 {
+        let c = *memo.entry(rgb).or_insert_with(|| {
+            let p = to_shade(working_to_oklab(rgb));
+            let mut d: Vec<(f32, u8)> = centres
+                .iter()
+                .enumerate()
+                .map(|(i, &c)| (oklab_distance(p, c), i as u8))
+                .collect();
+            d.sort_by(|a, b| a.0.total_cmp(&b.0));
+            (d[0].1, d[1].1, d[0].0 <= ratio * d[1].0)
+        });
+        choice.push(c);
+    }
+    const NONE: u8 = u8::MAX;
+    let mut labels: Vec<u8> = posterized.data[..n * 3]
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|rgb| index.get(rgb).copied().unwrap_or(NONE))
+        .collect();
+    // Départ : les pixels sûrs ; les ambigus attendent leur voisinage.
+    let mut queue = std::collections::VecDeque::new();
+    let mut settled = vec![false; n];
+    for i in 0..n {
+        if labels[i] == NONE || choice[i].2 {
+            settled[i] = true;
+            if labels[i] != NONE {
+                queue.push_back(i);
+            }
+        }
+    }
+    // De proche en proche depuis les pixels sûrs ; puis les ambigus que rien n'a
+    // atteints (aucun voisin d'une de leurs deux couleurs) prennent la leur et propagent à
+    // leur tour, en un seul passage.
+    let spread = |queue: &mut std::collections::VecDeque<usize>,
+                  labels: &mut Vec<u8>,
+                  settled: &mut Vec<bool>| {
+        while let Some(i) = queue.pop_front() {
+            let (x, y) = (i % w, i / w);
+            let neighbours = [
+                (x > 0).then(|| i - 1),
+                (x + 1 < w).then(|| i + 1),
+                (y > 0).then(|| i - w),
+                (y + 1 < h).then(|| i + w),
+            ];
+            for j in neighbours.into_iter().flatten() {
+                if settled[j] {
+                    continue;
+                }
+                let (best, second, _) = choice[j];
+                if labels[i] == best || labels[i] == second {
+                    labels[j] = labels[i];
+                    settled[j] = true;
+                    queue.push_back(j);
+                }
+            }
+        }
+    };
+    spread(&mut queue, &mut labels, &mut settled);
+    for i in 0..n {
+        if !settled[i] {
+            labels[i] = choice[i].0;
+            settled[i] = true;
+            queue.push_back(i);
+            spread(&mut queue, &mut labels, &mut settled);
+        }
+    }
+    let mut counts = vec![0usize; colours.len()];
+    let mut data = Vec::with_capacity(n * 3);
+    for (i, &l) in labels.iter().enumerate() {
+        match colours.get(l as usize) {
+            Some(c) => {
+                counts[l as usize] += 1;
+                data.extend_from_slice(c);
+            }
+            None => data.extend_from_slice(&posterized.data[i * 3..i * 3 + 3]),
+        }
+    }
+    let mut out: Vec<Swatch> = swatches
+        .iter()
+        .zip(counts)
+        .filter(|(_, c)| *c > 0)
+        .map(|(s, c)| Swatch {
+            oklab: s.oklab,
+            share: c as f32 / n as f32,
+        })
+        .collect();
+    out.sort_by(|a, b| b.share.total_cmp(&a.share));
+    (
+        Bitmap {
+            width: posterized.width,
+            height: posterized.height,
+            data,
+        },
+        out,
+    )
+}
+
+/// Le **nombre de couleurs que la photo demande** (« Auto », idée de l'utilisateur,
+/// 06/12/2026), et l'image réduite à lui. Deux règles, sans seuil de couleur :
+///
+/// 1. **Le coude** : de 1 à `max` couleurs ([`posterize_shaded`], sur l'image réduite à
+///    `side`), on garde le premier nombre au-delà duquel une couleur de plus ne réduit plus
+///    l'écart entre l'image et sa réduction d'au moins `gain` (part, 0,4 : 40 %). Une
+///    grande masse de deux teintes proches (un pull bleu nuit sur un fond jaune foncé, à
+///    0,15 l'un de l'autre et reliés par leurs ombres) coûte cher tant qu'elle n'est pas
+///    coupée : le coude la coupe, là où une fusion par la couleur les réunissait.
+/// 2. **Les dégradés** : deux couleurs voisines qui se fondent l'une dans l'autre (de part
+///    et d'autre de leur frontière, les vrais pixels diffèrent de moins de `soft` fois
+///    l'écart de leurs couleurs : 0,3 ; 0,17 à 0,21 entre les bandes d'un ciel, 0,35 et
+///    plus aux vrais bords d'un portrait) sont fusionnées : un ciel reste un ciel.
+pub fn auto_colours(
+    image: &Bitmap,
+    max: usize,
+    settings: &PaletteSettings,
+    gain: f32,
+    soft: f32,
+    side: u32,
+) -> (Bitmap, Vec<Swatch>) {
+    let k = auto_count(image, max, settings, gain, side);
+    let (posterized, swatches) = posterize_shaded(image, k, settings);
+    merge_soft(image, &posterized, &swatches, soft)
+}
+
+/// Règle 1 d'[`auto_colours`] seule : le nombre de couleurs au coude.
+pub fn auto_count(
+    image: &Bitmap,
+    max: usize,
+    settings: &PaletteSettings,
+    gain: f32,
+    side: u32,
+) -> usize {
+    let small = image.clone().fit(side.max(16));
+    let pixels: Vec<[f32; 3]> = small
+        .data
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|&p| to_shade(working_to_oklab(p)))
+        .collect();
+    let error = |swatches: &[Swatch]| -> f64 {
+        let centres: Vec<[f32; 3]> = swatches.iter().map(|s| to_shade(s.oklab)).collect();
+        pixels
+            .iter()
+            .map(|&p| f64::from(oklab_distance(p, centres[nearest(&centres, p)]).powi(2)))
+            .sum::<f64>()
+            / pixels.len().max(1) as f64
+    };
+    let max = max.clamp(1, 16);
+    let mut k = 1;
+    let mut previous = error(&posterize_shaded(&small, 1, settings).1);
+    for next in 2..=max {
+        let now = error(&posterize_shaded(&small, next, settings).1);
+        if previous <= 0.0 || 1.0 - now / previous < f64::from(gain) {
+            break;
+        }
+        k = next;
+        previous = now;
+    }
+    k
+}
+
+/// Les couleurs voisines qui se fondent l'une dans l'autre fusionnées ([`auto_colours`],
+/// règle 2) : pour chaque couple qui se touche (4-voisins), l'écart moyen des vrais pixels
+/// de part et d'autre de la frontière, rapporté à l'écart de leurs couleurs
+/// ([`shade_distance`]) ; sous `soft`, fusionnés (moyenne pondérée par les parts).
+pub fn merge_soft(
+    image: &Bitmap,
+    posterized: &Bitmap,
+    swatches: &[Swatch],
+    soft: f32,
+) -> (Bitmap, Vec<Swatch>) {
+    let (w, h) = (posterized.width as usize, posterized.height as usize);
+    let n = w * h;
+    let m = swatches.len();
+    if m < 2 || image.data.len() < n * 3 || posterized.data.len() < n * 3 {
+        return (posterized.clone(), swatches.to_vec());
+    }
+    let index: std::collections::HashMap<[u8; 3], usize> = swatches
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.working(), i))
+        .collect();
+    let labels: Vec<Option<usize>> = posterized.data[..n * 3]
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|p| index.get(p).copied())
+        .collect();
+    let mut memo: std::collections::HashMap<[u8; 3], [f32; 3]> = std::collections::HashMap::new();
+    let real: Vec<[f32; 3]> = image.data[..n * 3]
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|&p| *memo.entry(p).or_insert_with(|| working_to_oklab(p)))
+        .collect();
+    // De part et d'autre de chaque frontière, les vrais pixels à `reach` de distance (2 %
+    // du grand côté) : juste à la frontière, ils se ressemblent toujours (elle passe entre
+    // deux couleurs voisines), même sur un vrai bord ; un peu plus loin, ceux d'un dégradé
+    // restent proches, ceux d'un bord (même doux) diffèrent.
+    let reach = (w.max(h) / 50).max(2);
+    let mut count = vec![0usize; m * m];
+    let mut sum = vec![0.0f64; m * m];
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            let pairs = [
+                (x + 1 < w).then(|| (i + 1, x >= reach && x + 1 + reach < w, 1)),
+                (y + 1 < h).then(|| (i + w, y >= reach && y + 1 + reach < h, w)),
+            ];
+            for (j, inside, step) in pairs.into_iter().flatten() {
+                if let (Some(a), Some(b)) = (labels[i], labels[j])
+                    && a != b
+                    && inside
+                {
+                    let (a, b) = (a.min(b), a.max(b));
+                    count[a * m + b] += 1;
+                    let (before, after) = (i - reach * step, j + reach * step);
+                    sum[a * m + b] += f64::from(shade_distance(real[before], real[after]));
+                }
+            }
+        }
+    }
+    // Les couples qui se fondent, réunis : sur une vraie frontière (un quart du grand côté
+    // au moins), pas un contact de quelques pixels (un visage qui effleure un pull).
+    let mut group: Vec<usize> = (0..m).collect();
+    fn root(group: &mut [usize], mut i: usize) -> usize {
+        while group[i] != i {
+            group[i] = group[group[i]];
+            i = group[i];
+        }
+        i
+    }
+    let least = (w.max(h) / 4).max(4);
+    for a in 0..m {
+        for b in a + 1..m {
+            let c = count[a * m + b];
+            if c < least {
+                continue;
+            }
+            let gap = f64::from(shade_distance(swatches[a].oklab, swatches[b].oklab));
+            if gap > 0.0 && sum[a * m + b] / (c as f64) < f64::from(soft) * gap {
+                let (ra, rb) = (root(&mut group, a), root(&mut group, b));
+                group[rb] = ra;
+            }
+        }
+    }
+    let roots: Vec<usize> = (0..m).map(|i| root(&mut group, i)).collect();
+    let mut merged: Vec<(usize, Swatch)> = Vec::new();
+    for (i, s) in swatches.iter().enumerate() {
+        match merged.iter_mut().find(|(r, _)| *r == roots[i]) {
+            Some((_, g)) => {
+                let share = (g.share + s.share).max(f32::EPSILON);
+                g.oklab =
+                    std::array::from_fn(|c| (g.oklab[c] * g.share + s.oklab[c] * s.share) / share);
+                g.share += s.share;
+            }
+            None => merged.push((roots[i], *s)),
+        }
+    }
+    if merged.len() == m {
+        return (posterized.clone(), swatches.to_vec());
+    }
+    let colour_of: Vec<[u8; 3]> = (0..m)
+        .map(|i| {
+            merged
+                .iter()
+                .find(|(r, _)| *r == roots[i])
+                .map_or(swatches[i].working(), |(_, g)| g.working())
+        })
+        .collect();
+    let mut data = posterized.data[..n * 3].to_vec();
+    for (px, l) in data.as_chunks_mut::<3>().0.iter_mut().zip(&labels) {
+        if let Some(l) = l {
+            *px = colour_of[*l];
+        }
+    }
+    let mut out: Vec<Swatch> = merged.into_iter().map(|(_, s)| s).collect();
+    out.sort_by(|a, b| b.share.total_cmp(&a.share));
+    (
+        Bitmap {
+            width: posterized.width,
+            height: posterized.height,
+            data,
+        },
+        out,
+    )
+}
+
+/// Couleurs **au nombre trouvé** (idée de l'utilisateur, 06/12/2026 : que les couleurs
+/// franchement différentes restent à part, et les couleurs proches se rejoignent) :
+/// `bitmap`, une image postérisée aux couleurs `swatches` ([`Swatch::working`]), dont les
+/// deux couleurs les plus proches ([`shade_distance`]) sont fusionnées tant qu'elles sont
+/// à moins de `radius` (couleur fusionnée : la moyenne pondérée par les parts). Renvoie
+/// l'image et ses couleurs, les plus présentes d'abord : leur nombre est celui que la
+/// photo demande à ce seuil. Le mode « masses » ([`masses`]) s'applique ensuite, comme
+/// au nombre choisi.
+pub fn merge_colours(bitmap: &Bitmap, swatches: &[Swatch], radius: f32) -> (Bitmap, Vec<Swatch>) {
+    let n = (bitmap.width * bitmap.height) as usize;
+    if n == 0 || swatches.len() < 2 || bitmap.data.len() < n * 3 {
+        return (bitmap.clone(), swatches.to_vec());
+    }
+    // Groupes de couleurs d'origine, fusionnés deux à deux.
+    let mut groups: Vec<(Swatch, Vec<usize>)> = swatches
+        .iter()
+        .enumerate()
+        .map(|(i, &s)| (s, vec![i]))
+        .collect();
+    loop {
+        let mut closest: Option<(f32, usize, usize)> = None;
+        for i in 0..groups.len() {
+            for j in i + 1..groups.len() {
+                let d = shade_distance(groups[i].0.oklab, groups[j].0.oklab);
+                if d < radius && closest.is_none_or(|c| d < c.0) {
+                    closest = Some((d, i, j));
+                }
+            }
+        }
+        let Some((_, i, j)) = closest else {
+            break;
+        };
+        let (b, members) = groups.remove(j);
+        let a = groups[i].0;
+        let share = (a.share + b.share).max(f32::EPSILON);
+        groups[i].0 = Swatch {
+            oklab: std::array::from_fn(|c| (a.oklab[c] * a.share + b.oklab[c] * b.share) / share),
+            share: a.share + b.share,
+        };
+        groups[i].1.extend(members);
+    }
+    if groups.len() == swatches.len() {
+        return (bitmap.clone(), swatches.to_vec());
+    }
+    let to: std::collections::HashMap<[u8; 3], [u8; 3]> = groups
+        .iter()
+        .flat_map(|(merged, members)| {
+            let c = merged.working();
+            members.iter().map(move |&m| (swatches[m].working(), c))
+        })
+        .collect();
+    let mut data = bitmap.data[..n * 3].to_vec();
+    for px in data.as_chunks_mut::<3>().0 {
+        if let Some(c) = to.get(px) {
+            *px = *c;
+        }
+    }
+    let mut merged: Vec<Swatch> = groups.into_iter().map(|(s, _)| s).collect();
+    merged.sort_by(|a, b| b.share.total_cmp(&a.share));
+    (
+        Bitmap {
+            width: bitmap.width,
+            height: bitmap.height,
+            data,
+        },
+        merged,
+    )
+}
+
+/// Lissage **automatique** du mode « masses » (idée de l'utilisateur, 06/12/2026 : le but
+/// est de grands aplats qui schématisent l'image ; il mettait le lissage au plus fort) : le
+/// plus fort lissage, jusqu'à `max` (part du grand côté), qui garde toutes les couleurs de
+/// `posterized` (ses `swatches`) ; la taille minimale d'une tache le suit
+/// (`area_per_smooth` fois le lissage, part de l'image). Cherché par dichotomie sur
+/// l'image réduite à `side` au plus proche voisin (les deux valeurs sont des parts de
+/// l'image : elles valent à toute taille), en `steps` essais.
+pub fn auto_smooth(
+    posterized: &Bitmap,
+    swatches: &[Swatch],
+    max: f32,
+    area_per_smooth: f32,
+    side: u32,
+    steps: u32,
+) -> f32 {
+    let target = swatches.len();
+    if target < 2 || max <= 0.0 {
+        return max.max(0.0);
+    }
+    let small = nearest_fit(posterized, side.max(16));
+    let keeps = |smooth: f32| {
+        masses(&small, swatches, area_per_smooth * smooth, smooth)
+            .1
+            .len()
+            >= target
+    };
+    if keeps(max) {
+        return max;
+    }
+    let (mut lo, mut hi) = (0.0f32, max);
+    for _ in 0..steps.max(1) {
+        let mid = (lo + hi) / 2.0;
+        if keeps(mid) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+/// `bitmap` réduit au plus proche voisin, grand côté `side` au plus : aucune couleur
+/// nouvelle (une réduction lissée en mélangerait, inconnues de [`masses`]).
+fn nearest_fit(bitmap: &Bitmap, side: u32) -> Bitmap {
+    let (w, h) = (bitmap.width, bitmap.height);
+    let long = w.max(h);
+    if long <= side || w == 0 || h == 0 {
+        return bitmap.clone();
+    }
+    let (nw, nh) = (
+        (w as u64 * side as u64 / long as u64).max(1) as u32,
+        (h as u64 * side as u64 / long as u64).max(1) as u32,
+    );
+    let mut data = Vec::with_capacity((nw * nh * 3) as usize);
+    for y in 0..nh {
+        let sy = (y as u64 * h as u64 / nh as u64) as usize;
+        for x in 0..nw {
+            let sx = (x as u64 * w as u64 / nw as u64) as usize;
+            let i = (sy * w as usize + sx) * 3;
+            data.extend_from_slice(&bitmap.data[i..i + 3]);
+        }
+    }
+    Bitmap {
+        width: nw,
+        height: nh,
+        data,
+    }
+}
+
 /// Taches (4-connexes, même étiquette) de moins de `min_pixels` pixels : reprises par
 /// l'étiquette la plus présente sur leur pourtour, des plus petites aux plus grandes.
 fn absorb_small(labels: &mut [u8], w: usize, h: usize, min_pixels: usize, k: usize) {
@@ -1864,6 +2443,263 @@ mod tests {
             height,
             data,
         }
+    }
+
+    #[test]
+    fn shaded_posterize_keeps_dark_hues_apart() {
+        // Retour du 06/12/2026 : 90 % de sombres (bleu nuit, jaune foncé) et quelques
+        // clairs variés ; à 4 couleurs, le choix en OKLab dépense ses couleurs sur les
+        // clairs et met les deux sombres ensemble, celui des ombres les sépare.
+        let colours: [[u8; 3]; 5] = [
+            [5, 12, 21],
+            [48, 34, 13],
+            [230, 180, 180],
+            [120, 200, 90],
+            [200, 90, 200],
+        ];
+        let (w, h) = (100u32, 40u32);
+        let mut data = Vec::new();
+        for _ in 0..h {
+            for x in 0..w {
+                let c = match x {
+                    0..45 => colours[0],
+                    45..90 => colours[1],
+                    90..94 => colours[2],
+                    94..97 => colours[3],
+                    _ => colours[4],
+                };
+                data.extend_from_slice(&c);
+            }
+        }
+        let bitmap = Bitmap {
+            width: w,
+            height: h,
+            data,
+        };
+        let settings = PaletteSettings::default();
+        let apart = |out: &Bitmap| {
+            let px = |x: usize| out.data[x * 3..x * 3 + 3].to_vec();
+            px(10) != px(60)
+        };
+        let (shaded, sw) = posterize_shaded(&bitmap, 4, &settings);
+        assert!(apart(&shaded), "ombres : bleu nuit et jaune séparés {sw:?}");
+        let (plain, _) = posterize(&bitmap, 4, &settings);
+        assert!(!apart(&plain), "OKLab : ensemble (le cas corrigé)");
+    }
+
+    #[test]
+    fn auto_keeps_a_gradient_whole_and_a_real_edge_apart() {
+        // Idée du 06/12/2026 : un ciel en dégradé reste un ciel (ses bandes se fondent),
+        // une silhouette sombre devant reste à part (vrai bord).
+        let (w, h) = (240u32, 160u32);
+        let mut data = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                if y > 110 && (60..180).contains(&x) {
+                    data.extend_from_slice(&[25, 20, 18]);
+                } else {
+                    let t = y as f32 / h as f32;
+                    let mix = |a: f32, b: f32| (a + (b - a) * t) as u8;
+                    data.extend_from_slice(&[mix(10.0, 40.0), mix(60.0, 120.0), mix(110.0, 190.0)]);
+                }
+            }
+        }
+        let image = Bitmap {
+            width: w,
+            height: h,
+            data,
+        };
+        let settings = PaletteSettings::default();
+        let (_, swatches) = auto_colours(&image, 8, &settings, 0.4, 0.38, 200);
+        assert_eq!(swatches.len(), 2, "{swatches:?}");
+    }
+
+    #[test]
+    fn auto_smooth_is_the_strongest_that_keeps_every_colour() {
+        // Idée du 06/12/2026 : le plus fort lissage qui garde toutes les couleurs. Un grand
+        // fond, une bande moyenne et un petit carré : au plus fort, le carré disparaîtrait.
+        let (a, b, c) = (
+            Swatch {
+                oklab: srgb_to_oklab([200, 60, 40]),
+                share: 0.0,
+            },
+            Swatch {
+                oklab: srgb_to_oklab([40, 60, 200]),
+                share: 0.0,
+            },
+            Swatch {
+                oklab: srgb_to_oklab([60, 180, 60]),
+                share: 0.0,
+            },
+        );
+        let swatches = [a, b, c];
+        let (w, h) = (200u32, 200u32);
+        let mut data = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let s = if (90..106).contains(&x) && (90..106).contains(&y) {
+                    c
+                } else if y < 70 {
+                    b
+                } else {
+                    a
+                };
+                data.extend_from_slice(&s.working());
+            }
+        }
+        let image = Bitmap {
+            width: w,
+            height: h,
+            data,
+        };
+        let max = 0.2;
+        assert!(masses(&image, &swatches, 1.25 * max, max).1.len() < 3);
+        let smooth = auto_smooth(&image, &swatches, max, 1.25, 200, 8);
+        assert!(smooth > 0.0 && smooth < max, "{smooth}");
+        assert_eq!(masses(&image, &swatches, 1.25 * smooth, smooth).1.len(), 3);
+        // Rien à perdre : le plus fort.
+        let two = [a, b];
+        let mut data2 = Vec::new();
+        for y in 0..h {
+            for _ in 0..w {
+                data2.extend_from_slice(&(if y < 100 { b } else { a }).working());
+            }
+        }
+        let halves = Bitmap {
+            width: w,
+            height: h,
+            data: data2,
+        };
+        assert_eq!(auto_smooth(&halves, &two, max, 1.25, 200, 8), max);
+    }
+
+    #[test]
+    fn an_ambiguous_dark_strip_takes_the_colour_around_it() {
+        // Idée de l'utilisateur, 06/12/2026 : le bord sombre d'un fond jaune, vignetté,
+        // prenait le bleu nuit du pull ; entouré de jaune, il doit tirer vers le jaune.
+        let (navy, yellow, dark) = ([5u8, 12, 21], [48u8, 34, 13], [9u8, 9, 10]);
+        let swatches = [
+            Swatch {
+                oklab: working_to_oklab(navy),
+                share: 0.5,
+            },
+            Swatch {
+                oklab: working_to_oklab(yellow),
+                share: 0.5,
+            },
+        ];
+        let (w, h) = (20u32, 60u32);
+        let row = |y: u32| match y {
+            10..14 => dark,
+            0..30 => yellow,
+            _ => navy,
+        };
+        let mut image = Vec::new();
+        let mut posterized = Vec::new();
+        for y in 0..h {
+            for _ in 0..w {
+                let c = row(y);
+                image.extend_from_slice(&c);
+                // La réduction seule : le noir va au bleu nuit, plus proche.
+                let near = if c == dark || c == navy { 0 } else { 1 };
+                posterized.extend_from_slice(&swatches[near].working());
+            }
+        }
+        let image = Bitmap {
+            width: w,
+            height: h,
+            data: image,
+        };
+        let posterized = Bitmap {
+            width: w,
+            height: h,
+            data: posterized,
+        };
+        let at =
+            |b: &Bitmap, y: u32| b.data[(y * w * 3) as usize..(y * w * 3 + 3) as usize].to_vec();
+        assert_eq!(at(&posterized, 12), swatches[0].working().to_vec());
+        let (out, _) = settle_ambiguous(&image, &posterized, &swatches, 0.5);
+        assert_eq!(
+            at(&out, 12),
+            swatches[1].working().to_vec(),
+            "la bande : jaune"
+        );
+        assert_eq!(
+            at(&out, 45),
+            swatches[0].working().to_vec(),
+            "le pull : bleu nuit"
+        );
+        // À 1, chaque pixel est sûr : rien ne change.
+        let (same, _) = settle_ambiguous(&image, &posterized, &swatches, 1.0);
+        assert_eq!(same.data, posterized.data);
+    }
+
+    #[test]
+    fn dark_navy_and_dark_yellow_stay_apart() {
+        // Retour du 06/12/2026 : un pull bleu nuit sur un fond jaune foncé, proches en
+        // OKLab parce que sombres, mais franchement différents à l'œil ; un noir et un
+        // presque noir, eux, restent proches.
+        let navy = srgb_to_oklab([5, 12, 21]);
+        let yellow = srgb_to_oklab([48, 34, 13]);
+        assert!(oklab_distance(navy, yellow) < 0.15);
+        assert!(
+            shade_distance(navy, yellow) > 0.15,
+            "{}",
+            shade_distance(navy, yellow)
+        );
+        let (black, near) = (srgb_to_oklab([4, 4, 4]), srgb_to_oklab([12, 12, 11]));
+        assert!(shade_distance(black, near) < 0.05);
+        // En pleine lumière, à peu près OKLab.
+        let (a, b) = (srgb_to_oklab([200, 120, 60]), srgb_to_oklab([180, 140, 90]));
+        let ratio = shade_distance(a, b) / oklab_distance(a, b);
+        assert!((0.7..1.4).contains(&ratio), "{ratio}");
+    }
+
+    #[test]
+    fn close_colours_merge_and_distinct_ones_stay() {
+        // Trois bandes : deux bleus voisins et un orange. À un petit seuil, rien ne
+        // fusionne ; à un seuil moyen, les deux bleus ; l'orange reste à part.
+        let blue = Swatch {
+            oklab: srgb_to_oklab([30, 60, 160]),
+            share: 0.4,
+        };
+        let blue2 = Swatch {
+            oklab: srgb_to_oklab([40, 70, 175]),
+            share: 0.3,
+        };
+        let orange = Swatch {
+            oklab: srgb_to_oklab([220, 120, 40]),
+            share: 0.3,
+        };
+        let swatches = [blue, blue2, orange];
+        let (w, h) = (10u32, 10u32);
+        let mut data = Vec::new();
+        for _ in 0..h {
+            for x in 0..w {
+                let s = if x < 4 {
+                    blue
+                } else if x < 7 {
+                    blue2
+                } else {
+                    orange
+                };
+                data.extend_from_slice(&s.working());
+            }
+        }
+        let bitmap = Bitmap {
+            width: w,
+            height: h,
+            data,
+        };
+        let (_, kept) = merge_colours(&bitmap, &swatches, 0.01);
+        assert_eq!(kept.len(), 3);
+        let (out, merged) = merge_colours(&bitmap, &swatches, 0.1);
+        assert_eq!(merged.len(), 2, "{merged:?}");
+        assert!((merged[0].share - 0.7).abs() < 1e-3, "{merged:?}");
+        // Les pixels des deux bleus ont la même couleur, l'orange la sienne.
+        let px = |x: usize| &out.data[x * 3..x * 3 + 3];
+        assert_eq!(px(0), px(5));
+        assert_ne!(px(0), px(8));
     }
 
     #[test]

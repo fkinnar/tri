@@ -172,6 +172,70 @@ more, the rendered colours stay those of the hue-only split, each mass taking th
 (`steady_colours`): only the masses' extent follows the slider (feedback of 2026-11-24: the
 colour changed).
 
+**Number of colours found** (`merge_colours`, the user's idea, 2026-12-06: clearly
+different colours stay apart, close ones join): with the image reduced to the most colours,
+the two closest colours (`shade_distance`) are merged while they stay under a threshold, the
+merged colour being the average weighted by shares. The number left is the one the photo
+asks for; masses apply afterwards. Trial of 2026-12-06 on six of the user's photos
+(`examples/masses_auto.rs`, from 8 colours, thresholds 0.06 to 0.20): at 0.15, a gradient
+sky gives 2 masses (sky, silhouette), a plain blue background a single grey against the
+face, portraits 4 or 5 readable masses; at 0.20, neighbouring clothes merge.
+`shade_distance` (feedback of 2026-12-06): the lightness gap, and that of the hues `a`, `b`
+relative to lightness (`L` + 0.1), at the OKLab scale around L = 0.6. In OKLab, a navy
+jumper and a dark yellow background were only 0.05 apart, both dark, and merged (a single
+mass on the darktable development, darker than the camera JPEG); the eye sees them as
+clearly different. With this measure, the photo gives its three areas (navy, yellow, pink)
+at 0.15, even 2 EV darker.
+Colours are also chosen in that space for "Auto" (`posterize_shaded`): on another,
+darker photo, blue and yellow already fell into the same colour before the merge, the 8
+colours spent on the face. Its k-means get a third start, by splitting (`split_centres`:
+the costliest group gets a second centre), large masses split first; the two other starts
+stayed stuck with one centre on each light colour. Then for every step of the large
+colours, chosen by hand too (same feedback: reducing, the jumper and the background, both
+dark, fell into one brown); cached palettes (`extract`) do not change.
+**"Auto": the elbow and gradients** (`auto_colours`, `auto_count`, `merge_soft`,
+2026-12-06). Merging by colour alone (`merge_colours`, above) failed on a dark Greycard
+render of the user's: the navy jumper and the yellow background were only 0.152 apart, and
+linked by their shadows (an intermediate black 0.06 from one, 0.09 from the other), the
+merge chained through it. No colour threshold kept them apart without breaking something
+else; the silhouette score, tried too, preferred 2 colours (dark / light) for any portrait.
+Two rules, with no colour threshold:
+
+1. **The elbow**: from 1 to `max` colours (`posterize_shaded` on the image reduced to
+   `auto_side`), one more colour is kept while it reduces the mean gap between the image
+   and its reduction by at least `auto_gain` (40 %). A large mass of two hues costs a lot
+   until it is split: at a fixed 4 colours, the reduction already separated jumper and
+   background. Measured gains: portraits 55–65 % up to 3, then 25–30 %.
+2. **Gradients**: a gradient keeps "paying" for each colour (sky: 61, 65, 48 %). Two
+   neighbouring colours are joined if they blend: on either side of their border, the real
+   pixels **2 % of the long side away** (right at the border they always look alike, even
+   at a real edge: 0.22–0.26 at 3 colours) differ by less than `auto_soft` (0.38) times
+   their colours' gap, along a real border (at least a quarter of the long side: a face
+   brushing a jumper over 60 pixels does not count). Measured: sky bands 0.34; real edges
+   0.42 (brown wall and knitted jumper) to 0.87.
+
+Result on the seven trial photos: 3 colours for portraits (on the dark render, navy, yellow
+and pink finally apart), 3 for the blue background and orange face, the sky in two blues
+and its silhouette.
+
+**Automatic masses smoothing** (`auto_smooth`, the user's idea, 2026-12-06: the aim is
+large flat areas that sketch the image; he set the smoothing to the strongest and left the
+two other sliders, not intuitive): a single setting, the smoothing, the minimum patch size
+following it (`masses_area_per_smooth` times it, 1.25: the former starting values). In
+"Auto", the strongest smoothing up to `masses_smooth_max` that keeps every colour, by
+bisection (8 tries) on the image reduced by nearest neighbour (no new colour; smoothing and
+size are shares of the image, valid at any size). Trial on the seven photos: the strongest
+(0.02) kept every colour each time, in 5 to 6 ms.
+
+**Ambiguous pixels** (`settle_ambiguous`, the user's idea, 2026-12-06: the dark, vignetted
+edge of a yellow background took the jumper's navy; surrounded by yellow, it should lean
+yellow): a pixel is sure when its gap to its colour is at most
+`[gui.colours_view] settle_ratio` (0.5) times the gap to the second; the colours of sure
+pixels spread step by step into the ambiguous ones, each taking only one of its two closest
+colours. By region it would not have done: that edge touched the jumper and made one region
+with it. Trial on the same photos: background edges and dark hair join the background rather
+than the jumper, backgrounds more continuous; red braces a little less marked.
+
 **Cached perceived palette** (2026-11-24): next to the measured palette, the cache keeps
 its perceived-colour version (`Palette::perceived`, `extract_perceived`: the same
 computation at step `colors`, then merges and specks as in `extract`, with its coverage).

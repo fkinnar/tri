@@ -279,6 +279,10 @@ pub fn navigate(
         | Action::ColoursStep(_)
         | Action::ColoursPerceived
         | Action::ColoursOnImage
+        | Action::ColoursAuto
+        | Action::ColoursMassesAuto
+        | Action::ColoursSmoothMore
+        | Action::ColoursSmoothLess
         | Action::ColoursMasses
         | Action::ColoursGrey
         | Action::HistogramChannel
