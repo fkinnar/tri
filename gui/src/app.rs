@@ -8468,7 +8468,7 @@ impl TriApp {
                         ui.add_space(4.0);
                     }
                 }
-                let click = self.palette_detail(ui, &main, true);
+                let click = self.palette_detail(ui, &main, true, 0);
                 self.palette_detail_click(ui.ctx(), click);
             }
             return;
@@ -8545,7 +8545,7 @@ impl TriApp {
         }
         if let Some(palette) = main_palette {
             self.palette_last = Some((shown, palette.clone()));
-            match self.palette_detail(ui, &palette, true) {
+            match self.palette_detail(ui, &palette, true, 0) {
                 DetailClick::Open => open_view = true,
                 DetailClick::Colour(c) => colour_box = Some(c),
                 DetailClick::None => {}
@@ -8581,8 +8581,16 @@ impl TriApp {
 
     /// Roue chromatique et liste des couleurs d'une palette : un clic sur un point de la
     /// roue ou une pastille de la liste cherche cette couleur (renvoyée), un clic sur un
-    /// `#rrggbb` le copie.
-    fn palette_detail(&self, ui: &mut Ui, palette: &Palette, panel: bool) -> DetailClick {
+    /// `#rrggbb` le copie. La liste prend la place de `rows` lignes au moins (couleurs en
+    /// grand : `max`, pour que la boîte ne change pas de taille ; retour du 06/12/2026),
+    /// à la hauteur d'une vraie ligne, mesurée et retenue.
+    fn palette_detail(
+        &self,
+        ui: &mut Ui,
+        palette: &Palette,
+        panel: bool,
+        rows: usize,
+    ) -> DetailClick {
         let width = ui.available_width();
         let mut picked = None;
         let mut open = false;
@@ -8641,8 +8649,9 @@ impl TriApp {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
             }
             ui.vertical(|ui| {
+                let mut line = None;
                 for swatch in &palette.swatches {
-                    ui.horizontal(|ui| {
+                    let r = ui.horizontal(|ui| {
                         let (dot, dot_response) =
                             ui.allocate_exact_size(vec2(12.0, 12.0), Sense::click());
                         let name = t!("palette-dot", hex = crate::palette_view::hex(swatch));
@@ -8672,6 +8681,27 @@ impl TriApp {
                         }
                         ui.weak(format!("{:.0} %", swatch.share * 100.0));
                     });
+                    line = Some(r.response.rect.height());
+                }
+                // Les lignes manquantes, chacune de la hauteur d'une vraie et de l'écart
+                // entre deux (mesurée ici, retenue pour une palette encore vide).
+                let id = ui.scope_id().with("palette_detail_row");
+                let n = palette.swatches.len();
+                let row = match line {
+                    Some(h) => {
+                        let row = h + ui.spacing().item_spacing.y;
+                        ui.ctx().data_mut(|d| d.insert_temp(id, row));
+                        row
+                    }
+                    None => ui
+                        .ctx()
+                        .data(|d| d.get_temp::<f32>(id))
+                        .unwrap_or(ui.spacing().interact_size.y + ui.spacing().item_spacing.y),
+                };
+                // Sans l'écart qui suivrait la dernière ligne : le cadre d'une vraie ligne
+                // s'arrête avant lui, un espace ajouté non.
+                if rows > n {
+                    ui.add_space((rows - n) as f32 * row - ui.spacing().item_spacing.y);
                 }
             });
         });
@@ -24838,33 +24868,29 @@ impl TriApp {
                         ui.add_space(12.0);
                         ui.separator();
                         ui.add_space(8.0);
-                        match &palette {
-                            Some(p) => {
-                                // « N&B » : la bande sert de légende, chaque gris juste
-                                // au-dessus de sa couleur, à la même hauteur : la boîte ne
-                                // bouge pas d'un mode à l'autre.
-                                let (band, _) = ui.allocate_exact_size(
-                                    vec2(ui.available_width(), crate::palette_view::BAND_HEIGHT),
-                                    Sense::hover(),
-                                );
-                                if legend.is_empty() {
-                                    crate::palette_view::draw_band(ui.painter(), band, p);
-                                } else {
-                                    crate::palette_view::draw_grey_band(
-                                        ui.painter(),
-                                        band,
-                                        p,
-                                        &legend,
-                                    );
-                                }
-                                ui.add_space(6.0);
-                                if let DetailClick::Colour(c) = self.palette_detail(ui, p, false) {
-                                    picked = Some(c);
-                                }
-                            }
-                            None => {
-                                ui.weak(t!("palette-computing"));
-                            }
+                        // En attendant la première palette : une bande et une roue vides, à
+                        // leur taille (retour du 06/12/2026 : rien ne doit bouger ; le calcul
+                        // est dit sur l'image).
+                        let empty = Palette::default();
+                        let p = palette.as_ref().unwrap_or(&empty);
+                        // « N&B » : la bande sert de légende, chaque gris juste
+                        // au-dessus de sa couleur, à la même hauteur : la boîte ne
+                        // bouge pas d'un mode à l'autre.
+                        let (band, _) = ui.allocate_exact_size(
+                            vec2(ui.available_width(), crate::palette_view::BAND_HEIGHT),
+                            Sense::hover(),
+                        );
+                        if legend.is_empty() {
+                            crate::palette_view::draw_band(ui.painter(), band, p);
+                        } else {
+                            crate::palette_view::draw_grey_band(ui.painter(), band, p, &legend);
+                        }
+                        ui.add_space(6.0);
+                        // La liste à la hauteur de `max` couleurs, d'emblée (retour du
+                        // 06/12/2026 : à 8 couleurs, elle dépassait l'image et la boîte
+                        // grandissait).
+                        if let DetailClick::Colour(c) = self.palette_detail(ui, p, false, max) {
+                            picked = Some(c);
                         }
                     });
                 });
