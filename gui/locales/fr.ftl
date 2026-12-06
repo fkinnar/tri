@@ -110,6 +110,7 @@ palette-view-perceived = Couleurs perçues
 palette-view-masses = Masses
 palette-view-needs-two = N&B et masses : à partir de 2 couleurs
 palette-view-masses-tip = Une carte claire de la photo, pour la composition : les petites taches prennent la couleur de la masse qui les entoure, les bords sont lissés (à partir de 2 couleurs)
+palette-view-masses-settings = Réglages des masses
 palette-view-masses-area = Taille min.
 palette-view-masses-area-tip = Plus petite que cette part de l'image, une tache prend la couleur de la masse autour (double-clic : valeur de départ)
 palette-view-masses-smooth = Lissage

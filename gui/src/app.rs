@@ -1837,6 +1837,9 @@ pub struct TriApp {
     palette_view_masses_smooth: f32,
     /// Et son poids de la clarté face à la teinte (`[colours] posterize_lightness`).
     palette_view_masses_lightness: f32,
+    /// Les curseurs des masses dépliés (triangle à côté de la case ; repliés au départ,
+    /// retour du 06/12/2026 : on les change rarement, la boîte garde sa hauteur).
+    palette_view_masses_open: bool,
     /// Ses images, calculées à la demande, la plus récente à la fin
     /// (`[gui.colours_view] cache`).
     colours_images: Vec<(ColoursImageKey, TextureHandle)>,
@@ -3160,6 +3163,7 @@ impl TriApp {
             palette_view_masses_area: gui.palette_view.masses_area,
             palette_view_masses_smooth: gui.palette_view.masses_smooth,
             palette_view_masses_lightness: gui.palette_view.masses_lightness,
+            palette_view_masses_open: false,
             colours_images: Vec::new(),
             colours_image_rx: None,
             palette_view_shown: None,
@@ -24753,15 +24757,36 @@ impl TriApp {
         }
     }
 
-    /// Case « Masses » des couleurs en grand et, cochée, ses curseurs : taille minimale
-    /// d'une tache et lissage des bords (double-clic : valeur de départ).
+    /// Case « Masses » des couleurs en grand et, cochée, un triangle qui déplie ses curseurs
+    /// (repliés au départ) : taille minimale d'une tache, lissage des bords et clarté
+    /// (double-clic : valeur de départ).
     fn palette_view_masses_controls(&mut self, ui: &mut Ui, two: bool) {
         let s = self.gui.palette_view.clone();
-        ui.checkbox(&mut self.palette_view_masses, t!("palette-view-masses"))
-            .on_hover_text(t!("palette-view-masses-tip"))
-            .on_disabled_hover_text(t!("palette-view-needs-two"));
-        // Sous 2 couleurs : la case seule, grisée (#649).
-        if !self.palette_view_masses || !two {
+        let shown = self.palette_view_masses && two;
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut self.palette_view_masses, t!("palette-view-masses"))
+                .on_hover_text(t!("palette-view-masses-tip"))
+                .on_disabled_hover_text(t!("palette-view-needs-two"));
+            // Le triangle seulement quand les curseurs ont un sens : case cochée, 2
+            // couleurs au moins (#649).
+            if shown {
+                let open = self.palette_view_masses_open;
+                let tip = if open {
+                    t!("folders-collapse")
+                } else {
+                    t!("folders-expand")
+                };
+                let side = ui.text_style_height(&egui::TextStyle::Body);
+                let (rect, r) =
+                    marks::clickable_named(ui, side, &t!("palette-view-masses-settings"), &tip);
+                let color = ui.visuals().widgets.inactive.fg_stroke.color;
+                marks::disclosure(ui.painter(), rect, open, color);
+                if r.clicked() {
+                    self.palette_view_masses_open = !open;
+                }
+            }
+        });
+        if !shown || !self.palette_view_masses_open {
             return;
         }
         let slider = |ui: &mut Ui, value: &mut f32, max: f32, start: f32, name, tip| {
@@ -37969,12 +37994,25 @@ mod tests {
             "{:?}",
             shown.swatches
         );
-        for label in [
+        // Curseurs repliés au départ, sous le triangle à côté de la case (retour du
+        // 06/12/2026 : la boîte garde sa hauteur) ; dépliés à la demande. Le clic simulé
+        // n'est pas toujours vu sur la CI : le triangle vérifié, l'action menée.
+        let sliders = [
             t!("palette-view-masses-area"),
             t!("palette-view-masses-smooth"),
             t!("palette-view-masses-lightness"),
-        ] {
-            assert!(h.query_by_label(&label).is_some(), "{label}");
+        ];
+        for label in &sliders {
+            assert!(h.query_by_label(label).is_none(), "replié : {label}");
+        }
+        assert!(
+            h.query_by_label(&t!("palette-view-masses-settings"))
+                .is_some()
+        );
+        h.state_mut().palette_view_masses_open = true;
+        h.run_steps(2);
+        for label in &sliders {
+            assert!(h.query_by_label(label).is_some(), "{label}");
         }
         // Un curseur bougé : une autre image (clé différente).
         h.state_mut().palette_view_masses_area = 0.0;
