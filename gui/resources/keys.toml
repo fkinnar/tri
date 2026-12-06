@@ -211,8 +211,13 @@ loupe = "none"
 "core.colours.perceived" = ["c p"]
 # v (voir): the shown image itself in the chosen step (full screen, cropping a version).
 "core.colours.image" = ["c v"]
-# a: "auto", the number of colours found from the photo (close colours merged).
-"core.colours.auto" = ["c a"]
+# *: "auto", the number of colours found from the photo.
+"core.colours.auto" = ["c *"]
+# /: "auto" smoothing of the masses (the strongest that keeps every colour); l / L: stronger
+# / weaker by one step (auto turned off).
+"core.colours.masses_auto" = ["c /"]
+"core.colours.smooth_more" = ["c l"]
+"core.colours.smooth_less" = ["c L"]
 # m: "masses" mode, specks taken by their mass and edges smoothed (a map for composition).
 "core.colours.masses" = ["c m"]
 # g: grey ("N&B"), each colour as a grey, black to white in even steps.

@@ -110,10 +110,6 @@ palette-view-colours = { $n ->
 palette-view-auto = Auto
 palette-view-computing = Calcul en cours…
 palette-view-auto-tip = Le nombre de couleurs trouvé d'après la photo : les couleurs franchement différentes restent à part, les couleurs proches se rejoignent
-palette-view-auto-found = Auto · { $n ->
-    [one] { $n } couleur
-   *[other] { $n } couleurs
-}
 palette-view-grey = N&B
 palette-view-grey-tip = Chaque couleur en gris, du noir au blanc à pas égaux selon le nombre de couleurs (la plus sombre en noir) : les masses, sans les couleurs ; à 0 couleur, la photo en gris
 palette-view-perceived = Couleurs perçues
@@ -454,6 +450,9 @@ action-core-colours-step-8 = Couleurs en grand : 8 couleurs
 action-core-colours-perceived = Couleurs en grand : couleurs perçues ou non
 action-core-colours-image = Image affichée au cran choisi ou telle quelle (plein écran, recadrage)
 action-core-colours-auto = Couleurs en grand : nombre de couleurs trouvé d'après la photo (Auto) ou choisi
+action-core-colours-masses_auto = Couleurs en grand : lissage des masses automatique (le plus fort qui garde toutes les couleurs) ou choisi
+action-core-colours-smooth_more = Couleurs en grand : masses plus lissées
+action-core-colours-smooth_less = Couleurs en grand : masses moins lissées
 action-core-colours-masses = Couleurs en grand : masses (taches reprises, bords lissés) ou non
 action-core-colours-grey = Couleurs en grand : N&B ou en couleurs
 action-core-view-histogram_channel = Grand histogramme : canal suivant

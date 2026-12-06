@@ -599,6 +599,13 @@ pub enum Action {
     /// Nombre de couleurs trouvé d'après la photo, les couleurs proches fusionnées (idée
     /// du 06/12/2026).
     ColoursAuto,
+    /// Mode « masses » : le plus fort lissage qui garde toutes les couleurs, ou celui du
+    /// curseur (06/12/2026).
+    ColoursMassesAuto,
+    /// Mode « masses » : lissage plus fort / plus faible d'un cran (`[gui.colours_view]
+    /// masses_smooth_step`), « Auto » retiré.
+    ColoursSmoothMore,
+    ColoursSmoothLess,
     /// Couleurs en grand : « N&B », chaque couleur en gris (idée du 24/11/2026).
     ColoursGrey,
     /// Grand histogramme : canal suivant (tous, rouge, vert, bleu).
@@ -698,7 +705,7 @@ pub enum Action {
 
 impl Action {
     /// Toutes les actions, pour les listes (aide, fichier de raccourcis).
-    pub const ALL: [Action; 336] = [
+    pub const ALL: [Action; 339] = [
         Action::NavPrev,
         Action::NavNext,
         Action::NavUp,
@@ -1012,6 +1019,9 @@ impl Action {
         Action::ColoursPerceived,
         Action::ColoursOnImage,
         Action::ColoursAuto,
+        Action::ColoursMassesAuto,
+        Action::ColoursSmoothMore,
+        Action::ColoursSmoothLess,
         Action::ColoursMasses,
         Action::ColoursGrey,
         Action::HistogramChannel,
@@ -1165,6 +1175,9 @@ impl Action {
             | Action::ColoursPerceived
             | Action::ColoursOnImage
             | Action::ColoursAuto
+            | Action::ColoursMassesAuto
+            | Action::ColoursSmoothMore
+            | Action::ColoursSmoothLess
             | Action::ColoursMasses
             | Action::ColoursGrey => Some(Tool::Palettes),
             Action::FolderCompute(k) | Action::Compute(k) => kind(k),
@@ -1246,8 +1259,9 @@ impl Action {
             | ZoomFit | Zoom100 | ToggleSource | PanLeft | PanRight | PanUp | PanDown
             | ToggleHistogram | AdjustBeforeAfter | AdjustApply | AdjustCopy | AdjustPaste
             | HistogramScale | HistogramLarge | PaletteView | ColoursStep(_) | ColoursPerceived
-            | ColoursOnImage | ColoursAuto | ColoursMasses | ColoursGrey | HistogramChannel
-            | HistogramRed | HistogramGreen | HistogramBlue | HistogramAll | HistogramLuminance
+            | ColoursOnImage | ColoursAuto | ColoursMassesAuto | ColoursSmoothMore
+            | ColoursSmoothLess | ColoursMasses | ColoursGrey | HistogramChannel | HistogramRed
+            | HistogramGreen | HistogramBlue | HistogramAll | HistogramLuminance
             | HistogramPhoto | HistogramCamera | HistogramAfter | ToggleClipping
             | TogglePeaking | PeakingColor | SharpnessLenient | SharpnessStrict
             | ToggleFocusPoint | OverlayNext | OverlayOrient | FocusMode | Develop
@@ -1702,6 +1716,9 @@ impl Action {
             Action::ColoursPerceived => "core.colours.perceived",
             Action::ColoursOnImage => "core.colours.image",
             Action::ColoursAuto => "core.colours.auto",
+            Action::ColoursMassesAuto => "core.colours.masses_auto",
+            Action::ColoursSmoothMore => "core.colours.smooth_more",
+            Action::ColoursSmoothLess => "core.colours.smooth_less",
             Action::ColoursMasses => "core.colours.masses",
             Action::ColoursGrey => "core.colours.grey",
             Action::HistogramChannel => "core.view.histogram_channel",

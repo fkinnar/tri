@@ -3253,7 +3253,8 @@ impl TriApp {
             histogram_large: false,
             palette_view: false,
             palette_view_k: 0,
-            palette_view_auto: false,
+            // Tout sur « Auto » au départ (retour du 06/12/2026) : rien à régler pour voir.
+            palette_view_auto: true,
             palette_view_grey: false,
             palette_view_perceived: false,
             palette_perceived_applied: false,
@@ -8492,13 +8493,8 @@ impl TriApp {
         // De l'air sous la source, comme entre les autres réglages du panneau.
         ui.add_space(self.gui.dialogs.spacing);
         // Le cran choisi (les couleurs perçues : l'icône à côté de la source) ; en « Auto »,
-        // le nombre trouvé quand il est connu.
-        if self.palette_view_auto {
-            ui.weak(match &step {
-                Some((_, p)) => t!("palette-view-auto-found", n = p.swatches.len()),
-                None => t!("palette-view-auto"),
-            });
-        } else if self.palette_view_k > 0 {
+        // rien : le panneau montre la palette de la photo.
+        if !self.palette_view_auto && self.palette_view_k > 0 {
             ui.weak(match self.palette_view_k {
                 1 => t!("palette-view-mean"),
                 n => t!("palette-view-colours", n = n),
@@ -16169,6 +16165,9 @@ impl TriApp {
                     // Masses et N&B aussi : le menu de `<leader> c` les propose (retour du
                     // 28/11/2026).
                     | Action::ColoursAuto
+                    | Action::ColoursMassesAuto
+                    | Action::ColoursSmoothMore
+                    | Action::ColoursSmoothLess
                     | Action::ColoursMasses
                     | Action::ColoursGrey
                     // La couleur et la sévérité de la carte de netteté, qui s'y affiche
@@ -17751,6 +17750,21 @@ impl TriApp {
                 }
             }
             Action::ColoursGrey => self.palette_view_grey = !self.palette_view_grey,
+            // Le lissage des masses : « Auto » (le plus fort qui garde toutes les couleurs),
+            // ou d'un cran plus fort / plus faible, « Auto » retiré et les masses allumées
+            // (retour du 06/12/2026 : `<leader> c /`, `c l`, `c L`).
+            Action::ColoursMassesAuto => {
+                self.palette_view_masses_auto = !self.palette_view_masses_auto;
+            }
+            Action::ColoursSmoothMore | Action::ColoursSmoothLess => {
+                let s = &self.gui.palette_view;
+                let step = if action == Action::ColoursSmoothMore {
+                    s.masses_smooth_step
+                } else {
+                    -s.masses_smooth_step
+                };
+                self.palette_view_smooth_by(step);
+            }
             Action::ColoursStep(_) | Action::ColoursPerceived | Action::ColoursAuto => {
                 if self.palette_source.is_none() {
                     self.notice = Some((t!("palette-choose"), false));
@@ -25076,6 +25090,21 @@ impl TriApp {
         ))
     }
 
+    /// Lissage des masses changé de `by` (`<leader> c l` / `c L`), dans les bornes du
+    /// curseur : « Auto » retiré (le cran part du lissage qu'il avait trouvé), masses
+    /// allumées.
+    fn palette_view_smooth_by(&mut self, by: f32) {
+        let max = self.gui.palette_view.masses_smooth_max.max(0.0);
+        if self.palette_view_masses_auto
+            && let Some(found) = self.palette_view_shown.as_ref().and_then(|s| s.smooth)
+        {
+            self.palette_view_masses_smooth = found;
+        }
+        self.palette_view_masses_auto = false;
+        self.palette_view_masses = true;
+        self.palette_view_masses_smooth = (self.palette_view_masses_smooth + by).clamp(0.0, max);
+    }
+
     /// Le cran en clé : le nombre choisi, ou « Auto » et son écart de fusion.
     fn palette_view_step(&self) -> ColourStep {
         if self.palette_view_auto {
@@ -25110,8 +25139,10 @@ impl TriApp {
     /// elle diffère de celle du dossier (cran 0 sans couleurs perçues : aucune) ; calculée
     /// en fond comme pour les couleurs en grand, `None` en attendant.
     fn palette_step(&mut self, ctx: &egui::Context) -> Option<(usize, Arc<Palette>)> {
-        // Au cran 0, la palette du cache (perçue avec l'œil) : rien à calculer.
-        if self.palette_view_k == 0 && !self.palette_view_auto {
+        // Au cran 0, la palette du cache (perçue avec l'œil) : rien à calculer. En « Auto »
+        // aussi (tout est en « Auto » au départ, 06/12/2026) : le panneau garde la palette
+        // de la photo, celle des recherches ; il ne suit qu'un nombre choisi.
+        if self.palette_view_k == 0 || self.palette_view_auto {
             return None;
         }
         let wanted = self.palette_view_key()?;
@@ -38125,6 +38156,7 @@ mod tests {
         h.run_steps(3);
         choose_palette(&mut h, Some(SourceKind::Camera));
         h.state_mut().palette_view = true;
+        h.state_mut().palette_view_auto = false;
         h.state_mut().palette_view_k = 2;
         for key in [Key::B, Key::C, Key::M] {
             let m = if key == Key::B {
@@ -38181,6 +38213,59 @@ mod tests {
                 .as_ref()
                 .is_some_and(|s| s.key.3 && s.key.2 == ColourStep::Count(2))
         });
+    }
+
+    #[test]
+    fn colours_auto_and_masses_smoothing_from_the_keyboard() {
+        // Retour du 06/12/2026 : tout en « Auto » au départ ; `<leader> c *` l'« Auto » des
+        // couleurs, `c /` celui du lissage des masses, `c l` / `c L` un cran de lissage de
+        // plus / de moins (« Auto » retiré, masses allumées).
+        use tri::palette::SourceKind;
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        choose_palette(&mut h, Some(SourceKind::Camera));
+        assert!(
+            h.state().palette_view_auto,
+            "couleurs en « Auto » au départ"
+        );
+        assert!(
+            h.state().palette_view_masses_auto,
+            "lissage en « Auto » au départ"
+        );
+        let leader_c = |h: &mut Harness<'_, TriApp>| {
+            press(h, Key::B, Modifiers::CTRL);
+            press(h, Key::C, Modifiers::NONE);
+        };
+        leader_c(&mut h);
+        h.event(UiEvent::Text("*".into()));
+        h.run_steps(2);
+        assert!(!h.state().palette_view_auto, "<leader> c *");
+        leader_c(&mut h);
+        h.event(UiEvent::Text("/".into()));
+        h.run_steps(2);
+        assert!(!h.state().palette_view_masses_auto, "<leader> c /");
+        h.state_mut().palette_view_masses_auto = true;
+        h.state_mut().palette_view_masses = false;
+        let step = h.state().gui.palette_view.masses_smooth_step;
+        let start = h.state().palette_view_masses_smooth;
+        leader_c(&mut h);
+        press(&mut h, Key::L, Modifiers::NONE);
+        assert!(
+            !h.state().palette_view_masses_auto,
+            "un cran : « Auto » retiré"
+        );
+        assert!(h.state().palette_view_masses, "les masses allumées");
+        let more = h.state().palette_view_masses_smooth;
+        assert!((more - (start + step)).abs() < 1e-6, "{more}");
+        leader_c(&mut h);
+        press(&mut h, Key::L, Modifiers::SHIFT);
+        assert!((h.state().palette_view_masses_smooth - start).abs() < 1e-6);
+        // Borné à 0.
+        for _ in 0..30 {
+            leader_c(&mut h);
+            press(&mut h, Key::L, Modifiers::SHIFT);
+        }
+        assert_eq!(h.state().palette_view_masses_smooth, 0.0);
     }
 
     #[test]
@@ -38251,6 +38336,7 @@ mod tests {
         press(&mut h, Key::Enter, Modifiers::NONE);
         h.run_steps(3);
         assert_eq!(h.state().mode, Mode::View);
+        h.state_mut().palette_view_auto = false;
         h.state_mut().palette_view_k = 2;
         for key in [Key::B, Key::C, Key::V] {
             let m = if key == Key::B {
@@ -38358,12 +38444,14 @@ mod tests {
         press(&mut h, Key::Escape, Modifiers::NONE);
         h.run_steps(2);
         assert!(h.state().colour_dialog.is_none());
+        h.state_mut().palette_view_auto = false;
         h.state_mut().palette_view_k = 0;
         // Au clavier : « g c » (go colours).
         press(&mut h, Key::G, Modifiers::NONE);
         press(&mut h, Key::C, Modifiers::NONE);
         h.run_steps(2);
         assert!(h.state().palette_view);
+        h.state_mut().palette_view_auto = false;
         h.state_mut().palette_view_k = 2;
         run_until(&mut h, |app| {
             app.palette_view_shown
@@ -38394,6 +38482,7 @@ mod tests {
         );
         h.state_mut().overlay = 0;
         // La moyenne : une seule couleur.
+        h.state_mut().palette_view_auto = false;
         h.state_mut().palette_view_k = 1;
         run_until(&mut h, |app| {
             app.palette_view_shown
@@ -38406,6 +38495,7 @@ mod tests {
         // Une couleur cliquée dans la palette en grand : elle se ferme, la boîte des
         // couleurs s'ouvre sur cette couleur, sans chercher.
         h.state_mut().palette_view = true;
+        h.state_mut().palette_view_auto = false;
         h.state_mut().palette_view_k = 2;
         run_until(&mut h, |app| {
             app.palette_view_shown
@@ -53293,6 +53383,7 @@ mod tests {
         // Masses et N&B, que le menu des suites propose aussi ; à tous les crans (retour
         // du 06/12/2026 : refusés sous 2 couleurs, un N&B coché restait sans pouvoir être
         // retiré) ; masses sous 2 couleurs, sans effet, et dit (#649).
+        h.state_mut().palette_view_auto = false;
         h.state_mut().palette_view_k = 1;
         let (masses, grey) = (h.state().palette_view_masses, h.state().palette_view_grey);
         assert!(!masses);
@@ -53304,6 +53395,7 @@ mod tests {
             h.state().notice.as_ref().map(|n| n.0.clone()),
             Some(t!("palette-view-needs-two"))
         );
+        h.state_mut().palette_view_auto = false;
         h.state_mut().palette_view_k = 0;
         for _ in 0..2 {
             press(&mut h, Key::B, Modifiers::CTRL);
@@ -53315,6 +53407,7 @@ mod tests {
             press(&mut h, Key::G, Modifiers::NONE);
             assert_eq!(h.state().palette_view_grey, grey, "et retiré");
         }
+        h.state_mut().palette_view_auto = false;
         h.state_mut().palette_view_k = 3;
         for key in [Key::M, Key::G] {
             press(&mut h, Key::B, Modifiers::CTRL);

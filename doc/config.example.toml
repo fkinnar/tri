@@ -1628,6 +1628,8 @@ cache = 64
 masses_smooth = 0.004
 # Mode « masses » : bout du curseur du lissage, et plus fort lissage essayé en « Auto ».
 masses_smooth_max = 0.02
+# Mode « masses » : cran du lissage au clavier (<leader> c l plus fort, c L plus faible).
+masses_smooth_step = 0.002
 # Mode « masses » : taille minimale d'une tache, cette fois le lissage (part de l'image).
 #
 # Une tache plus petite prend la couleur de la masse qui l'entoure. Elle suit le lissage

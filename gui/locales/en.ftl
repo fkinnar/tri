@@ -110,10 +110,6 @@ palette-view-colours = { $n ->
 palette-view-auto = Auto
 palette-view-computing = Computing…
 palette-view-auto-tip = The number of colours found from the photo: clearly different colours stay apart, close ones join
-palette-view-auto-found = Auto · { $n ->
-    [one] { $n } colour
-   *[other] { $n } colours
-}
 palette-view-grey = B&W
 palette-view-grey-tip = Each colour as a grey, black to white in even steps by the number of colours (the darkest in black): the masses, without the colours; at 0 colours, the photo in grey
 palette-view-perceived = Perceived colours
@@ -454,6 +450,9 @@ action-core-colours-step-8 = Large colours: 8 colours
 action-core-colours-perceived = Large colours: perceived colours or not
 action-core-colours-image = Shown image in the chosen step or as is (full screen, cropping)
 action-core-colours-auto = Large colours: number of colours found from the photo (Auto) or chosen
+action-core-colours-masses_auto = Large colours: automatic masses smoothing (the strongest that keeps every colour) or chosen
+action-core-colours-smooth_more = Large colours: smoother masses
+action-core-colours-smooth_less = Large colours: less smooth masses
 action-core-colours-masses = Large colours: masses (specks taken, edges smoothed) or not
 action-core-colours-grey = Large colours: B&W or in colour
 action-core-view-histogram_channel = Large histogram: next channel

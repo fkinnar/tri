@@ -1608,6 +1608,8 @@ cache = 64
 masses_smooth = 0.004
 # "Masses" mode: end of the smoothing slider, and strongest smoothing tried in "Auto".
 masses_smooth_max = 0.02
+# "Masses" mode: smoothing step from the keyboard (<leader> c l stronger, c L weaker).
+masses_smooth_step = 0.002
 # "Masses" mode: minimum size of a patch, times the smoothing (share of the image).
 #
 # A smaller patch takes the colour of the mass around it. It follows the smoothing rather

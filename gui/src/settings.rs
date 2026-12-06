@@ -1191,6 +1191,8 @@ pub struct PaletteViewSettings {
     pub masses_smooth: f32,
     /// Mode « masses » : bout du curseur du lissage, et plus fort lissage essayé en « Auto ».
     pub masses_smooth_max: f32,
+    /// Mode « masses » : cran du lissage au clavier (`<leader> c l` / `c L`).
+    pub masses_smooth_step: f32,
     /// Mode « masses » : taille minimale d'une tache (part de l'image), cette fois le
     /// lissage ; plus petite, elle prend la couleur de la masse qui l'entoure.
     pub masses_area_per_smooth: f32,
@@ -1221,6 +1223,7 @@ impl Default for PaletteViewSettings {
             old_false_colours: serde::de::IgnoredAny,
             masses_smooth: 0.004,
             masses_smooth_max: 0.02,
+            masses_smooth_step: 0.002,
             masses_area_per_smooth: 1.25,
             masses_lightness: 1.0,
             masses_auto_side: 400,
