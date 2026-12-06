@@ -179,6 +179,16 @@ La clarté pesant plus, les couleurs rendues restent celles de la répartition p
 seule, chaque masse prenant la plus proche (`steady_colours`) : seule l'étendue des masses
 suit le curseur (retour du 24/11/2026 : la couleur changeait).
 
+**Nombre de couleurs trouvé** (`merge_colours`, idée de l'utilisateur, 06/12/2026 : que
+les couleurs franchement différentes restent à part et que les couleurs proches se
+rejoignent) : l'image réduite au plus de couleurs, les deux couleurs les plus proches
+(distance OKLab) sont fusionnées tant qu'elles restent sous un seuil, la couleur fusionnée
+étant la moyenne pondérée par les parts. Le nombre restant est celui que la photo demande ;
+les masses s'appliquent ensuite. Essai du 06/12/2026 sur six photos de l'utilisateur
+(`examples/masses_auto.rs`, de 8 couleurs, seuils 0,06 à 0,20) : à 0,15, un ciel en
+dégradé donne 2 masses (ciel, silhouette), un fond bleu uni un seul gris face au visage,
+les portraits 4 ou 5 masses lisibles ; à 0,20, des vêtements voisins se confondent.
+
 **Palette perçue en cache** (24/11/2026) : à côté de la palette mesurée, le cache range sa
 version en couleurs perçues (`Palette::perceived`, `extract_perceived` : même calcul au
 cran `colors`, puis fusions et miettes comme `extract`, avec sa couverture). L'image est

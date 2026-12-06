@@ -172,6 +172,15 @@ more, the rendered colours stay those of the hue-only split, each mass taking th
 (`steady_colours`): only the masses' extent follows the slider (feedback of 2026-11-24: the
 colour changed).
 
+**Number of colours found** (`merge_colours`, the user's idea, 2026-12-06: clearly
+different colours stay apart, close ones join): with the image reduced to the most colours,
+the two closest colours (OKLab distance) are merged while they stay under a threshold, the
+merged colour being the average weighted by shares. The number left is the one the photo
+asks for; masses apply afterwards. Trial of 2026-12-06 on six of the user's photos
+(`examples/masses_auto.rs`, from 8 colours, thresholds 0.06 to 0.20): at 0.15, a gradient
+sky gives 2 masses (sky, silhouette), a plain blue background a single grey against the
+face, portraits 4 or 5 readable masses; at 0.20, neighbouring clothes merge.
+
 **Cached perceived palette** (2026-11-24): next to the measured palette, the cache keeps
 its perceived-colour version (`Palette::perceived`, `extract_perceived`: the same
 computation at step `colors`, then merges and specks as in `extract`, with its coverage).

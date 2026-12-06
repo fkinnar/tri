@@ -1562,6 +1562,75 @@ pub fn masses(
     )
 }
 
+/// Couleurs **au nombre trouvé** (idée de l'utilisateur, 06/12/2026 : que les couleurs
+/// franchement différentes restent à part, et les couleurs proches se rejoignent) :
+/// `bitmap`, une image postérisée aux couleurs `swatches` ([`Swatch::working`]), dont les
+/// deux couleurs les plus proches (distance OKLab) sont fusionnées tant qu'elles sont à
+/// moins de `radius` (couleur fusionnée : la moyenne pondérée par les parts). Renvoie
+/// l'image et ses couleurs, les plus présentes d'abord : leur nombre est celui que la
+/// photo demande à ce seuil. Le mode « masses » ([`masses`]) s'applique ensuite, comme
+/// au nombre choisi.
+pub fn merge_colours(bitmap: &Bitmap, swatches: &[Swatch], radius: f32) -> (Bitmap, Vec<Swatch>) {
+    let n = (bitmap.width * bitmap.height) as usize;
+    if n == 0 || swatches.len() < 2 || bitmap.data.len() < n * 3 {
+        return (bitmap.clone(), swatches.to_vec());
+    }
+    // Groupes de couleurs d'origine, fusionnés deux à deux.
+    let mut groups: Vec<(Swatch, Vec<usize>)> = swatches
+        .iter()
+        .enumerate()
+        .map(|(i, &s)| (s, vec![i]))
+        .collect();
+    loop {
+        let mut closest: Option<(f32, usize, usize)> = None;
+        for i in 0..groups.len() {
+            for j in i + 1..groups.len() {
+                let d = oklab_distance(groups[i].0.oklab, groups[j].0.oklab);
+                if d < radius && closest.is_none_or(|c| d < c.0) {
+                    closest = Some((d, i, j));
+                }
+            }
+        }
+        let Some((_, i, j)) = closest else {
+            break;
+        };
+        let (b, members) = groups.remove(j);
+        let a = groups[i].0;
+        let share = (a.share + b.share).max(f32::EPSILON);
+        groups[i].0 = Swatch {
+            oklab: std::array::from_fn(|c| (a.oklab[c] * a.share + b.oklab[c] * b.share) / share),
+            share: a.share + b.share,
+        };
+        groups[i].1.extend(members);
+    }
+    if groups.len() == swatches.len() {
+        return (bitmap.clone(), swatches.to_vec());
+    }
+    let to: std::collections::HashMap<[u8; 3], [u8; 3]> = groups
+        .iter()
+        .flat_map(|(merged, members)| {
+            let c = merged.working();
+            members.iter().map(move |&m| (swatches[m].working(), c))
+        })
+        .collect();
+    let mut data = bitmap.data[..n * 3].to_vec();
+    for px in data.as_chunks_mut::<3>().0 {
+        if let Some(c) = to.get(px) {
+            *px = *c;
+        }
+    }
+    let mut merged: Vec<Swatch> = groups.into_iter().map(|(s, _)| s).collect();
+    merged.sort_by(|a, b| b.share.total_cmp(&a.share));
+    (
+        Bitmap {
+            width: bitmap.width,
+            height: bitmap.height,
+            data,
+        },
+        merged,
+    )
+}
+
 /// Taches (4-connexes, même étiquette) de moins de `min_pixels` pixels : reprises par
 /// l'étiquette la plus présente sur leur pourtour, des plus petites aux plus grandes.
 fn absorb_small(labels: &mut [u8], w: usize, h: usize, min_pixels: usize, k: usize) {
@@ -1864,6 +1933,53 @@ mod tests {
             height,
             data,
         }
+    }
+
+    #[test]
+    fn close_colours_merge_and_distinct_ones_stay() {
+        // Trois bandes : deux bleus voisins et un orange. À un petit seuil, rien ne
+        // fusionne ; à un seuil moyen, les deux bleus ; l'orange reste à part.
+        let blue = Swatch {
+            oklab: srgb_to_oklab([30, 60, 160]),
+            share: 0.4,
+        };
+        let blue2 = Swatch {
+            oklab: srgb_to_oklab([40, 70, 175]),
+            share: 0.3,
+        };
+        let orange = Swatch {
+            oklab: srgb_to_oklab([220, 120, 40]),
+            share: 0.3,
+        };
+        let swatches = [blue, blue2, orange];
+        let (w, h) = (10u32, 10u32);
+        let mut data = Vec::new();
+        for _ in 0..h {
+            for x in 0..w {
+                let s = if x < 4 {
+                    blue
+                } else if x < 7 {
+                    blue2
+                } else {
+                    orange
+                };
+                data.extend_from_slice(&s.working());
+            }
+        }
+        let bitmap = Bitmap {
+            width: w,
+            height: h,
+            data,
+        };
+        let (_, kept) = merge_colours(&bitmap, &swatches, 0.01);
+        assert_eq!(kept.len(), 3);
+        let (out, merged) = merge_colours(&bitmap, &swatches, 0.1);
+        assert_eq!(merged.len(), 2, "{merged:?}");
+        assert!((merged[0].share - 0.7).abs() < 1e-3, "{merged:?}");
+        // Les pixels des deux bleus ont la même couleur, l'orange la sienne.
+        let px = |x: usize| &out.data[x * 3..x * 3 + 3];
+        assert_eq!(px(0), px(5));
+        assert_ne!(px(0), px(8));
     }
 
     #[test]
