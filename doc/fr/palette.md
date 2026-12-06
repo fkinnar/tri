@@ -199,7 +199,9 @@ sur une autre photo, plus sombre, le bleu et le jaune tombaient déjà dans la m
 avant la fusion, les 8 couleurs dépensées sur le visage. Ses k-moyennes ont un troisième
 départ, par découpages (`split_centres` : le groupe qui coûte le plus reçoit un second
 centre), les grandes masses coupées d'abord ; les deux autres départs restaient coincés
-avec un centre sur chaque clair. Réservé à « Auto » : les palettes en cache ne changent pas.
+avec un centre sur chaque clair. Puis pour tous les crans des couleurs en grand, choisis à
+la main aussi (même retour : en réduisant, le pull et le fond, sombres, tombaient dans un
+même brun) ; les palettes en cache (`extract`) ne changent pas.
 
 **Palette perçue en cache** (24/11/2026) : à côté de la palette mesurée, le cache range sa
 version en couleurs perçues (`Palette::perceived`, `extract_perceived` : même calcul au

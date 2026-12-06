@@ -2489,9 +2489,10 @@ fn posterized_image(
     }
     let (mut bitmap, mut swatches) = if k == 0 && !perceived {
         (image, Vec::new())
-    } else if merge.is_some() && !perceived {
-        // « Auto » : les couleurs choisies comme l'œil les voit dans les ombres, comme
-        // elles seront fusionnées.
+    } else if !perceived {
+        // Les couleurs choisies comme l'œil les voit dans les ombres (retour du
+        // 06/12/2026 : en réduisant, un pull bleu nuit et un fond jaune foncé, sombres,
+        // tombaient dans un même brun) ; en « Auto », comme elles seront fusionnées.
         tri::palette::posterize_shaded(&image, k, &settings)
     } else {
         tri::palette::posterize_with(&image, k, &settings, perceived)

@@ -190,8 +190,9 @@ Colours are also chosen in that space for "Auto" (`posterize_shaded`): on anothe
 darker photo, blue and yellow already fell into the same colour before the merge, the 8
 colours spent on the face. Its k-means get a third start, by splitting (`split_centres`:
 the costliest group gets a second centre), large masses split first; the two other starts
-stayed stuck with one centre on each light colour. Only for "Auto": cached palettes do not
-change.
+stayed stuck with one centre on each light colour. Then for every step of the large
+colours, chosen by hand too (same feedback: reducing, the jumper and the background, both
+dark, fell into one brown); cached palettes (`extract`) do not change.
 
 **Cached perceived palette** (2026-11-24): next to the measured palette, the cache keeps
 its perceived-colour version (`Palette::perceived`, `extract_perceived`: the same

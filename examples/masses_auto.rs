@@ -93,6 +93,20 @@ fn main() -> AnyResult<()> {
     let stem = input.file_stem().unwrap_or_default().to_string_lossy();
     let image = load(&input)?.fit(side);
     save(&image, &dir.join(format!("{stem}-orig.png")))?;
+    // `--compare 3,4,8` : la réduction manuelle (OKLab) face à celle d'« Auto » (ombres).
+    if let Some(list) = flag("--compare") {
+        let settings = PaletteSettings::default();
+        for k in list.split(',').map(str::parse::<usize>) {
+            let k = k?;
+            let (a, sa) = palette::posterize(&image, k, &settings);
+            let (b, sb) = palette::posterize_shaded(&image, k, &settings);
+            println!("  k={k} OKLab  : {}", hexes(&sa));
+            println!("  k={k} ombres : {}", hexes(&sb));
+            save(&a, &dir.join(format!("{stem}-k{k}-oklab.png")))?;
+            save(&b, &dir.join(format!("{stem}-k{k}-shade.png")))?;
+        }
+        return Ok(());
+    }
     let settings = PaletteSettings::default();
     let (posterized, raw_swatches) = palette::posterize_shaded(&image, k, &settings);
     let (base, swatches) = palette::masses(&posterized, &raw_swatches, AREA, SMOOTH);
