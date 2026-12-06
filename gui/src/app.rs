@@ -17791,73 +17791,86 @@ impl TriApp {
                 self.colours_on_image = !self.colours_on_image;
                 self.colours_image_from = None;
             }
-            // Masses : basculées à tous les crans, comme la case ; sous 2 couleurs, sans
-            // effet, et dit (#649, retour du 06/12/2026).
-            Action::ColoursMasses => {
-                let before = self.colour_options();
-                self.palette_view_masses = !self.palette_view_masses || !self.colours_visible();
-                self.show_colours_on_image(before);
-                if self.palette_view_masses && self.palette_view_k < 2 && !self.palette_view_auto {
-                    self.notice = Some((t!("palette-view-needs-two"), false));
-                }
-            }
-            Action::ColoursGrey => {
-                let before = self.colour_options();
-                self.palette_view_grey = !self.palette_view_grey || !self.colours_visible();
-                self.show_colours_on_image(before);
-            }
-            // Le lissage des masses : « Auto » (le plus fort qui garde toutes les couleurs),
-            // ou d'un cran plus fort / plus faible, « Auto » retiré et les masses allumées
-            // (retour du 06/12/2026 : `<leader> c /`, `c l`, `c L`).
-            Action::ColoursMassesAuto => {
-                self.palette_view_masses_auto = !self.palette_view_masses_auto;
-                self.open_colours_box_in_grid();
-            }
-            Action::ColoursSmoothMore | Action::ColoursSmoothLess => {
-                let s = &self.gui.palette_view;
-                let step = if action == Action::ColoursSmoothMore {
-                    s.masses_smooth_step
-                } else {
-                    -s.masses_smooth_step
-                };
-                self.palette_view_smooth_by(step);
-                self.open_colours_box_in_grid();
-                // Sa dernière touche seule le refait un moment, relancé à chaque appui.
-                self.repeat_until =
-                    Some(Instant::now() + Duration::from_millis(self.gui.key_repeat_timeout_ms));
-                let max = self.gui.palette_view.masses_smooth_max.max(1e-6);
-                self.notice = Some((
-                    t!(
-                        "palette-smooth-notice",
-                        value = format!("{:.0}", 100.0 * self.palette_view_masses_smooth / max)
-                    ),
-                    false,
-                ));
-            }
-            Action::ColoursStep(_) | Action::ColoursPerceived | Action::ColoursAuto => {
+            // `<leader> c …` (retour du 06/12/2026) : couleurs cachées (boîte fermée, rien
+            // sur l'image), tout repart des réglages par défaut et l'option du raccourci
+            // s'allume, plutôt que de changer en aveugle un état resté d'avant ; visibles,
+            // il bascule ce qu'on voit. Puis le résultat se montre : la boîte en grille, les
+            // couleurs sur l'image en plein écran ([`TriApp::reveal_colours`]).
+            Action::ColoursMasses
+            | Action::ColoursGrey
+            | Action::ColoursPerceived
+            | Action::ColoursAuto
+            | Action::ColoursMassesAuto
+            | Action::ColoursSmoothMore
+            | Action::ColoursSmoothLess
+            | Action::ColoursStep(_) => {
                 if self.palette_source.is_none() {
                     self.notice = Some((t!("palette-choose"), false));
-                } else {
-                    match action {
-                        // Un cran choisi au clavier : plus d'« Auto ».
-                        Action::ColoursStep(n) => {
-                            self.palette_view_k =
-                                usize::from(n).min(self.gui.palette_view.max.clamp(1, 16));
-                            self.palette_view_auto = false;
-                            self.open_colours_box_in_grid();
-                        }
-                        Action::ColoursAuto => {
-                            self.palette_view_auto = !self.palette_view_auto;
-                            self.open_colours_box_in_grid();
-                        }
-                        Action::ColoursPerceived => {
-                            let before = self.colour_options();
-                            self.palette_view_perceived =
-                                !self.palette_view_perceived || !self.colours_visible();
-                            self.show_colours_on_image(before);
-                        }
-                        _ => {}
+                    return;
+                }
+                let visible = self.colours_visible();
+                if !visible {
+                    self.reset_colours();
+                }
+                let before = self.colour_options();
+                // Bascule ce qu'on voit ; caché, allume.
+                let flip = |v: bool| !v || !visible;
+                let mut toggle = false;
+                match action {
+                    Action::ColoursMasses => {
+                        self.palette_view_masses = flip(self.palette_view_masses);
+                        toggle = true;
                     }
+                    Action::ColoursGrey => {
+                        self.palette_view_grey = flip(self.palette_view_grey);
+                        toggle = true;
+                    }
+                    Action::ColoursPerceived => {
+                        self.palette_view_perceived = flip(self.palette_view_perceived);
+                        toggle = true;
+                    }
+                    Action::ColoursAuto => self.palette_view_auto = flip(self.palette_view_auto),
+                    Action::ColoursMassesAuto => {
+                        self.palette_view_masses_auto = flip(self.palette_view_masses_auto);
+                    }
+                    // Un cran choisi au clavier : plus d'« Auto ».
+                    Action::ColoursStep(n) => {
+                        self.palette_view_k =
+                            usize::from(n).min(self.gui.palette_view.max.clamp(1, 16));
+                        self.palette_view_auto = false;
+                    }
+                    _ => {
+                        let s = &self.gui.palette_view;
+                        let step = if action == Action::ColoursSmoothMore {
+                            s.masses_smooth_step
+                        } else {
+                            -s.masses_smooth_step
+                        };
+                        self.palette_view_smooth_by(step);
+                        // Sa dernière touche seule le refait un moment, relancé à chaque
+                        // appui.
+                        self.repeat_until = Some(
+                            Instant::now() + Duration::from_millis(self.gui.key_repeat_timeout_ms),
+                        );
+                        let max = self.gui.palette_view.masses_smooth_max.max(1e-6);
+                        self.notice = Some((
+                            t!(
+                                "palette-smooth-notice",
+                                value =
+                                    format!("{:.0}", 100.0 * self.palette_view_masses_smooth / max)
+                            ),
+                            false,
+                        ));
+                    }
+                }
+                self.reveal_colours(before, toggle);
+                // Masses sous 2 couleurs : sans effet, et dit (#649).
+                if action == Action::ColoursMasses
+                    && self.palette_view_masses
+                    && self.palette_view_k < 2
+                    && !self.palette_view_auto
+                {
+                    self.notice = Some((t!("palette-view-needs-two"), false));
                 }
             }
             Action::PaletteView => {
@@ -25198,19 +25211,6 @@ impl TriApp {
         ))
     }
 
-    /// Hors plein écran (grille, comparaison), les raccourcis `<leader> c …` ouvrent la boîte
-    /// des couleurs pour montrer leur effet (retour du 06/12/2026 : en grille, rien ne
-    /// semblait se passer). Vrai hors plein écran.
-    fn open_colours_box_in_grid(&mut self) -> bool {
-        if self.mode == Mode::View {
-            return false;
-        }
-        if !self.palette_view && self.palette_source.is_some() {
-            self.palette_view = true;
-        }
-        true
-    }
-
     /// Les couleurs se voient : boîte ouverte, ou couleurs sur l'image en plein écran.
     /// Sinon, `c p`, `c g` et `c m` allument leur option au lieu de la basculer (retour du
     /// 06/12/2026 : `c g`, `c v`, `c g` montrait l'image en couleurs, le N&B resté coché
@@ -25228,19 +25228,33 @@ impl TriApp {
         )
     }
 
-    /// Boîte des couleurs fermée : `<leader> c p`, `c g` et `c m` montrent aussi les couleurs
-    /// sur l'image, comme `c v` (retour du 06/12/2026 : un seul raccourci suffit pour les
-    /// voir en plein écran) ; déjà montrées, seule l'option change. Allumées ainsi, elles
-    /// s'éteignent quand les options reviennent toutes comme avant (`c g` deux fois de
-    /// suite : l'image initiale). `before` : les options d'avant ce raccourci.
-    fn show_colours_on_image(&mut self, before: (bool, bool, bool)) {
-        if self.palette_view || self.open_colours_box_in_grid() {
+    /// Réglages des couleurs par défaut : « Auto » pour le nombre et le lissage, couleurs
+    /// perçues, N&B et masses décochés (un raccourci `<leader> c …` couleurs cachées).
+    fn reset_colours(&mut self) {
+        self.palette_view_auto = true;
+        self.palette_view_masses_auto = true;
+        self.palette_view_perceived = false;
+        self.palette_view_grey = false;
+        self.palette_view_masses = false;
+    }
+
+    /// Le résultat d'un raccourci `<leader> c …` montré (retour du 06/12/2026) : hors plein
+    /// écran, la boîte ; en plein écran, les couleurs sur l'image, comme `c v`. Allumées
+    /// ainsi par une bascule (`toggle` : `c p`, `c g`, `c m`), elles s'éteignent quand les
+    /// options reviennent toutes comme avant (`c g` deux fois : l'image initiale).
+    /// `before` : les options juste avant le raccourci.
+    fn reveal_colours(&mut self, before: (bool, bool, bool), toggle: bool) {
+        if self.palette_view {
+            return;
+        }
+        if self.mode != Mode::View {
+            self.palette_view = true;
             return;
         }
         if !self.colours_on_image {
             self.colours_on_image = true;
             self.colours_image_from = Some(before);
-        } else if self.colours_image_from == Some(self.colour_options()) {
+        } else if toggle && self.colours_image_from == Some(self.colour_options()) {
             self.colours_on_image = false;
             self.colours_image_from = None;
         }
@@ -38434,6 +38448,17 @@ mod tests {
                 "{key:?} en grille : pas sur l'image"
             );
         }
+        // Retour du 06/12/2026, en grille : `c m`, `c g`, Échap, `c m` montrait masses
+        // et N&B ; boîte cachée, tout repart des réglages par défaut : les masses seules.
+        h.state_mut().palette_view = false;
+        leader_c(&mut h, Key::M);
+        leader_c(&mut h, Key::G);
+        assert!(h.state().palette_view_masses && h.state().palette_view_grey);
+        h.state_mut().palette_view = false;
+        leader_c(&mut h, Key::M);
+        assert!(h.state().palette_view, "la boîte");
+        assert!(h.state().palette_view_masses, "les masses");
+        assert!(!h.state().palette_view_grey, "sans le N&B d'avant");
         h.state_mut().palette_view = false;
         h.state_mut().palette_view_auto = true;
         h.state_mut().palette_view_masses_auto = true;
@@ -38481,6 +38506,15 @@ mod tests {
         leader_c(&mut h, Key::G);
         assert!(h.state().colours_on_image, "allumées à la main");
         leader_c(&mut h, Key::V);
+        // Un cran, couleurs cachées : par défaut, ce cran, et montré sur l'image.
+        h.state_mut().palette_view_grey = true;
+        h.state_mut().colours_on_image = false;
+        leader_c(&mut h, Key::Num3);
+        assert_eq!(h.state().palette_view_k, 3);
+        assert!(!h.state().palette_view_grey, "réglages par défaut");
+        assert!(h.state().colours_on_image, "montré sur l'image");
+        h.state_mut().colours_on_image = false;
+        h.state_mut().colours_image_from = None;
         // Retour du 06/12/2026 : `c g` (N&B), `c v` (l'image), `c g` : le N&B de nouveau,
         // pas l'image en couleurs (l'option cachée se rallume au lieu de basculer).
         h.state_mut().palette_view_grey = false;
@@ -38525,6 +38559,9 @@ mod tests {
         // En plein écran : en grille, la boîte s'ouvrirait (testé à part) et recalerait le
         // lissage sur celui qu'elle trouve.
         h.state_mut().open_view();
+        // Couleurs visibles sur l'image : les raccourcis basculent (cachées, ils
+        // repartiraient des réglages par défaut, testé à part).
+        h.state_mut().colours_on_image = true;
         h.run_steps(3);
         let leader_c = |h: &mut Harness<'_, TriApp>| {
             press(h, Key::B, Modifiers::CTRL);
