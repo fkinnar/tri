@@ -212,6 +212,7 @@ remote-missing = dossier introuvable ou refusé sur le serveur
 remote-sftp-keys = SFTP : connexion par clé SSH seulement (ssh-copy-id, ou une clé dans ~/.ssh)
 remote-sftp-host-key = SFTP : serveur inconnu ; connectez-vous une première fois par ssh pour accepter sa clé
 settings-defaults-used = { $warning } ; réglages par défaut utilisés
+settings-defaults-but-dirs = { $warning } ; réglages par défaut utilisés, sauf les dossiers des données et du cache
 settings-file-error = configuration { $path } : { $error }
 settings-error-at = ligne { $line }, colonne { $column }
 settings-error-expected = attendu : { $expected } (donné : { $given })

@@ -211,6 +211,7 @@ remote-missing = folder not found or refused on the server
 remote-sftp-keys = SFTP: SSH key login only (ssh-copy-id, or a key in ~/.ssh)
 remote-sftp-host-key = SFTP: unknown server; connect once with ssh to accept its key
 settings-defaults-used = { $warning }; default settings used
+settings-defaults-but-dirs = { $warning }; default settings used, except the data and cache folders
 settings-file-error = configuration { $path }: { $error }
 settings-error-at = line { $line }, column { $column }
 settings-error-expected = expected { $expected } (given: { $given })

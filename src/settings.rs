@@ -545,15 +545,55 @@ pub fn load<T: DeserializeOwned + Default>(path: Option<&Path>) -> Loaded<T> {
             path: Some(path),
             warning: None,
         },
-        Err(e) => failed(
-            crate::t!(
+        Err(e) => {
+            let message = crate::t!(
                 "settings-file-error",
                 path = path.display().to_string(),
                 error = e
-            ),
-            Some(path),
-        ),
+            );
+            // Les emplacements où `tri` écrit gardés, s'ils se lisent (retour du
+            // 06/12/2026 : une faute ailleurs dans le fichier, et le journal, l'historique…
+            // partaient dans le dossier de données par défaut, celui d'un autre réglage).
+            match parse::<T>(&locations(&text)) {
+                Ok(settings) if locations(&text).contains("dir") => Loaded {
+                    settings,
+                    path: Some(path),
+                    warning: Some(crate::t!("settings-defaults-but-dirs", warning = message)),
+                },
+                _ => failed(message, Some(path)),
+            }
+        }
     }
+}
+
+/// Les seuls emplacements où `tri` écrit, tirés d'un fichier de réglages invalide :
+/// `dir` des sections `[data]` et `[cache]`, chacune lue à part (une erreur ailleurs ne
+/// les emporte pas), en TOML à relire. Vide si aucun.
+fn locations(text: &str) -> String {
+    let mut out = String::new();
+    let mut section = "";
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(name) = trimmed.strip_prefix('[').and_then(|t| t.strip_suffix(']')) {
+            section = name.trim();
+            continue;
+        }
+        if !matches!(section, "data" | "cache") {
+            continue;
+        }
+        let Some((key, value)) = trimmed.split_once('=') else {
+            continue;
+        };
+        if key.trim() != "dir" {
+            continue;
+        }
+        // Chaque valeur vérifiée seule : une valeur illisible n'emporte pas l'autre.
+        let entry = format!("[{section}]\ndir = {}\n", value.trim());
+        if toml::from_str::<toml::Table>(&entry).is_ok() && !out.contains(&format!("[{section}]")) {
+            out.push_str(&entry);
+        }
+    }
+    out
 }
 
 /// Lit des réglages depuis un texte TOML. Le message d'erreur indique la ligne et la clé
@@ -733,6 +773,51 @@ fn edit_distance(a: &str, b: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_invalid_file_keeps_where_tri_writes() {
+        // Retour du 06/12/2026 : une section en double ailleurs dans le fichier, et les
+        // réglages par défaut envoyaient journal et historique dans le dossier de données
+        // du système. Les dossiers de données et du cache sont gardés, le reste par défaut.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(
+            &path,
+            "[data]\ndir = \"/tmp/tri-data\"\n[cache]\ndir = \"/tmp/tri-cache\"\njpeg_quality = 70\n\
+             [files]\nallow_actions = true\n[files]\nallow_actions = false\n",
+        )
+        .unwrap();
+        let loaded = load::<EngineSettings>(Some(&path));
+        assert_eq!(
+            loaded.settings.data.dir,
+            Some(PathBuf::from("/tmp/tri-data"))
+        );
+        assert_eq!(
+            loaded.settings.cache.dir,
+            Some(PathBuf::from("/tmp/tri-cache"))
+        );
+        assert_eq!(
+            loaded.settings.cache.jpeg_quality,
+            CacheSection::default().jpeg_quality,
+            "le reste par défaut"
+        );
+        let warning = loaded.warning.expect("signalé");
+        assert!(warning.contains("config.toml"), "{warning}");
+        // Rien à garder : les réglages par défaut, comme avant.
+        std::fs::write(&path, "[files]\na = 1\n[files]\na = 2\n").unwrap();
+        let loaded = load::<EngineSettings>(Some(&path));
+        assert_eq!(loaded.settings.data.dir, None);
+        assert!(loaded.warning.is_some());
+        // Une valeur de dossier illisible n'emporte pas l'autre.
+        std::fs::write(
+            &path,
+            "[data]\ndir = oops\n[cache]\ndir = \"/tmp/c\"\n[x]\n[x]\n",
+        )
+        .unwrap();
+        let loaded = load::<EngineSettings>(Some(&path));
+        assert_eq!(loaded.settings.data.dir, None);
+        assert_eq!(loaded.settings.cache.dir, Some(PathBuf::from("/tmp/c")));
+    }
 
     #[test]
     fn serde_messages_are_said_in_plain_words() {
