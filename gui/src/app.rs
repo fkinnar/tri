@@ -812,18 +812,59 @@ struct ColourKeys {
 }
 
 /// Ce que montre la palette en grand : l'image, la source, le cran, les fausses couleurs.
-type PaletteViewKey = (PathBuf, tri::palette::Source, usize, bool, bool, Masses);
+type PaletteViewKey = (
+    PathBuf,
+    tri::palette::Source,
+    ColourStep,
+    bool,
+    bool,
+    Masses,
+);
 
-/// Mode « masses » d'une image au cran choisi : aire minimale, lissage et poids de la
-/// clarté (`f32::to_bits`, pour servir de clé), ou `None` sans.
-type Masses = Option<(u32, u32, u32)>;
+/// Cran des couleurs en grand : un nombre choisi (0 l'image, 1 la moyenne), ou « Auto »
+/// (idée du 06/12/2026) : le nombre au coude jusqu'à `max` (`gain`, analyse à `side`), puis
+/// les couleurs qui se fondent réunies (`soft`) ; `f32::to_bits`, pour servir de clé
+/// (`palette::auto_count`, `palette::merge_soft`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ColourStep {
+    Count(usize),
+    Auto {
+        max: usize,
+        gain: u32,
+        soft: u32,
+        side: u32,
+    },
+}
+
+/// Mode « masses » d'une image au cran choisi, ou `None` sans.
+type Masses = Option<MassesKey>;
+
+/// Réglages du mode « masses » en clé (`f32::to_bits`) : le lissage choisi, ou `None` pour
+/// le plus fort qui garde toutes les couleurs (« Auto », jusqu'à `max`, essais sur une
+/// image de `side`) ; la taille minimale d'une tache le suit (`area` fois lui) ; le poids
+/// de la clarté (retour du 06/12/2026 : un seul réglage, le lissage).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct MassesKey {
+    smooth: Option<u32>,
+    max: u32,
+    area: u32,
+    lightness: u32,
+    side: u32,
+}
 
 /// Image du plein écran au cran choisi (`<leader> c v`) : la photo, le niveau d'aperçu
 /// d'où elle est tirée, le cran, fausses couleurs, couleurs perçues.
-type ColoursImageKey = (PathBuf, Level, usize, bool, bool, Masses);
+type ColoursImageKey = (PathBuf, Level, ColourStep, bool, bool, Masses);
 
 /// L'image de la palette en grand, prête pour l'écran, et ses couleurs.
-type PaletteViewImage = (egui::ColorImage, Vec<tri::palette::Swatch>);
+/// L'image des couleurs en grand, ses couleurs, le lissage des masses appliqué, et le
+/// nombre de couleurs d'avant les masses (celui que montre le curseur en « Auto »).
+type PaletteViewImage = (
+    egui::ColorImage,
+    Vec<tri::palette::Swatch>,
+    Option<f32>,
+    usize,
+);
 
 /// La palette en grand, montrée.
 #[derive(Clone)]
@@ -831,6 +872,12 @@ struct PaletteViewShown {
     key: PaletteViewKey,
     texture: TextureHandle,
     swatches: Vec<tri::palette::Swatch>,
+    /// Le lissage des masses appliqué (trouvé en « Auto »), `None` sans masses.
+    smooth: Option<f32>,
+    /// Le nombre de couleurs d'avant les masses : en « Auto », celui du curseur (retour du
+    /// 06/12/2026 : un lissage fort qui effaçait une petite masse faisait bouger le
+    /// curseur des couleurs).
+    colours: usize,
 }
 
 /// Un clic dans le détail d'une palette (roue, liste) : rien, la palette en grand (roue du
@@ -1821,6 +1868,9 @@ pub struct TriApp {
     palette_view: bool,
     /// Son cran : 0 l'image, 1 sa moyenne, n : n couleurs (gardé d'une image à l'autre).
     palette_view_k: usize,
+    /// Ou le nombre de couleurs trouvé d'après la photo (case « Auto », `<leader> c a`) :
+    /// le curseur grisé montre alors ce nombre.
+    palette_view_auto: bool,
     /// « N&B » : chaque couleur en gris, du noir au blanc (`<leader> c g`).
     palette_view_grey: bool,
     /// Couleurs perçues (adaptées à la lumière de l'entourage) : la palette du panneau, les
@@ -1831,18 +1881,22 @@ pub struct TriApp {
     /// Mode « masses » des couleurs en grand et de l'image au cran choisi
     /// (`<leader> c m`) : taches reprises par leur masse, bords lissés.
     palette_view_masses: bool,
-    /// Son aire minimale (part de l'image) et son lissage (part du grand côté), réglés
-    /// dans la boîte (`[gui.colours_view] masses_*`).
-    palette_view_masses_area: f32,
+    /// Son lissage (part du grand côté), réglé dans la boîte ; ou le plus fort qui garde
+    /// toutes les couleurs, avec « Auto » (case à côté, cochée au départ ; retour du
+    /// 06/12/2026 : un seul réglage, l'utilisateur le mettait au plus fort).
     palette_view_masses_smooth: f32,
-    /// Et son poids de la clarté face à la teinte (`[colours] posterize_lightness`).
-    palette_view_masses_lightness: f32,
-    /// Les curseurs des masses dépliés (triangle à côté de la case ; repliés au départ,
-    /// retour du 06/12/2026 : on les change rarement, la boîte garde sa hauteur).
-    palette_view_masses_open: bool,
+    palette_view_masses_auto: bool,
+    /// Fin du délai de répétition : jusque-là, la dernière touche d'une action qui se répète
+    /// (lissage des masses) la refait seule (`[gui] key_repeat_timeout_ms`).
+    repeat_until: Option<Instant>,
     /// Ses images, calculées à la demande, la plus récente à la fin
     /// (`[gui.colours_view] cache`).
     colours_images: Vec<(ColoursImageKey, TextureHandle)>,
+    /// Celle à l'écran (montrée en attendant la suivante), `None` quand la photo l'est.
+    colours_image_shown: Option<ColoursImageKey>,
+    /// Couleurs sur l'image allumées par `c p`, `c g` ou `c m` : les options d'alors ; elles
+    /// s'éteignent quand on y revient ([`TriApp::show_colours_on_image`]).
+    colours_image_from: Option<(bool, bool, bool)>,
     /// Celle qui se calcule en fond.
     colours_image_rx: Option<(ColoursImageKey, mpsc::Receiver<Option<egui::ColorImage>>)>,
     /// Couleurs perçues ou non des recherches posées (refaites quand l'œil bascule).
@@ -2447,35 +2501,103 @@ pub fn development_label(path: &Path) -> String {
     }
 }
 
+/// Texte à côté du curseur des couleurs en grand : le cran (0 l'image, 1 la moyenne, n
+/// couleurs), ou en « Auto » le nombre trouvé (`found`, celui d'avant pendant un calcul ;
+/// rien au tout premier). Jamais « en cours de calcul » : dit sur l'image (retour du
+/// 06/12/2026 : la ligne changeait la taille de la boîte).
+fn step_label(auto: bool, found: Option<usize>, k: usize) -> String {
+    match (auto, found, k) {
+        (true, Some(n), _) => t!("palette-view-colours", n = n),
+        (true, None, _) => String::new(),
+        (false, _, 0) => t!("palette-view-original"),
+        (false, _, 1) => t!("palette-view-mean"),
+        (false, _, n) => t!("palette-view-colours", n = n),
+    }
+}
+
+/// « Calcul en cours… » au milieu de l'imagette des couleurs en grand, sur un fond
+/// translucide (retour du 06/12/2026 : une ligne à côté du curseur changeait la taille de
+/// la boîte).
+fn computing_badge(ui: &Ui, centre: egui::Pos2) {
+    computing_badge_on(ui.painter(), ui.style(), centre);
+}
+
+/// [`computing_badge`] sur un `painter` (plein écran).
+fn computing_badge_on(painter: &egui::Painter, style: &egui::Style, centre: egui::Pos2) {
+    let galley = painter.layout_no_wrap(
+        t!("palette-view-computing"),
+        egui::TextStyle::Body.resolve(style),
+        Color32::WHITE,
+    );
+    let back = Rect::from_center_size(centre, galley.size() + vec2(20.0, 10.0));
+    painter.rect_filled(back, 6.0, Color32::from_black_alpha(170));
+    painter.galley(back.center() - galley.size() / 2.0, galley, Color32::WHITE);
+}
+
 /// `image` au cran `k` (0 : telle quelle, ou perçue avec `perceived`), nettoyée en
 /// masses avec `masses`, en gris avec `grey` (« N&B »), prête pour l'écran ; et ses
 /// couleurs. Fait en fond : couleurs en grand, image du plein écran (`<leader> c v`).
 fn posterized_image(
     image: tri::bitmap::Bitmap,
-    k: usize,
+    step: ColourStep,
     settings: &tri::palette::PaletteSettings,
     perceived: bool,
     grey: bool,
     masses: Masses,
-) -> (egui::ColorImage, Vec<tri::palette::Swatch>) {
+    settle: f32,
+) -> PaletteViewImage {
     // Mode « masses » : son poids de la clarté pour répartir l'image en couleurs.
     let mut settings = *settings;
-    if let Some((_, _, lightness)) = masses {
-        settings.posterize_lightness = f32::from_bits(lightness);
+    if let Some(m) = masses {
+        settings.posterize_lightness = f32::from_bits(m.lightness);
     }
+    // « Auto » : le nombre de couleurs que la photo demande (au coude), puis les couleurs
+    // d'un même dégradé réunies.
+    let (k, soft) = match step {
+        ColourStep::Count(k) => (k, None),
+        ColourStep::Auto {
+            max,
+            gain,
+            soft,
+            side,
+        } => (
+            tri::palette::auto_count(&image, max, &settings, f32::from_bits(gain), side),
+            Some(f32::from_bits(soft)),
+        ),
+    };
     let (mut bitmap, mut swatches) = if k == 0 && !perceived {
-        (image, Vec::new())
+        (image.clone(), Vec::new())
+    } else if !perceived {
+        // Les couleurs choisies comme l'œil les voit dans les ombres (retour du
+        // 06/12/2026 : en réduisant, un pull bleu nuit et un fond jaune foncé, sombres,
+        // tombaient dans un même brun) ; en « Auto », comme elles seront fusionnées.
+        tri::palette::posterize_shaded(&image, k, &settings)
     } else {
         tri::palette::posterize_with(&image, k, &settings, perceived)
     };
-    // Puis les taches reprises par leur masse, les bords lissés.
-    if let Some((area, smooth, _)) = masses {
-        (bitmap, swatches) = tri::palette::masses(
-            &bitmap,
-            &swatches,
-            f32::from_bits(area),
-            f32::from_bits(smooth),
-        );
+    if let Some(soft) = soft
+        && !perceived
+    {
+        (bitmap, swatches) = tri::palette::merge_soft(&image, &bitmap, &swatches, soft);
+    }
+    // Les pixels ambigus (noirs, ombres, vignetage) rattachés à leur voisinage (idée du
+    // 06/12/2026 : le bord sombre d'un fond jaune prenait le bleu du pull).
+    if !perceived && swatches.len() >= 2 {
+        (bitmap, swatches) = tri::palette::settle_ambiguous(&image, &bitmap, &swatches, settle);
+    }
+    // Puis les taches reprises par leur masse, les bords lissés : au lissage choisi, ou
+    // au plus fort qui garde toutes les couleurs (« Auto »).
+    let colours = swatches.len();
+    let mut used = None;
+    if let Some(m) = masses
+        && swatches.len() >= 2
+    {
+        let area = f32::from_bits(m.area);
+        let smooth = m.smooth.map(f32::from_bits).unwrap_or_else(|| {
+            tri::palette::auto_smooth(&bitmap, &swatches, f32::from_bits(m.max), area, m.side, 8)
+        });
+        (bitmap, swatches) = tri::palette::masses(&bitmap, &swatches, area * smooth, smooth);
+        used = Some(smooth);
     }
     // « N&B » : chaque couleur remplacée par son gris, du noir au blanc à pas égaux selon
     // le nombre de couleurs (`palette::grey_levels`) ; au cran 0, l'image en gris (la
@@ -2504,7 +2626,7 @@ fn posterized_image(
         [bitmap.width as usize, bitmap.height as usize],
         &bitmap.data,
     );
-    (image, swatches)
+    (image, swatches, used, colours)
 }
 
 /// Le gris de clarté OKLab `l` (0 noir, 1 blanc), dans l'espace de travail.
@@ -3155,16 +3277,19 @@ impl TriApp {
             histogram_large: false,
             palette_view: false,
             palette_view_k: 0,
+            // Tout sur « Auto » au départ (retour du 06/12/2026) : rien à régler pour voir.
+            palette_view_auto: true,
             palette_view_grey: false,
             palette_view_perceived: false,
             palette_perceived_applied: false,
             colours_on_image: false,
             palette_view_masses: false,
-            palette_view_masses_area: gui.palette_view.masses_area,
             palette_view_masses_smooth: gui.palette_view.masses_smooth,
-            palette_view_masses_lightness: gui.palette_view.masses_lightness,
-            palette_view_masses_open: false,
+            palette_view_masses_auto: true,
+            repeat_until: None,
             colours_images: Vec::new(),
+            colours_image_shown: None,
+            colours_image_from: None,
             colours_image_rx: None,
             palette_view_shown: None,
             palette_view_cache: Vec::new(),
@@ -8138,7 +8263,7 @@ impl TriApp {
     /// sans rendu fini pour cette image).
     fn palette_of(&mut self, index: usize) -> Option<Arc<Palette>> {
         let file = self.files.get(index)?.clone();
-        let source = self.palette_source?.source_for(&file)?;
+        let source = self.palette_source_of(&file)?;
         self.take_palette_reads();
         let key = (file.path.clone(), source);
         if let Some(p) = self.palettes.get(&key) {
@@ -8371,7 +8496,7 @@ impl TriApp {
                         ui.add_space(4.0);
                     }
                 }
-                let click = self.palette_detail(ui, &main, true);
+                let click = self.palette_detail(ui, &main, true, 0);
                 self.palette_detail_click(ui.ctx(), click);
             }
             return;
@@ -8394,8 +8519,9 @@ impl TriApp {
         let several = rows.len() > 1;
         // De l'air sous la source, comme entre les autres réglages du panneau.
         ui.add_space(self.gui.dialogs.spacing);
-        // Le cran choisi (les couleurs perçues : l'icône à côté de la source).
-        if self.palette_view_k > 0 {
+        // Le cran choisi (les couleurs perçues : l'icône à côté de la source) ; en « Auto »,
+        // rien : le panneau montre la palette de la photo.
+        if !self.palette_view_auto && self.palette_view_k > 0 {
             ui.weak(match self.palette_view_k {
                 1 => t!("palette-view-mean"),
                 n => t!("palette-view-colours", n = n),
@@ -8442,7 +8568,7 @@ impl TriApp {
         }
         if let Some(palette) = main_palette {
             self.palette_last = Some((shown, palette.clone()));
-            match self.palette_detail(ui, &palette, true) {
+            match self.palette_detail(ui, &palette, true, 0) {
                 DetailClick::Open => open_view = true,
                 DetailClick::Colour(c) => colour_box = Some(c),
                 DetailClick::None => {}
@@ -8478,8 +8604,16 @@ impl TriApp {
 
     /// Roue chromatique et liste des couleurs d'une palette : un clic sur un point de la
     /// roue ou une pastille de la liste cherche cette couleur (renvoyée), un clic sur un
-    /// `#rrggbb` le copie.
-    fn palette_detail(&self, ui: &mut Ui, palette: &Palette, panel: bool) -> DetailClick {
+    /// `#rrggbb` le copie. La liste prend la place de `rows` lignes au moins (couleurs en
+    /// grand : `max`, pour que la boîte ne change pas de taille ; retour du 06/12/2026),
+    /// à la hauteur d'une vraie ligne, mesurée et retenue.
+    fn palette_detail(
+        &self,
+        ui: &mut Ui,
+        palette: &Palette,
+        panel: bool,
+        rows: usize,
+    ) -> DetailClick {
         let width = ui.available_width();
         let mut picked = None;
         let mut open = false;
@@ -8538,8 +8672,9 @@ impl TriApp {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
             }
             ui.vertical(|ui| {
+                let mut line = None;
                 for swatch in &palette.swatches {
-                    ui.horizontal(|ui| {
+                    let r = ui.horizontal(|ui| {
                         let (dot, dot_response) =
                             ui.allocate_exact_size(vec2(12.0, 12.0), Sense::click());
                         let name = t!("palette-dot", hex = crate::palette_view::hex(swatch));
@@ -8569,6 +8704,27 @@ impl TriApp {
                         }
                         ui.weak(format!("{:.0} %", swatch.share * 100.0));
                     });
+                    line = Some(r.response.rect.height());
+                }
+                // Les lignes manquantes, chacune de la hauteur d'une vraie et de l'écart
+                // entre deux (mesurée ici, retenue pour une palette encore vide).
+                let id = ui.scope_id().with("palette_detail_row");
+                let n = palette.swatches.len();
+                let row = match line {
+                    Some(h) => {
+                        let row = h + ui.spacing().item_spacing.y;
+                        ui.ctx().data_mut(|d| d.insert_temp(id, row));
+                        row
+                    }
+                    None => ui
+                        .ctx()
+                        .data(|d| d.get_temp::<f32>(id))
+                        .unwrap_or(ui.spacing().interact_size.y + ui.spacing().item_spacing.y),
+                };
+                // Sans l'écart qui suivrait la dernière ligne : le cadre d'une vraie ligne
+                // s'arrête avant lui, un espace ajouté non.
+                if rows > n {
+                    ui.add_space((rows - n) as f32 * row - ui.spacing().item_spacing.y);
                 }
             });
         });
@@ -14054,7 +14210,7 @@ impl TriApp {
             levels.push((5, Level::Similarity));
         }
         if on_demand(Tool::Palettes)
-            && let Some(source) = self.palette_source.and_then(|k| k.source_for(file))
+            && let Some(source) = self.palette_source_of(file)
         {
             levels.push((6, Level::Palette(source)));
         }
@@ -14859,6 +15015,30 @@ impl TriApp {
                     .or(Some(photo))
             }
         }
+    }
+
+    /// Source de la palette de `file` pour l'image montrée (panneau, couleurs en grand,
+    /// calcul à la demande). En « Couverture », une photo qui a des développements n'a pas
+    /// de palette pour le dossier (ses développements portent les leurs), mais quand la
+    /// grille la montre elle-même, en JPEG boîtier ou en rendu LibRaw, c'est sa palette à
+    /// elle (retour du 06/12/2026 : les couleurs en grand restaient vides en grille et
+    /// marchaient en plein écran).
+    fn palette_source_of(&self, file: &MediaFile) -> Option<tri::palette::Source> {
+        let kind = self.palette_source?;
+        kind.source_for(file).or_else(|| {
+            if kind != tri::palette::SourceKind::Cover {
+                return None;
+            }
+            // Montrée en rendu LibRaw : celui-ci ; sinon son JPEG (boîtier, ou elle-même pour
+            // une image plate), qui existe toujours (retour du 06/12/2026 : avec la
+            // couverture par défaut « le plus récent », la photo n'avait aucune source).
+            match self.photo_cover_level(&file.path) {
+                Some(Level::Standard) if file.kind == MediaKind::Raw => {
+                    Some(tri::palette::Source::Raw)
+                }
+                _ => Some(tri::palette::Source::Camera),
+            }
+        })
     }
 
     /// Choix de couverture de la photo `photo` qui change son propre rendu (mode
@@ -15814,6 +15994,21 @@ impl TriApp {
                 self.copy_metadata(ctx, &rows);
                 continue;
             }
+            // Répétition (retour du 06/12/2026 : `<leader> c l` en boucle, « trop relou ») :
+            // juste après le lissage des masses, sa dernière touche seule le refait ; toute
+            // autre touche en sort, et agit.
+            if let Some(until) = self.repeat_until {
+                let again = [Action::ColoursSmoothMore, Action::ColoursSmoothLess]
+                    .into_iter()
+                    .find(|a| self.keymap.repeat_chords(*a).contains(&chord));
+                match again {
+                    Some(a) if now < until && self.sequencer.prefix(now).is_none() => {
+                        actions.push(a);
+                        continue;
+                    }
+                    _ => self.repeat_until = None,
+                }
+            }
             let fed = self.feed_chord(chord, now);
             // Touche tenue : seules les actions faites pour se répéter (#160).
             actions.extend(fed.into_iter().filter(|a| !repeated || a.repeats()));
@@ -16016,6 +16211,10 @@ impl TriApp {
                     | Action::ColoursPerceived
                     // Masses et N&B aussi : le menu de `<leader> c` les propose (retour du
                     // 28/11/2026).
+                    | Action::ColoursAuto
+                    | Action::ColoursMassesAuto
+                    | Action::ColoursSmoothMore
+                    | Action::ColoursSmoothLess
                     | Action::ColoursMasses
                     | Action::ColoursGrey
                     // La couleur et la sévérité de la carte de netteté, qui s'y affiche
@@ -17588,27 +17787,90 @@ impl TriApp {
             // du panneau et celle des couleurs en grand suivent, sans ouvrir la boîte
             // (retour du 23/11/2026 : la roue du panneau doit changer).
             // L'image du plein écran au cran choisi (idée du 24/11/2026).
-            Action::ColoursOnImage => self.colours_on_image = !self.colours_on_image,
-            // Masses : basculées à tous les crans, comme la case ; sous 2 couleurs, sans
-            // effet, et dit (#649, retour du 06/12/2026).
-            Action::ColoursMasses => {
-                self.palette_view_masses = !self.palette_view_masses;
-                if self.palette_view_masses && self.palette_view_k < 2 {
-                    self.notice = Some((t!("palette-view-needs-two"), false));
-                }
+            Action::ColoursOnImage => {
+                self.colours_on_image = !self.colours_on_image;
+                self.colours_image_from = None;
             }
-            Action::ColoursGrey => self.palette_view_grey = !self.palette_view_grey,
-            Action::ColoursStep(_) | Action::ColoursPerceived => {
+            // `<leader> c …` (retour du 06/12/2026) : couleurs cachées (boîte fermée, rien
+            // sur l'image), tout repart des réglages par défaut et l'option du raccourci
+            // s'allume, plutôt que de changer en aveugle un état resté d'avant ; visibles,
+            // il bascule ce qu'on voit. Puis le résultat se montre : la boîte en grille, les
+            // couleurs sur l'image en plein écran ([`TriApp::reveal_colours`]).
+            Action::ColoursMasses
+            | Action::ColoursGrey
+            | Action::ColoursPerceived
+            | Action::ColoursAuto
+            | Action::ColoursMassesAuto
+            | Action::ColoursSmoothMore
+            | Action::ColoursSmoothLess
+            | Action::ColoursStep(_) => {
                 if self.palette_source.is_none() {
                     self.notice = Some((t!("palette-choose"), false));
-                } else {
-                    match action {
-                        Action::ColoursStep(n) => {
-                            self.palette_view_k =
-                                usize::from(n).min(self.gui.palette_view.max.clamp(1, 16));
-                        }
-                        _ => self.palette_view_perceived = !self.palette_view_perceived,
+                    return;
+                }
+                let visible = self.colours_visible();
+                if !visible {
+                    self.reset_colours();
+                }
+                let before = self.colour_options();
+                // Bascule ce qu'on voit ; caché, allume.
+                let flip = |v: bool| !v || !visible;
+                let mut toggle = false;
+                match action {
+                    Action::ColoursMasses => {
+                        self.palette_view_masses = flip(self.palette_view_masses);
+                        toggle = true;
                     }
+                    Action::ColoursGrey => {
+                        self.palette_view_grey = flip(self.palette_view_grey);
+                        toggle = true;
+                    }
+                    Action::ColoursPerceived => {
+                        self.palette_view_perceived = flip(self.palette_view_perceived);
+                        toggle = true;
+                    }
+                    Action::ColoursAuto => self.palette_view_auto = flip(self.palette_view_auto),
+                    Action::ColoursMassesAuto => {
+                        self.palette_view_masses_auto = flip(self.palette_view_masses_auto);
+                    }
+                    // Un cran choisi au clavier : plus d'« Auto ».
+                    Action::ColoursStep(n) => {
+                        self.palette_view_k =
+                            usize::from(n).min(self.gui.palette_view.max.clamp(1, 16));
+                        self.palette_view_auto = false;
+                    }
+                    _ => {
+                        let s = &self.gui.palette_view;
+                        let step = if action == Action::ColoursSmoothMore {
+                            s.masses_smooth_step
+                        } else {
+                            -s.masses_smooth_step
+                        };
+                        self.palette_view_smooth_by(step);
+                        // Sa dernière touche seule le refait un moment, relancé à chaque
+                        // appui.
+                        self.repeat_until = Some(
+                            Instant::now() + Duration::from_millis(self.gui.key_repeat_timeout_ms),
+                        );
+                        let max = self.gui.palette_view.masses_smooth_max.max(1e-6);
+                        self.notice = Some((
+                            t!(
+                                "palette-smooth-notice",
+                                value =
+                                    format!("{:.0}", 100.0 * self.palette_view_masses_smooth / max)
+                            ),
+                            false,
+                        ));
+                    }
+                }
+                self.reveal_colours(before, toggle);
+                // Masses sous 2 couleurs : sans effet, et dit (#649).
+                if action == Action::ColoursMasses
+                    && self.palette_view_masses
+                    && self.palette_view_k < 2
+                    && !self.palette_view_auto
+                {
+                    self.notice = Some((t!("palette-view-needs-two"), false));
                 }
             }
             Action::PaletteView => {
@@ -22626,14 +22888,28 @@ impl TriApp {
             // L'image au cran choisi (`<leader> c v`, idée du 24/11/2026), tirée de
             // l'aperçu ajusté (aussi zoomée : étirée), par-dessus quand elle est prête.
             if self.colours_on_image
-                && (self.palette_view_k > 0 || self.palette_view_perceived)
+                && (self.palette_view_k > 0
+                    || self.palette_view_auto
+                    || self.palette_view_perceived)
                 && !crate::actions::removed(crate::actions::Tool::Palettes)
                 && let Some(level) = view::pick(file.kind, source, false, developed, |l| {
                     self.ready(index, l)
                 })
-                && let Some(texture) = self.colours_image(&ctx, &file, level)
             {
-                painter.image(texture.id(), rect, uv, Color32::WHITE);
+                let (texture, computing) = self.colours_image(&ctx, &file, level);
+                if let Some(texture) = texture {
+                    painter.image(texture.id(), rect, uv, Color32::WHITE);
+                }
+                if computing {
+                    computing_badge_on(
+                        &painter,
+                        &ctx.global_style(),
+                        rect.intersect(view_rect).center(),
+                    );
+                }
+            } else {
+                // Rien par-dessus : en reprenant, d'abord la photo, pas d'anciennes couleurs.
+                self.colours_image_shown = None;
             }
             image_rect = Some(rect);
             // Recadrage : la souris règle le cadre, pas le zoom.
@@ -24573,6 +24849,7 @@ impl TriApp {
             .unwrap_or_default();
         let side = self.gui.palette_view.side.max(120.0);
         let mut k = self.palette_view_k;
+        let mut auto = self.palette_view_auto;
         let mut grey = self.palette_view_grey;
         let mut perceived = self.palette_view_perceived;
         let mut picked = None;
@@ -24584,8 +24861,21 @@ impl TriApp {
                 .is_some_and(|w| s.key.0 == w.0 && s.key.1 == w.1)
         });
         let texture = shown.map(|s| s.texture.clone());
+        // « Auto » : le nombre trouvé, une fois l'image de ce réglage arrivée.
+        let found = shown
+            .filter(|s| auto && wanted.as_ref() == Some(&s.key))
+            .map(|s| s.colours);
+        // Un calcul en cours : l'image montrée n'est pas encore celle de ce réglage (retour
+        // du 06/12/2026 : dit sur l'image, pas par une ligne qui change la taille de la
+        // boîte). En « Auto », le nombre d'avant reste à côté du curseur en attendant.
+        let computing = wanted.is_some() && shown.is_none_or(|s| wanted.as_ref() != Some(&s.key));
+        let before = shown.map(|s| s.colours);
+        // Le lissage des masses appliqué à l'image de ce réglage (trouvé en « Auto »).
+        let shown_smooth = shown
+            .filter(|s| wanted.as_ref() == Some(&s.key))
+            .and_then(|s| s.smooth);
         // Au cran 0 : la palette de la photo, mesurée ou perçue (celle du cache).
-        let palette = match (k, shown) {
+        let palette = match (if auto { usize::MAX } else { k }, shown) {
             (0, _) => photo_palette.as_deref().map(|p| p.view(perceived).clone()),
             (_, Some(s)) => Some(Palette {
                 swatches: s.swatches.clone(),
@@ -24595,7 +24885,7 @@ impl TriApp {
         };
         // « N&B » : le gris de chaque couleur, en légende au-dessus d'elle dans la bande.
         let legend: Vec<Color32> = match &palette {
-            Some(p) if grey && k > 0 => tri::palette::grey_levels(&p.swatches)
+            Some(p) if grey && (k > 0 || auto) => tri::palette::grey_levels(&p.swatches)
                 .into_iter()
                 .map(|l| {
                     crate::palette_view::color(&tri::palette::Swatch {
@@ -24630,16 +24920,22 @@ impl TriApp {
                                 // 24/11/2026).
                                 let ctx = ui.ctx().clone();
                                 self.draw_overlay(&ctx, ui.painter(), Some(shown));
+                                if computing {
+                                    computing_badge(ui, rect.center());
+                                }
                             }
-                            None => {
+                            // Rien à calculer (aucune source pour cette image) : dit, plutôt
+                            // qu'un calcul qui ne viendrait jamais.
+                            None if wanted.is_none() => {
                                 ui.painter().text(
                                     rect.center(),
                                     egui::Align2::CENTER_CENTER,
-                                    t!("palette-computing"),
+                                    t!("palette-view-no-source"),
                                     egui::TextStyle::Body.resolve(ui.style()),
                                     ui.visuals().weak_text_color(),
                                 );
                             }
+                            None => computing_badge(ui, rect.center()),
                         }
                     });
                     ui.add_space(16.0);
@@ -24647,15 +24943,18 @@ impl TriApp {
                         ui.set_width(side * 0.6);
                         // Les réglages à droite de l'image, au-dessus de la palette (retour
                         // du 23/11/2026 : dessous, la boîte était déséquilibrée).
-                        // Le cran : 0 l'image, 1 la moyenne, n couleurs.
-                        let label = match k {
-                            0 => t!("palette-view-original"),
-                            1 => t!("palette-view-mean"),
-                            n => t!("palette-view-colours", n = n),
-                        };
+                        // Le cran : 0 l'image, 1 la moyenne, n couleurs ; en « Auto », le
+                        // nombre trouvé d'après la photo (idée du 06/12/2026), curseur grisé.
+                        let label = step_label(auto, found.or(before), k);
                         ui.horizontal(|ui| {
-                            let slider = ui.add(
-                                egui::Slider::new(&mut k, 0..=max)
+                            ui.checkbox(&mut auto, t!("palette-view-auto"))
+                                .on_hover_text(t!("palette-view-auto-tip"));
+                            // Grisé en « Auto », placé sur le nombre trouvé.
+                            let mut at = found.unwrap_or(k).min(max);
+                            let value = if auto { &mut at } else { &mut k };
+                            let slider = ui.add_enabled(
+                                !auto,
+                                egui::Slider::new(value, 0..=max)
                                     .step_by(1.0)
                                     .show_value(false),
                             );
@@ -24691,40 +24990,36 @@ impl TriApp {
                         ui.checkbox(&mut grey, t!("palette-view-grey"))
                             .on_hover_text(t!("palette-view-grey-tip"));
                         // Le mode « masses » et ses curseurs (idée du 24/11/2026).
-                        self.palette_view_masses_controls(ui);
+                        self.palette_view_masses_controls(ui, shown_smooth);
                         // La superposition de composition, à la souris aussi (au clavier,
                         // `o` agit derrière la boîte).
                         self.palette_view_overlay(ui);
                         ui.add_space(12.0);
                         ui.separator();
                         ui.add_space(8.0);
-                        match &palette {
-                            Some(p) => {
-                                // « N&B » : la bande sert de légende, chaque gris juste
-                                // au-dessus de sa couleur, à la même hauteur : la boîte ne
-                                // bouge pas d'un mode à l'autre.
-                                let (band, _) = ui.allocate_exact_size(
-                                    vec2(ui.available_width(), crate::palette_view::BAND_HEIGHT),
-                                    Sense::hover(),
-                                );
-                                if legend.is_empty() {
-                                    crate::palette_view::draw_band(ui.painter(), band, p);
-                                } else {
-                                    crate::palette_view::draw_grey_band(
-                                        ui.painter(),
-                                        band,
-                                        p,
-                                        &legend,
-                                    );
-                                }
-                                ui.add_space(6.0);
-                                if let DetailClick::Colour(c) = self.palette_detail(ui, p, false) {
-                                    picked = Some(c);
-                                }
-                            }
-                            None => {
-                                ui.weak(t!("palette-computing"));
-                            }
+                        // En attendant la première palette : une bande et une roue vides, à
+                        // leur taille (retour du 06/12/2026 : rien ne doit bouger ; le calcul
+                        // est dit sur l'image).
+                        let empty = Palette::default();
+                        let p = palette.as_ref().unwrap_or(&empty);
+                        // « N&B » : la bande sert de légende, chaque gris juste
+                        // au-dessus de sa couleur, à la même hauteur : la boîte ne
+                        // bouge pas d'un mode à l'autre.
+                        let (band, _) = ui.allocate_exact_size(
+                            vec2(ui.available_width(), crate::palette_view::BAND_HEIGHT),
+                            Sense::hover(),
+                        );
+                        if legend.is_empty() {
+                            crate::palette_view::draw_band(ui.painter(), band, p);
+                        } else {
+                            crate::palette_view::draw_grey_band(ui.painter(), band, p, &legend);
+                        }
+                        ui.add_space(6.0);
+                        // La liste à la hauteur de `max` couleurs, d'emblée (retour du
+                        // 06/12/2026 : à 8 couleurs, elle dépassait l'image et la boîte
+                        // grandissait).
+                        if let DetailClick::Colour(c) = self.palette_detail(ui, p, false, max) {
+                            picked = Some(c);
                         }
                     });
                 });
@@ -24733,6 +25028,7 @@ impl TriApp {
             self.palette_view = false;
         }
         self.palette_view_k = k;
+        self.palette_view_auto = auto;
         self.palette_view_grey = grey;
         self.palette_view_perceived = perceived;
         // Les jumelles : les couleurs principales du cran affiché, cherchées ; « Retour »
@@ -24757,75 +25053,41 @@ impl TriApp {
         }
     }
 
-    /// Case « Masses » des couleurs en grand et, cochée, un triangle qui déplie ses curseurs
-    /// (repliés au départ) : taille minimale d'une tache, lissage des bords et clarté
-    /// (double-clic : valeur de départ).
-    fn palette_view_masses_controls(&mut self, ui: &mut Ui) {
+    /// Ligne « Masses » des couleurs en grand : la case, « Auto » (le plus fort lissage qui
+    /// garde toutes les couleurs, cochée au départ) et le curseur du lissage, grisé en
+    /// « Auto » sur la valeur trouvée (double-clic : valeur de départ). Un seul réglage
+    /// (retour du 06/12/2026 : taille minimale et clarté, peu intuitives, suivent ou sont
+    /// fixées dans `[gui.colours_view]`). `found` : le lissage appliqué, s'il est connu.
+    fn palette_view_masses_controls(&mut self, ui: &mut Ui, found: Option<f32>) {
         let s = self.gui.palette_view.clone();
-        let shown = self.palette_view_masses;
         ui.horizontal(|ui| {
             ui.checkbox(&mut self.palette_view_masses, t!("palette-view-masses"))
                 .on_hover_text(t!("palette-view-masses-tip"));
-            // Le triangle, case cochée : à tous les crans, pour que la boîte ne saute pas
-            // en passant sous 2 couleurs (les curseurs y sont sans effet).
-            if shown {
-                let open = self.palette_view_masses_open;
-                let tip = if open {
-                    t!("folders-collapse")
-                } else {
-                    t!("folders-expand")
-                };
-                let side = ui.text_style_height(&egui::TextStyle::Body);
-                let (rect, r) =
-                    marks::clickable_named(ui, side, &t!("palette-view-masses-settings"), &tip);
-                let color = ui.visuals().widgets.inactive.fg_stroke.color;
-                marks::disclosure(ui.painter(), rect, open, color);
-                if r.clicked() {
-                    self.palette_view_masses_open = !open;
-                }
+            let on = self.palette_view_masses;
+            ui.add_enabled(
+                on,
+                egui::Checkbox::new(&mut self.palette_view_masses_auto, t!("palette-view-auto")),
+            )
+            .on_hover_text(t!("palette-view-masses-auto-tip"));
+            let auto = self.palette_view_masses_auto;
+            // En « Auto », placé sur le lissage trouvé ; décoché, il repart de là.
+            if auto && let Some(f) = found {
+                self.palette_view_masses_smooth = f;
+            }
+            let r = ui
+                .add_enabled(
+                    on && !auto,
+                    egui::Slider::new(
+                        &mut self.palette_view_masses_smooth,
+                        0.0..=s.masses_smooth_max.max(1e-4),
+                    )
+                    .show_value(false),
+                )
+                .on_hover_text(t!("palette-view-masses-smooth-tip"));
+            if r.double_clicked() {
+                self.palette_view_masses_smooth = s.masses_smooth;
             }
         });
-        if !shown || !self.palette_view_masses_open {
-            return;
-        }
-        let slider = |ui: &mut Ui, value: &mut f32, max: f32, start: f32, name, tip| {
-            ui.horizontal(|ui| {
-                ui.add_space(ui.spacing().icon_width + ui.spacing().icon_spacing);
-                let r = ui
-                    .add(egui::Slider::new(value, 0.0..=max.max(1e-4)).show_value(false))
-                    .on_hover_text(tip);
-                if r.double_clicked() {
-                    *value = start;
-                }
-                ui.label(name);
-            });
-        };
-        slider(
-            ui,
-            &mut self.palette_view_masses_area,
-            s.masses_area_max,
-            s.masses_area,
-            t!("palette-view-masses-area"),
-            t!("palette-view-masses-area-tip"),
-        );
-        slider(
-            ui,
-            &mut self.palette_view_masses_smooth,
-            s.masses_smooth_max,
-            s.masses_smooth,
-            t!("palette-view-masses-smooth"),
-            t!("palette-view-masses-smooth-tip"),
-        );
-        // La clarté (retour du 24/11/2026 : la chemise claire, sous la lumière violette,
-        // allait avec le fond bleu et non avec le visage).
-        slider(
-            ui,
-            &mut self.palette_view_masses_lightness,
-            s.masses_lightness_max,
-            s.masses_lightness,
-            t!("palette-view-masses-lightness"),
-            t!("palette-view-masses-lightness-tip"),
-        );
     }
 
     /// L'image `level` de `file` au cran choisi (`<leader> c v`), calculée en fond à la
@@ -24836,7 +25098,7 @@ impl TriApp {
         ctx: &egui::Context,
         file: &MediaFile,
         level: Level,
-    ) -> Option<TextureHandle> {
+    ) -> (Option<TextureHandle>, bool) {
         if let Some((key, rx)) = &self.colours_image_rx {
             match rx.try_recv() {
                 Ok(Some(image)) => {
@@ -24858,21 +25120,24 @@ impl TriApp {
         let wanted: ColoursImageKey = (
             file.path.clone(),
             level,
-            self.palette_view_k,
+            self.palette_view_step(),
             self.palette_view_grey,
             self.palette_view_perceived,
             self.masses_key(),
         );
         if let Some((_, t)) = self.colours_images.iter().find(|(k, _)| *k == wanted) {
-            return Some(t.clone());
+            self.colours_image_shown = Some(wanted.clone());
+            return (Some(t.clone()), false);
         }
-        let pending = self
-            .colours_image_rx
-            .as_ref()
-            .is_some_and(|(k, _)| *k == wanted);
+        // Un seul calcul à la fois (retour du 06/12/2026 : en faisant glisser le lissage,
+        // chaque valeur lançait le sien sans arrêter les autres, et la mémoire d'une petite
+        // machine n'y suffisait plus) : celui en cours finit, puis la dernière valeur
+        // demandée part ; les valeurs traversées entre-temps sont sautées.
+        let pending = self.colours_image_rx.is_some();
         if !pending && let Some(engine) = &self.engine {
             let (cache, preview) = (engine.cache.clone(), engine.preview);
             let settings = self.settings.palette;
+            let settle = self.gui.palette_view.settle_ratio;
             let (_, _, k, grey, perceived, masses) = wanted.clone();
             let file = file.clone();
             let (tx, rx) = mpsc::channel();
@@ -24881,20 +25146,25 @@ impl TriApp {
                 let image = preview::key(&file, level, &preview)
                     .ok()
                     .and_then(|key| cache.get(&key));
-                let out = image
-                    .map(|image| posterized_image(image, k, &settings, perceived, grey, masses).0);
+                let out = image.map(|image| {
+                    posterized_image(image, k, &settings, perceived, grey, masses, settle).0
+                });
                 let _ = tx.send(out);
                 repaint.request_repaint();
             });
             self.colours_image_rx = Some((wanted.clone(), rx));
         }
-        // En attendant : un autre cran de la même image (pas de retour à la photo entre
-        // deux crans).
-        self.colours_images
-            .iter()
-            .rev()
-            .find(|(k, _)| k.0 == wanted.0 && k.1 == wanted.1)
-            .map(|(_, t)| t.clone())
+        // En attendant : ce qui était à l'écran juste avant, de la même image (pas de retour
+        // à la photo entre deux crans), et rien d'autre (retour du 06/12/2026 : un autre
+        // réglage déjà calculé, montré une fraction de seconde, faisait un affichage
+        // intermédiaire) ; le calcul est dit par-dessus.
+        let before = self
+            .colours_image_shown
+            .as_ref()
+            .filter(|k| k.0 == wanted.0 && k.1 == wanted.1)
+            .and_then(|shown| self.colours_images.iter().find(|(k, _)| k == shown))
+            .map(|(_, t)| t.clone());
+        (before, true)
     }
 
     /// Liste « Superposition » des couleurs en grand : aucune, ou l'une des superpositions
@@ -24930,35 +25200,119 @@ impl TriApp {
         let max = self.gui.palette_view.max.clamp(1, 16);
         self.palette_view_k = self.palette_view_k.min(max);
         let file = self.files.get(self.selected)?;
-        let source = self.palette_source.and_then(|k| k.source_for(file))?;
+        let source = self.palette_source_of(file)?;
         Some((
             file.path.clone(),
             source,
-            self.palette_view_k,
+            self.palette_view_step(),
             self.palette_view_grey,
             self.palette_view_perceived,
             self.masses_key(),
         ))
     }
 
-    /// Le mode « masses » en clé (aire minimale, lissage), `None` sans ; seulement à
-    /// partir de 2 couleurs (une seule couleur : rien à nettoyer).
+    /// Les couleurs se voient : boîte ouverte, ou couleurs sur l'image en plein écran.
+    /// Sinon, `c p`, `c g` et `c m` allument leur option au lieu de la basculer (retour du
+    /// 06/12/2026 : `c g`, `c v`, `c g` montrait l'image en couleurs, le N&B resté coché
+    /// étant retiré sans qu'on le voie).
+    fn colours_visible(&self) -> bool {
+        self.palette_view || (self.mode == Mode::View && self.colours_on_image)
+    }
+
+    /// Couleurs perçues, N&B et masses, dans cet ordre.
+    fn colour_options(&self) -> (bool, bool, bool) {
+        (
+            self.palette_view_perceived,
+            self.palette_view_grey,
+            self.palette_view_masses,
+        )
+    }
+
+    /// Réglages des couleurs par défaut : « Auto » pour le nombre et le lissage, couleurs
+    /// perçues, N&B et masses décochés (un raccourci `<leader> c …` couleurs cachées).
+    fn reset_colours(&mut self) {
+        self.palette_view_auto = true;
+        self.palette_view_masses_auto = true;
+        self.palette_view_perceived = false;
+        self.palette_view_grey = false;
+        self.palette_view_masses = false;
+    }
+
+    /// Le résultat d'un raccourci `<leader> c …` montré (retour du 06/12/2026) : hors plein
+    /// écran, la boîte ; en plein écran, les couleurs sur l'image, comme `c v`. Allumées
+    /// ainsi par une bascule (`toggle` : `c p`, `c g`, `c m`), elles s'éteignent quand les
+    /// options reviennent toutes comme avant (`c g` deux fois : l'image initiale).
+    /// `before` : les options juste avant le raccourci.
+    fn reveal_colours(&mut self, before: (bool, bool, bool), toggle: bool) {
+        if self.palette_view {
+            return;
+        }
+        if self.mode != Mode::View {
+            self.palette_view = true;
+            return;
+        }
+        if !self.colours_on_image {
+            self.colours_on_image = true;
+            self.colours_image_from = Some(before);
+        } else if toggle && self.colours_image_from == Some(self.colour_options()) {
+            self.colours_on_image = false;
+            self.colours_image_from = None;
+        }
+    }
+
+    /// Lissage des masses changé de `by` (`<leader> c l` / `c L`), dans les bornes du
+    /// curseur : « Auto » retiré (le cran part du lissage qu'il avait trouvé), masses
+    /// allumées.
+    fn palette_view_smooth_by(&mut self, by: f32) {
+        let max = self.gui.palette_view.masses_smooth_max.max(0.0);
+        if self.palette_view_masses_auto
+            && let Some(found) = self.palette_view_shown.as_ref().and_then(|s| s.smooth)
+        {
+            self.palette_view_masses_smooth = found;
+        }
+        self.palette_view_masses_auto = false;
+        self.palette_view_masses = true;
+        self.palette_view_masses_smooth = (self.palette_view_masses_smooth + by).clamp(0.0, max);
+    }
+
+    /// Le cran en clé : le nombre choisi, ou « Auto » et son écart de fusion.
+    fn palette_view_step(&self) -> ColourStep {
+        if self.palette_view_auto {
+            ColourStep::Auto {
+                max: self.gui.palette_view.max.clamp(2, 16),
+                gain: self.gui.palette_view.auto_gain.to_bits(),
+                soft: self.gui.palette_view.auto_soft.to_bits(),
+                side: self.gui.palette_view.auto_side,
+            }
+        } else {
+            ColourStep::Count(self.palette_view_k)
+        }
+    }
+
+    /// Le mode « masses » en clé, `None` sans ; seulement à partir de 2 couleurs (une
+    /// seule couleur : rien à nettoyer), ou en « Auto ».
     fn masses_key(&self) -> Masses {
-        (self.palette_view_masses && self.palette_view_k >= 2).then(|| {
-            (
-                self.palette_view_masses_area.to_bits(),
-                self.palette_view_masses_smooth.to_bits(),
-                self.palette_view_masses_lightness.to_bits(),
-            )
-        })
+        let s = &self.gui.palette_view;
+        (self.palette_view_masses && (self.palette_view_auto || self.palette_view_k >= 2)).then(
+            || MassesKey {
+                smooth: (!self.palette_view_masses_auto)
+                    .then(|| self.palette_view_masses_smooth.to_bits()),
+                max: s.masses_smooth_max.to_bits(),
+                area: s.masses_area_per_smooth.to_bits(),
+                lightness: s.masses_lightness.to_bits(),
+                side: s.masses_auto_side,
+            },
+        )
     }
 
     /// La palette du cran choisi (`<leader> c N`, couleurs perçues) pour le panneau, quand
     /// elle diffère de celle du dossier (cran 0 sans couleurs perçues : aucune) ; calculée
     /// en fond comme pour les couleurs en grand, `None` en attendant.
     fn palette_step(&mut self, ctx: &egui::Context) -> Option<(usize, Arc<Palette>)> {
-        // Au cran 0, la palette du cache (perçue avec l'œil) : rien à calculer.
-        if self.palette_view_k == 0 {
+        // Au cran 0, la palette du cache (perçue avec l'œil) : rien à calculer. En « Auto »
+        // aussi (tout est en « Auto » au départ, 06/12/2026) : le panneau garde la palette
+        // de la photo, celle des recherches ; il ne suit qu'un nombre choisi.
+        if self.palette_view_k == 0 || self.palette_view_auto {
             return None;
         }
         let wanted = self.palette_view_key()?;
@@ -24984,12 +25338,14 @@ impl TriApp {
     fn palette_view_poll(&mut self, ctx: &egui::Context, wanted: Option<&PaletteViewKey>) {
         if let Some((key, rx)) = &self.palette_view_rx {
             match rx.try_recv() {
-                Ok(Some((image, swatches))) => {
+                Ok(Some((image, swatches, smooth, colours))) => {
                     let texture = ctx.load_texture("palette_view", image, Default::default());
                     let shown = PaletteViewShown {
                         key: key.clone(),
                         texture,
                         swatches,
+                        smooth,
+                        colours,
                     };
                     self.palette_view_cache.retain(|s| s.key != shown.key);
                     self.palette_view_cache.push(shown.clone());
@@ -25020,10 +25376,11 @@ impl TriApp {
             .palette_view_shown
             .as_ref()
             .is_some_and(|s| &s.key == wanted);
-        let pending = self
-            .palette_view_rx
-            .as_ref()
-            .is_some_and(|(k, _)| k == wanted);
+        // Un seul calcul à la fois (retour du 06/12/2026 : en faisant glisser le lissage,
+        // chaque valeur lançait le sien sans arrêter les autres, et la mémoire d'une petite
+        // machine n'y suffisait plus) : celui en cours finit (rangé, montré en attendant),
+        // puis la dernière valeur demandée part ; celles traversées entre-temps sont sautées.
+        let pending = self.palette_view_rx.is_some();
         if done || pending {
             return;
         }
@@ -25033,6 +25390,7 @@ impl TriApp {
         };
         let (cache, preview) = (engine.cache.clone(), engine.preview);
         let settings = self.settings.palette;
+        let settle = self.gui.palette_view.settle_ratio;
         let (path, source, k, grey, perceived, masses) = wanted.clone();
         let _ = path;
         let (tx, rx) = mpsc::channel();
@@ -25041,8 +25399,9 @@ impl TriApp {
             let image = preview::key(&file, preview::palette_input(source), &preview)
                 .ok()
                 .and_then(|key| cache.get(&key));
-            let out =
-                image.map(|image| posterized_image(image, k, &settings, perceived, grey, masses));
+            let out = image.map(|image| {
+                posterized_image(image, k, &settings, perceived, grey, masses, settle)
+            });
             let _ = tx.send(out);
             repaint.request_repaint();
         });
@@ -31660,6 +32019,13 @@ impl eframe::App for TriApp {
         }
         steps.mark("fonds");
         self.handle_keys(&ctx);
+        // Les couleurs sur l'image (`<leader> c v`) ne survivent pas à la sortie du plein
+        // écran (retour du 06/12/2026 : Entrée, `c v`, Échap, Entrée remontrait les
+        // couleurs au lieu de la vraie image).
+        if self.mode != Mode::View && self.colours_on_image {
+            self.colours_on_image = false;
+            self.colours_image_from = None;
+        }
         self.arrive_version();
         self.sync_chosen_folders();
         self.loupe_wheel_input(&ctx);
@@ -31868,7 +32234,16 @@ impl eframe::App for TriApp {
                 self.crop_action(action);
             }
         } else if self.rating_bar && !self.focus_mode && self.error.is_none() {
-            egui::Panel::bottom("rating").show(ui, |ui| {
+            // Un panneau par mode, comme celui des tâches : egui donne à un panneau la
+            // hauteur mesurée à l'image d'avant, et la barre, sur deux lignes en grille et
+            // une en plein écran, gardait un instant celle de l'autre mode (retour du
+            // 06/12/2026 : elle clignotait en passant en plein écran).
+            let id = match self.mode {
+                Mode::Grid => "rating",
+                Mode::View => "rating-view",
+                Mode::Compare => "rating-compare",
+            };
+            egui::Panel::bottom(id).show(ui, |ui| {
                 bar_texts(ui);
                 self.rating_bar(ui);
                 hand_over_clickable(ui);
@@ -37969,6 +38344,7 @@ mod tests {
         h.run_steps(3);
         choose_palette(&mut h, Some(SourceKind::Camera));
         h.state_mut().palette_view = true;
+        h.state_mut().palette_view_auto = false;
         h.state_mut().palette_view_k = 2;
         for key in [Key::B, Key::C, Key::M] {
             let m = if key == Key::B {
@@ -37993,28 +38369,20 @@ mod tests {
             "{:?}",
             shown.swatches
         );
-        // Curseurs repliés au départ, sous le triangle à côté de la case (retour du
-        // 06/12/2026 : la boîte garde sa hauteur) ; dépliés à la demande. Le clic simulé
-        // n'est pas toujours vu sur la CI : le triangle vérifié, l'action menée.
-        let sliders = [
-            t!("palette-view-masses-area"),
-            t!("palette-view-masses-smooth"),
-            t!("palette-view-masses-lightness"),
-        ];
-        for label in &sliders {
-            assert!(h.query_by_label(label).is_none(), "replié : {label}");
-        }
-        assert!(
-            h.query_by_label(&t!("palette-view-masses-settings"))
-                .is_some()
-        );
-        h.state_mut().palette_view_masses_open = true;
+        // Un seul réglage, le lissage, en « Auto » au départ (retour du 06/12/2026) : le plus
+        // fort qui garde les deux couleurs, appliqué et connu de la boîte.
+        assert!(h.state().palette_view_masses_auto);
+        assert_eq!(shown.key.5.and_then(|m| m.smooth), None, "« Auto »");
+        let found = shown.smooth.expect("lissage appliqué");
+        assert!(found > 0.0, "{found}");
         h.run_steps(2);
-        for label in &sliders {
-            assert!(h.query_by_label(label).is_some(), "{label}");
-        }
-        // Un curseur bougé : une autre image (clé différente).
-        h.state_mut().palette_view_masses_area = 0.0;
+        assert!(
+            (h.state().palette_view_masses_smooth - found).abs() < 1e-6,
+            "le curseur sur la valeur trouvée"
+        );
+        // « Auto » décoché : le curseur, de là ; bougé, une autre image (clé différente).
+        h.state_mut().palette_view_masses_auto = false;
+        h.state_mut().palette_view_masses_smooth = 0.0;
         h.run_steps(2);
         assert_ne!(h.state().masses_key(), shown.key.5);
         // « N&B » (`<leader> c g`, à la place des fausses couleurs) : l'image en gris.
@@ -38031,8 +38399,360 @@ mod tests {
         run_until(&mut h, |app| {
             app.palette_view_shown
                 .as_ref()
-                .is_some_and(|s| s.key.3 && s.key.2 == 2)
+                .is_some_and(|s| s.key.3 && s.key.2 == ColourStep::Count(2))
         });
+    }
+
+    #[test]
+    fn no_intermediate_colours_on_the_image() {
+        // Retour du 06/12/2026 : `<leader> c m` montrait une fraction de seconde les
+        // couleurs sans masses (déjà calculées) avant les masses. En attendant, seulement
+        // ce qui était à l'écran (la photo s'il n'y avait rien), le calcul dit par-dessus.
+        use tri::palette::SourceKind;
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        choose_palette(&mut h, Some(SourceKind::Camera));
+        let file = h.state().files[0].clone();
+        let level = Level::Standard;
+        let other: ColoursImageKey = (
+            file.path.clone(),
+            level,
+            ColourStep::Count(3),
+            false,
+            false,
+            None,
+        );
+        let texture = h.ctx.load_texture(
+            "test",
+            egui::ColorImage::new([2, 2], vec![Color32::RED; 4]),
+            Default::default(),
+        );
+        h.state_mut().colours_images.push((other.clone(), texture));
+        h.state_mut().palette_view_masses = true;
+        let ctx = h.ctx.clone();
+        let (shown, computing) = h.state_mut().colours_image(&ctx, &file, level);
+        assert!(shown.is_none(), "rien d'autre que la photo");
+        assert!(computing);
+        // Ce qui était à l'écran reste en attendant.
+        h.state_mut().colours_image_shown = Some(other);
+        let (shown, computing) = h.state_mut().colours_image(&ctx, &file, level);
+        assert!(shown.is_some() && computing);
+    }
+
+    #[test]
+    fn the_colours_on_the_image_end_with_full_screen() {
+        // Retour du 06/12/2026 : Entrée, `<leader> c v`, Échap, Entrée remontrait les
+        // couleurs ; la vraie image, désormais.
+        use tri::palette::SourceKind;
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        choose_palette(&mut h, Some(SourceKind::Camera));
+        press(&mut h, Key::Enter, Modifiers::NONE);
+        h.run_steps(3);
+        assert_eq!(h.state().mode, Mode::View);
+        for key in [Key::B, Key::C, Key::V] {
+            let m = if key == Key::B {
+                Modifiers::CTRL
+            } else {
+                Modifiers::NONE
+            };
+            press(&mut h, key, m);
+        }
+        assert!(h.state().colours_on_image, "c v");
+        press(&mut h, Key::Escape, Modifiers::NONE);
+        h.run_steps(3);
+        assert_eq!(h.state().mode, Mode::Grid);
+        press(&mut h, Key::Enter, Modifiers::NONE);
+        h.run_steps(3);
+        assert_eq!(h.state().mode, Mode::View);
+        assert!(!h.state().colours_on_image, "la vraie image");
+    }
+
+    #[test]
+    fn colour_options_show_the_colours_on_the_image() {
+        // Retour du 06/12/2026 : boîte fermée, `<leader> c p`, `c g`, `c m` montrent aussi
+        // les couleurs sur l'image, comme `c v` ; déjà montrées, seule l'option change ;
+        // boîte ouverte, rien de plus.
+        use tri::palette::SourceKind;
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        choose_palette(&mut h, Some(SourceKind::Camera));
+        let leader_c = |h: &mut Harness<'_, TriApp>, key: Key| {
+            press(h, Key::B, Modifiers::CTRL);
+            press(h, Key::C, Modifiers::NONE);
+            press(h, key, Modifiers::NONE);
+        };
+        // En grille, chaque raccourci ouvre la boîte (rien ne se voyait, retour du
+        // 06/12/2026).
+        for key in [Key::G, Key::M, Key::P, Key::Num3, Key::L] {
+            h.state_mut().palette_view = false;
+            leader_c(&mut h, key);
+            assert!(h.state().palette_view, "{key:?} en grille : la boîte");
+            assert!(
+                !h.state().colours_on_image,
+                "{key:?} en grille : pas sur l'image"
+            );
+        }
+        // Retour du 06/12/2026, en grille : `c m`, `c g`, Échap, `c m` montrait masses
+        // et N&B ; boîte cachée, tout repart des réglages par défaut : les masses seules.
+        h.state_mut().palette_view = false;
+        leader_c(&mut h, Key::M);
+        leader_c(&mut h, Key::G);
+        assert!(h.state().palette_view_masses && h.state().palette_view_grey);
+        h.state_mut().palette_view = false;
+        leader_c(&mut h, Key::M);
+        assert!(h.state().palette_view, "la boîte");
+        assert!(h.state().palette_view_masses, "les masses");
+        assert!(!h.state().palette_view_grey, "sans le N&B d'avant");
+        h.state_mut().palette_view = false;
+        h.state_mut().palette_view_auto = true;
+        h.state_mut().palette_view_masses_auto = true;
+        h.state_mut().palette_view_masses = false;
+        h.state_mut().palette_view_grey = false;
+        h.state_mut().palette_view_perceived = false;
+        // En plein écran : les couleurs sur l'image.
+        h.state_mut().open_view();
+        h.run_steps(3);
+        assert_eq!(h.state().mode, Mode::View);
+        for (key, option) in [
+            (
+                Key::G,
+                (|a: &TriApp| a.palette_view_grey) as fn(&TriApp) -> bool,
+            ),
+            (Key::M, |a: &TriApp| a.palette_view_masses),
+            (Key::P, |a: &TriApp| a.palette_view_perceived),
+        ] {
+            h.state_mut().colours_on_image = false;
+            let before = option(h.state());
+            leader_c(&mut h, key);
+            assert_ne!(option(h.state()), before, "{key:?} : l'option");
+            assert!(
+                h.state().colours_on_image,
+                "{key:?} : les couleurs sur l'image"
+            );
+            leader_c(&mut h, key);
+            assert_eq!(option(h.state()), before, "{key:?} : rebasculée");
+            assert!(
+                !h.state().colours_on_image,
+                "{key:?} deux fois : l'image initiale"
+            );
+        }
+        // Allumées par `c g`, puis `c m` : `c g` seul ne les éteint pas (les masses restent).
+        leader_c(&mut h, Key::G);
+        leader_c(&mut h, Key::M);
+        leader_c(&mut h, Key::G);
+        assert!(h.state().colours_on_image, "les masses encore");
+        leader_c(&mut h, Key::M);
+        assert!(!h.state().colours_on_image, "tout comme avant");
+        // Allumées à la main (`c v`) : `c g` deux fois ne les éteint pas.
+        leader_c(&mut h, Key::V);
+        assert!(h.state().colours_on_image);
+        leader_c(&mut h, Key::G);
+        leader_c(&mut h, Key::G);
+        assert!(h.state().colours_on_image, "allumées à la main");
+        leader_c(&mut h, Key::V);
+        // Un cran, couleurs cachées : par défaut, ce cran, et montré sur l'image.
+        h.state_mut().palette_view_grey = true;
+        h.state_mut().colours_on_image = false;
+        leader_c(&mut h, Key::Num3);
+        assert_eq!(h.state().palette_view_k, 3);
+        assert!(!h.state().palette_view_grey, "réglages par défaut");
+        assert!(h.state().colours_on_image, "montré sur l'image");
+        h.state_mut().colours_on_image = false;
+        h.state_mut().colours_image_from = None;
+        // Retour du 06/12/2026 : `c g` (N&B), `c v` (l'image), `c g` : le N&B de nouveau,
+        // pas l'image en couleurs (l'option cachée se rallume au lieu de basculer).
+        h.state_mut().palette_view_grey = false;
+        h.state_mut().colours_on_image = false;
+        leader_c(&mut h, Key::G);
+        assert!(h.state().palette_view_grey && h.state().colours_on_image);
+        leader_c(&mut h, Key::V);
+        assert!(!h.state().colours_on_image, "c v : l'image");
+        leader_c(&mut h, Key::G);
+        assert!(
+            h.state().palette_view_grey,
+            "c g : le N&B, pas les couleurs"
+        );
+        assert!(h.state().colours_on_image);
+        leader_c(&mut h, Key::V);
+        h.state_mut().palette_view_grey = false;
+        // Boîte ouverte : l'option seule.
+        h.state_mut().colours_on_image = false;
+        h.state_mut().palette_view = true;
+        h.run_steps(1);
+        leader_c(&mut h, Key::G);
+        assert!(!h.state().colours_on_image, "boîte ouverte");
+    }
+
+    #[test]
+    fn colours_auto_and_masses_smoothing_from_the_keyboard() {
+        // Retour du 06/12/2026 : tout en « Auto » au départ ; `<leader> c *` l'« Auto » des
+        // couleurs, `c /` celui du lissage des masses, `c l` / `c L` un cran de lissage de
+        // plus / de moins (« Auto » retiré, masses allumées).
+        use tri::palette::SourceKind;
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        choose_palette(&mut h, Some(SourceKind::Camera));
+        assert!(
+            h.state().palette_view_auto,
+            "couleurs en « Auto » au départ"
+        );
+        assert!(
+            h.state().palette_view_masses_auto,
+            "lissage en « Auto » au départ"
+        );
+        // En plein écran : en grille, la boîte s'ouvrirait (testé à part) et recalerait le
+        // lissage sur celui qu'elle trouve.
+        h.state_mut().open_view();
+        // Couleurs visibles sur l'image : les raccourcis basculent (cachées, ils
+        // repartiraient des réglages par défaut, testé à part).
+        h.state_mut().colours_on_image = true;
+        h.run_steps(3);
+        let leader_c = |h: &mut Harness<'_, TriApp>| {
+            press(h, Key::B, Modifiers::CTRL);
+            press(h, Key::C, Modifiers::NONE);
+        };
+        leader_c(&mut h);
+        h.event(UiEvent::Text("*".into()));
+        h.run_steps(2);
+        assert!(!h.state().palette_view_auto, "<leader> c *");
+        leader_c(&mut h);
+        h.event(UiEvent::Text("/".into()));
+        h.run_steps(2);
+        assert!(!h.state().palette_view_masses_auto, "<leader> c /");
+        h.state_mut().palette_view_masses_auto = true;
+        h.state_mut().palette_view_masses = false;
+        let step = h.state().gui.palette_view.masses_smooth_step;
+        let start = h.state().palette_view_masses_smooth;
+        leader_c(&mut h);
+        press(&mut h, Key::L, Modifiers::NONE);
+        assert!(
+            !h.state().palette_view_masses_auto,
+            "un cran : « Auto » retiré"
+        );
+        assert!(h.state().palette_view_masses, "les masses allumées");
+        let more = h.state().palette_view_masses_smooth;
+        assert!((more - (start + step)).abs() < 1e-6, "{more}");
+        // Juste après, « l » ou « L » seuls continuent (comme le repeat-time de tmux).
+        press(&mut h, Key::L, Modifiers::NONE);
+        let twice = h.state().palette_view_masses_smooth;
+        assert!(
+            (twice - (start + 2.0 * step)).abs() < 1e-6,
+            "l seul : {twice}"
+        );
+        press(&mut h, Key::L, Modifiers::SHIFT);
+        assert!(
+            (h.state().palette_view_masses_smooth - more).abs() < 1e-6,
+            "L seul"
+        );
+        // Une autre touche en sort : « l » seul ne touche plus au lissage.
+        press(&mut h, Key::F1, Modifiers::NONE);
+        press(&mut h, Key::Escape, Modifiers::NONE);
+        press(&mut h, Key::L, Modifiers::NONE);
+        assert!(
+            (h.state().palette_view_masses_smooth - more).abs() < 1e-6,
+            "hors répétition"
+        );
+        assert!(h.state().repeat_until.is_none());
+        leader_c(&mut h);
+        press(&mut h, Key::L, Modifiers::SHIFT);
+        assert!((h.state().palette_view_masses_smooth - start).abs() < 1e-6);
+        // Borné à 0.
+        for _ in 0..30 {
+            leader_c(&mut h);
+            press(&mut h, Key::L, Modifiers::SHIFT);
+        }
+        assert_eq!(h.state().palette_view_masses_smooth, 0.0);
+    }
+
+    #[test]
+    fn one_colours_computation_at_a_time() {
+        // Retour du 06/12/2026 (plantage en faisant glisser le lissage) : chaque valeur
+        // lançait son calcul sans arrêter les autres. Un seul à la fois ; la dernière
+        // valeur demandée part ensuite.
+        use tri::palette::SourceKind;
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        choose_palette(&mut h, Some(SourceKind::Camera));
+        h.state_mut().palette_view = true;
+        h.state_mut().palette_view_masses = true;
+        h.state_mut().palette_view_masses_auto = false;
+        h.state_mut().palette_view_masses_smooth = 0.001;
+        // Un calcul en vol qui ne finit pas tant que `hold` vit.
+        let key = h.state_mut().palette_view_key().unwrap();
+        let (hold, rx) = mpsc::channel();
+        h.state_mut().palette_view_rx = Some((key.clone(), rx));
+        for v in [0.002, 0.003, 0.004] {
+            h.state_mut().palette_view_masses_smooth = v;
+            h.run_steps(2);
+            let in_flight = h.state().palette_view_rx.as_ref().map(|(k, _)| k.clone());
+            assert_eq!(
+                in_flight.as_ref(),
+                Some(&key),
+                "pas d'autre calcul pendant celui-ci"
+            );
+        }
+        // Fini (ici, abandonné) : la dernière valeur part, et finit montrée.
+        drop(hold);
+        run_until(&mut h, |app| {
+            app.palette_view_shown
+                .as_ref()
+                .is_some_and(|s| s.key.5.and_then(|m| m.smooth) == Some(0.004f32.to_bits()))
+        });
+    }
+
+    #[test]
+    fn auto_finds_the_number_of_colours_from_the_photo() {
+        // Idée du 06/12/2026 : un dégradé de bleu et un orange, « Auto » en trouve 2 (le
+        // dégradé reste un) ; un cran choisi au clavier la retire.
+        use tri::palette::SourceKind;
+        let bands = image::RgbImage::from_fn(240, 160, |x, _| {
+            if x < 160 {
+                let t = x as f32 / 160.0;
+                let mix = |a: f32, b: f32| (a + (b - a) * t) as u8;
+                image::Rgb([mix(20.0, 70.0), mix(50.0, 110.0), mix(130.0, 210.0)])
+            } else {
+                image::Rgb([220, 120, 40])
+            }
+        });
+        let (mut h, _dir) = harness_images(vec![("bands.jpg", bands)]);
+        h.run_steps(3);
+        choose_palette(&mut h, Some(SourceKind::Camera));
+        h.state_mut().palette_view = true;
+        h.run_steps(2);
+        assert!(h.query_all_by_label(&t!("palette-view-auto")).count() >= 1);
+        for key in [Key::B, Key::C, Key::A] {
+            let m = if key == Key::B {
+                Modifiers::CTRL
+            } else {
+                Modifiers::NONE
+            };
+            press(&mut h, key, m);
+        }
+        assert!(h.state().palette_view_auto, "<leader> c a");
+        run_until(&mut h, |app| {
+            app.palette_view_shown
+                .as_ref()
+                .is_some_and(|s| matches!(s.key.2, ColourStep::Auto { .. }))
+        });
+        let shown = h.state().palette_view_shown.clone().unwrap();
+        assert_eq!(shown.swatches.len(), 2, "{:?}", shown.swatches);
+        h.run_steps(2);
+        assert!(
+            h.query_by_label(&t!("palette-view-colours", n = 2))
+                .is_some(),
+            "le nombre trouvé à côté du curseur"
+        );
+        for key in [Key::B, Key::C, Key::Num3] {
+            let m = if key == Key::B {
+                Modifiers::CTRL
+            } else {
+                Modifiers::NONE
+            };
+            press(&mut h, key, m);
+        }
+        assert!(!h.state().palette_view_auto, "un cran choisi");
+        assert_eq!(h.state().palette_view_k, 3);
     }
 
     #[test]
@@ -38049,6 +38769,7 @@ mod tests {
         press(&mut h, Key::Enter, Modifiers::NONE);
         h.run_steps(3);
         assert_eq!(h.state().mode, Mode::View);
+        h.state_mut().palette_view_auto = false;
         h.state_mut().palette_view_k = 2;
         for key in [Key::B, Key::C, Key::V] {
             let m = if key == Key::B {
@@ -38063,7 +38784,7 @@ mod tests {
         run_until(&mut h, |app| {
             app.colours_images
                 .iter()
-                .any(|((_, _, k, _, _, _), _)| *k == 2)
+                .any(|((_, _, k, _, _, _), _)| *k == ColourStep::Count(2))
         });
         // Le bouton du bandeau, allumé : l'éteint.
         assert!(h.query_by_label(&Action::ColoursOnImage.label()).is_some());
@@ -38088,7 +38809,8 @@ mod tests {
                 .all(|f| app.palettes.contains_key(&(f.path.clone(), Source::Camera)))
         });
         // Un cran et les couleurs perçues au clavier (`<leader> c 2`, `<leader> c p`) :
-        // la palette du panneau suit, sans ouvrir la boîte. Deux couleurs, celles de
+        // la palette du panneau suit ; en grille, la boîte s'ouvre aussi (retour du
+        // 06/12/2026 : rien ne se voyait ; avant, le 23/11, elle restait fermée). Deux couleurs, celles de
         // l'image : le décodeur JPEG pur Rust (`--no-default-features`) n'ajoute pas les
         // teintes intermédiaires de libjpeg-turbo, et un cran de 3 n'en trouvait que 2.
         for key in [Key::C, Key::Num2] {
@@ -38098,12 +38820,14 @@ mod tests {
             press(&mut h, key, Modifiers::NONE);
         }
         h.run_steps(2);
-        assert!(!h.state().palette_view);
+        assert!(h.state().palette_view, "en grille, la boîte");
         assert_eq!(h.state().palette_view_k, 2);
+        // Refermée : ce test regarde le panneau.
+        h.state_mut().palette_view = false;
         run_until(&mut h, |app| {
             app.palette_view_shown
                 .as_ref()
-                .is_some_and(|s| s.key.2 == 2 && s.swatches.len() == 2)
+                .is_some_and(|s| s.key.2 == ColourStep::Count(2) && s.swatches.len() == 2)
         });
         h.run_steps(2);
         // Le panneau montre ces deux couleurs (ses pastilles, une par couleur).
@@ -38129,6 +38853,8 @@ mod tests {
         h.run_steps(2);
         assert!(h.state().palette_view_perceived);
         h.state_mut().palette_view_perceived = false;
+        h.state_mut().palette_view = false;
+        h.run_steps(2);
         // À la souris : l'icône à côté de la source (pixels / œil) bascule, les jumelles
         // ouvrent la boîte des couleurs (par l'accessibilité : la section est sous le bord
         // de la fenêtre de test).
@@ -38156,17 +38882,19 @@ mod tests {
         press(&mut h, Key::Escape, Modifiers::NONE);
         h.run_steps(2);
         assert!(h.state().colour_dialog.is_none());
+        h.state_mut().palette_view_auto = false;
         h.state_mut().palette_view_k = 0;
         // Au clavier : « g c » (go colours).
         press(&mut h, Key::G, Modifiers::NONE);
         press(&mut h, Key::C, Modifiers::NONE);
         h.run_steps(2);
         assert!(h.state().palette_view);
+        h.state_mut().palette_view_auto = false;
         h.state_mut().palette_view_k = 2;
         run_until(&mut h, |app| {
             app.palette_view_shown
                 .as_ref()
-                .is_some_and(|s| s.key.2 == 2 && s.swatches.len() == 2)
+                .is_some_and(|s| s.key.2 == ColourStep::Count(2) && s.swatches.len() == 2)
         });
         let shares: Vec<f32> = h
             .state()
@@ -38192,11 +38920,12 @@ mod tests {
         );
         h.state_mut().overlay = 0;
         // La moyenne : une seule couleur.
+        h.state_mut().palette_view_auto = false;
         h.state_mut().palette_view_k = 1;
         run_until(&mut h, |app| {
             app.palette_view_shown
                 .as_ref()
-                .is_some_and(|s| s.key.2 == 1 && s.swatches.len() == 1)
+                .is_some_and(|s| s.key.2 == ColourStep::Count(1) && s.swatches.len() == 1)
         });
         press(&mut h, Key::Escape, Modifiers::NONE);
         h.run_steps(2);
@@ -38204,11 +38933,12 @@ mod tests {
         // Une couleur cliquée dans la palette en grand : elle se ferme, la boîte des
         // couleurs s'ouvre sur cette couleur, sans chercher.
         h.state_mut().palette_view = true;
+        h.state_mut().palette_view_auto = false;
         h.state_mut().palette_view_k = 2;
         run_until(&mut h, |app| {
             app.palette_view_shown
                 .as_ref()
-                .is_some_and(|s| s.key.2 == 2)
+                .is_some_and(|s| s.key.2 == ColourStep::Count(2))
         });
         h.run_steps(2);
         let first = h.state().palette_view_shown.as_ref().unwrap().swatches[0];
@@ -38235,7 +38965,7 @@ mod tests {
         run_until(&mut h, |app| {
             app.palette_view_shown
                 .as_ref()
-                .is_some_and(|s| s.key.2 == 2)
+                .is_some_and(|s| s.key.2 == ColourStep::Count(2))
         });
         h.run_steps(2);
         h.get_all_by_label(&t!("palette-search-open"))
@@ -42241,8 +42971,11 @@ mod tests {
     #[test]
     fn c_starts_the_colour_keys_like_f_the_filters() {
         // Idée de l'utilisateur (28/11/2026) : `c` comme `f`, un préfixe ; après le leader
-        // aussi (`<leader> c v`, comme avant).
+        // aussi (`<leader> c v`, comme avant). En plein écran : hors de lui, les couleurs
+        // sur l'image s'éteignent (06/12/2026).
         let (mut h, _dir) = harness();
+        h.run_steps(3);
+        h.state_mut().open_view();
         h.run_steps(3);
         let before = h.state().colours_on_image;
         press(&mut h, Key::C, Modifiers::NONE);
@@ -45008,6 +45741,124 @@ mod tests {
                 rects[0]
             );
         }
+    }
+
+    #[test]
+    fn the_colour_count_does_not_follow_the_masses_smoothing() {
+        // Retour du 06/12/2026 : en « Auto », un lissage fort qui effaçait une petite masse
+        // faisait bouger le curseur des couleurs ; il montre le nombre d'avant les masses.
+        let mut data = Vec::new();
+        for y in 0..120u32 {
+            for x in 0..120u32 {
+                let c: [u8; 3] = if (56..62).contains(&x) && (56..62).contains(&y) {
+                    [40, 200, 60]
+                } else if y < 50 {
+                    [30, 50, 190]
+                } else {
+                    [200, 70, 40]
+                };
+                data.extend_from_slice(&c);
+            }
+        }
+        let image = tri::bitmap::Bitmap {
+            width: 120,
+            height: 120,
+            data,
+        };
+        let settings = tri::palette::PaletteSettings::default();
+        let strong = MassesKey {
+            smooth: Some(0.2f32.to_bits()),
+            max: 0.2f32.to_bits(),
+            area: 1.25f32.to_bits(),
+            lightness: 1.0f32.to_bits(),
+            side: 400,
+        };
+        let (_, swatches, _, colours) = posterized_image(
+            image,
+            ColourStep::Count(3),
+            &settings,
+            false,
+            false,
+            Some(strong),
+            1.0,
+        );
+        assert_eq!(colours, 3, "avant les masses");
+        assert!(swatches.len() < 3, "le carré effacé : {swatches:?}");
+    }
+
+    #[test]
+    fn the_step_label_never_says_computing() {
+        // Retour du 06/12/2026 : en « Auto », « couleurs en cours de calcul » à côté du
+        // curseur changeait la taille de la boîte ; le nombre d'avant reste, le calcul est
+        // dit sur l'image.
+        assert_eq!(
+            step_label(true, Some(3), 0),
+            t!("palette-view-colours", n = 3)
+        );
+        assert_eq!(step_label(true, None, 5), "");
+        assert_eq!(step_label(false, None, 0), t!("palette-view-original"));
+        assert_eq!(
+            step_label(false, Some(9), 4),
+            t!("palette-view-colours", n = 4)
+        );
+        for (auto, found, k) in [(true, None, 0), (true, Some(2), 3), (false, None, 2)] {
+            assert_ne!(step_label(auto, found, k), t!("palette-computing"));
+        }
+    }
+
+    #[test]
+    fn a_photo_shown_as_its_own_cover_has_a_palette() {
+        // Retour du 06/12/2026 : en grille, rendu « Couverture », une photo avec des
+        // développements montrée elle-même (JPEG boîtier) laissait les couleurs en grand
+        // vides (« en cours de calcul » à jamais) ; en plein écran, elles marchaient.
+        use crate::grid_render::{CoverDefault, GridRender};
+        use tri::palette::{Source, SourceKind};
+        let (mut h, dir) = harness();
+        h.run_steps(3);
+        let photos = dir.path().join("photos");
+        std::fs::write(
+            photos.join("img0.jpg.xmp"),
+            r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:darktable="http://darktable.sf.net/" darktable:xmp_version="5" darktable:history_end="1"/></rdf:RDF></x:xmpmeta>"#,
+        )
+        .unwrap();
+        h.state_mut().developers = fake_darktable();
+        h.state_mut().gui.grid.cover_default = CoverDefault::Camera;
+        h.state_mut().reload_folder(None);
+        run_until(&mut h, |app| {
+            app.loading.is_none() && app.files.iter().any(|f| f.path.ends_with("img0@dt.jpg"))
+        });
+        let photo = h
+            .state()
+            .files
+            .iter()
+            .position(|f| f.path == photos.join("img0.jpg"))
+            .unwrap();
+        h.state_mut().set_grid_render(GridRender::Cover);
+        h.state_mut().mode = Mode::Grid;
+        h.state_mut().select(photo);
+        h.run_steps(3);
+        assert_eq!(h.state().palette_source, Some(SourceKind::Cover));
+        let file = h.state().files[photo].clone();
+        assert_eq!(
+            SourceKind::Cover.source_for(&file),
+            None,
+            "le dossier : rien"
+        );
+        assert_eq!(
+            h.state().palette_source_of(&file),
+            Some(Source::Camera),
+            "montrée en JPEG boîtier : sa palette à elle"
+        );
+        assert!(
+            h.state_mut().palette_view_key().is_some(),
+            "la boîte a de quoi calculer"
+        );
+        // Avec la couverture par défaut « le plus récent » (celle de l'exemple) aussi :
+        // rien ne la désignait, la photo n'avait aucune source.
+        h.state_mut().gui.grid.cover_default = CoverDefault::Latest;
+        h.run_steps(2);
+        assert_eq!(h.state().palette_source_of(&file), Some(Source::Camera));
+        assert!(h.state_mut().palette_view_key().is_some());
     }
 
     #[test]
@@ -53022,6 +53873,7 @@ mod tests {
         // Masses et N&B, que le menu des suites propose aussi ; à tous les crans (retour
         // du 06/12/2026 : refusés sous 2 couleurs, un N&B coché restait sans pouvoir être
         // retiré) ; masses sous 2 couleurs, sans effet, et dit (#649).
+        h.state_mut().palette_view_auto = false;
         h.state_mut().palette_view_k = 1;
         let (masses, grey) = (h.state().palette_view_masses, h.state().palette_view_grey);
         assert!(!masses);
@@ -53033,6 +53885,7 @@ mod tests {
             h.state().notice.as_ref().map(|n| n.0.clone()),
             Some(t!("palette-view-needs-two"))
         );
+        h.state_mut().palette_view_auto = false;
         h.state_mut().palette_view_k = 0;
         for _ in 0..2 {
             press(&mut h, Key::B, Modifiers::CTRL);
@@ -53044,6 +53897,7 @@ mod tests {
             press(&mut h, Key::G, Modifiers::NONE);
             assert_eq!(h.state().palette_view_grey, grey, "et retiré");
         }
+        h.state_mut().palette_view_auto = false;
         h.state_mut().palette_view_k = 3;
         for key in [Key::M, Key::G] {
             press(&mut h, Key::B, Modifiers::CTRL);

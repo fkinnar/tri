@@ -179,6 +179,75 @@ La clarté pesant plus, les couleurs rendues restent celles de la répartition p
 seule, chaque masse prenant la plus proche (`steady_colours`) : seule l'étendue des masses
 suit le curseur (retour du 24/11/2026 : la couleur changeait).
 
+**Nombre de couleurs trouvé** (`merge_colours`, idée de l'utilisateur, 06/12/2026 : que
+les couleurs franchement différentes restent à part et que les couleurs proches se
+rejoignent) : l'image réduite au plus de couleurs, les deux couleurs les plus proches
+(`shade_distance`) sont fusionnées tant qu'elles restent sous un seuil, la couleur fusionnée
+étant la moyenne pondérée par les parts. Le nombre restant est celui que la photo demande ;
+les masses s'appliquent ensuite. Essai du 06/12/2026 sur six photos de l'utilisateur
+(`examples/masses_auto.rs`, de 8 couleurs, seuils 0,06 à 0,20) : à 0,15, un ciel en
+dégradé donne 2 masses (ciel, silhouette), un fond bleu uni un seul gris face au visage,
+les portraits 4 ou 5 masses lisibles ; à 0,20, des vêtements voisins se confondent.
+`shade_distance` (retour du 06/12/2026) : l'écart de clarté, et celui des teintes `a`, `b`
+rapportées à la clarté (`L` + 0,1), à l'échelle d'OKLab vers L = 0,6. En OKLab, un pull
+bleu nuit et un fond jaune foncé n'étaient qu'à 0,05 l'un de l'autre, sombres tous deux, et
+fusionnaient (une seule masse sur le développement darktable, plus sombre que le JPEG de
+l'appareil) ; l'œil les voit franchement différents. Avec cette mesure, la photo donne
+ses trois zones (bleu nuit, jaune, rose) à 0,15, même assombrie de 2 IL.
+Le choix des couleurs se fait aussi dans cet espace pour « Auto » (`posterize_shaded`) :
+sur une autre photo, plus sombre, le bleu et le jaune tombaient déjà dans la même couleur
+avant la fusion, les 8 couleurs dépensées sur le visage. Ses k-moyennes ont un troisième
+départ, par découpages (`split_centres` : le groupe qui coûte le plus reçoit un second
+centre), les grandes masses coupées d'abord ; les deux autres départs restaient coincés
+avec un centre sur chaque clair. Puis pour tous les crans des couleurs en grand, choisis à
+la main aussi (même retour : en réduisant, le pull et le fond, sombres, tombaient dans un
+même brun) ; les palettes en cache (`extract`) ne changent pas.
+**« Auto » : le coude et les dégradés** (`auto_colours`, `auto_count`, `merge_soft`,
+06/12/2026). La fusion par la couleur seule (`merge_colours`, ci-dessus) a échoué sur un
+rendu Greycard sombre de l'utilisateur : le pull bleu nuit et le fond jaune n'y étaient
+qu'à 0,152 l'un de l'autre, et reliés par leurs ombres (un noir intermédiaire à 0,06 de
+l'un et 0,09 de l'autre), la fusion enchaînait par lui. Aucun seuil de couleur ne les
+tenait séparés sans casser autre chose ; la silhouette, essayée aussi, préférait 2
+couleurs (sombre / clair) pour tout portrait. Deux règles, sans seuil de couleur :
+
+1. **Le coude** : de 1 à `max` couleurs (`posterize_shaded` sur l'image réduite à
+   `auto_side`), une couleur de plus est gardée tant qu'elle réduit l'écart moyen entre
+   l'image et sa réduction d'au moins `auto_gain` (40 %). Une grande masse de deux teintes
+   coûte cher tant qu'elle n'est pas coupée : à 4 couleurs fixes, la réduction séparait
+   déjà le pull du fond. Gains mesurés : portraits 55–65 % jusqu'à 3, puis 25–30 %.
+2. **Les dégradés** : un dégradé continue de « payer » à chaque couleur (ciel : 61, 65,
+   48 %). Deux couleurs voisines sont réunies si elles se fondent : de part et d'autre de
+   leur frontière, les vrais pixels **à 2 % du grand côté** (juste à la frontière, ils se
+   ressemblent toujours, même sur un vrai bord : 0,22–0,26 à 3 couleurs) diffèrent de
+   moins de `auto_soft` (0,38) fois l'écart de leurs couleurs, sur une vraie frontière
+   (un quart du grand côté au moins : un visage qui effleure un pull sur 60 pixels ne
+   compte pas). Mesuré : bandes d'un ciel 0,34 ; vrais bords 0,42 (mur brun et pull
+   tricoté) à 0,87.
+
+Résultat sur les sept photos de l'essai : 3 couleurs pour les portraits (sur le rendu
+sombre, bleu nuit, jaune et rose enfin séparés), 3 pour le fond bleu et le visage orange,
+le ciel en deux bleus et sa silhouette.
+
+**Lissage automatique des masses** (`auto_smooth`, idée de l'utilisateur, 06/12/2026 : le
+but est de grands aplats qui schématisent l'image ; il mettait le lissage au plus fort et ne
+touchait pas aux deux autres curseurs, peu intuitifs) : un seul réglage, le lissage, la
+taille minimale d'une tache le suivant (`masses_area_per_smooth` fois lui, 1,25 : les
+anciennes valeurs de départ). En « Auto », le plus fort lissage jusqu'à
+`masses_smooth_max` qui garde toutes les couleurs, par dichotomie (8 essais) sur l'image
+réduite au plus proche voisin (aucune couleur nouvelle ; lissage et taille sont des parts
+de l'image, valables à toute taille). Essai sur les sept photos : le plus fort (0,02)
+gardait chaque fois toutes les couleurs, en 5 à 6 ms.
+
+**Pixels ambigus** (`settle_ambiguous`, idée de l'utilisateur, 06/12/2026 : le bord sombre
+et vignetté d'un fond jaune prenait le bleu nuit du pull ; entouré de jaune, il devait
+tirer vers le jaune) : un pixel est sûr quand l'écart à sa couleur est au plus
+`[gui.colours_view] settle_ratio` (0,5) fois l'écart à la deuxième ; les couleurs des
+pixels sûrs se propagent de proche en proche dans les ambigus, chacun ne prenant que l'une
+de ses deux couleurs les plus proches. Par région, ça n'aurait pas suffi : ce bord touchait
+le pull et ne faisait qu'une région avec lui. Essai sur les mêmes photos : bords de fond et
+cheveux sombres rejoignent le fond plutôt que le pull, fonds plus continus ; des bretelles
+rouges un peu moins marquées.
+
 **Palette perçue en cache** (24/11/2026) : à côté de la palette mesurée, le cache range sa
 version en couleurs perçues (`Palette::perceived`, `extract_perceived` : même calcul au
 cran `colors`, puis fusions et miettes comme `extract`, avec sa couverture). L'image est

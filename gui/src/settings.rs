@@ -217,6 +217,10 @@ pub struct GuiSettings {
     /// Délai maximal entre deux touches d'une séquence (`g g`), en ms, comme le
     /// `timeoutlen` de vim.
     pub key_sequence_timeout_ms: u64,
+    /// Après une action qui se répète (lissage des masses, `<leader> c l` / `c L`), sa
+    /// dernière touche seule la refait pendant ce délai (ms), relancé à chaque appui, comme
+    /// le `repeat-time` de tmux.
+    pub key_repeat_timeout_ms: u64,
     /// Touche qui est un raccourci et le début d'un autre (`y` et `y w`) : délai d'attente
     /// de la suite (ms) avant d'agir seule.
     pub key_ambiguous_timeout_ms: u64,
@@ -373,6 +377,7 @@ impl Default for GuiSettings {
             profile: Profile::Classic,
             leader: String::new(),
             key_sequence_timeout_ms: 1000,
+            key_repeat_timeout_ms: 1500,
             key_ambiguous_timeout_ms: 300,
             key_menu: true,
             key_menu_delay_ms: 400,
@@ -1186,21 +1191,32 @@ pub struct PaletteViewSettings {
     /// et ignorée, pour qu'un fichier qui l'a encore reste valable.
     #[serde(rename = "false_colours")]
     pub old_false_colours: serde::de::IgnoredAny,
-    /// Mode « masses » : taille minimale d'une tache, en part de l'image (au départ du
-    /// curseur) ; plus petite, elle prend la couleur de la masse qui l'entoure.
-    pub masses_area: f32,
-    /// Mode « masses » : bout du curseur de la taille minimale.
-    pub masses_area_max: f32,
-    /// Mode « masses » : lissage des bords, rayon en part du grand côté (au départ du
-    /// curseur).
+    /// Mode « masses » : lissage des bords, rayon en part du grand côté (départ du curseur,
+    /// « Auto » décoché).
     pub masses_smooth: f32,
-    /// Mode « masses » : bout du curseur du lissage.
+    /// Mode « masses » : bout du curseur du lissage, et plus fort lissage essayé en « Auto ».
     pub masses_smooth_max: f32,
-    /// Mode « masses » : poids de la clarté face à la teinte, au départ du curseur
-    /// (`[colours] posterize_lightness` sans le mode).
+    /// Mode « masses » : cran du lissage au clavier (`<leader> c l` / `c L`).
+    pub masses_smooth_step: f32,
+    /// Mode « masses » : taille minimale d'une tache (part de l'image), cette fois le
+    /// lissage ; plus petite, elle prend la couleur de la masse qui l'entoure.
+    pub masses_area_per_smooth: f32,
+    /// Mode « masses » : poids de la clarté face à la teinte (`[colours]
+    /// posterize_lightness` sans le mode).
     pub masses_lightness: f32,
-    /// Mode « masses » : bout du curseur de la clarté.
-    pub masses_lightness_max: f32,
+    /// Mode « masses », « Auto » : côté de l'image où le lissage est cherché (pixels).
+    pub masses_auto_side: u32,
+    /// « Auto » : une couleur de plus est gardée tant qu'elle réduit l'écart entre l'image
+    /// et sa réduction d'au moins cette part (`palette::auto_count`).
+    pub auto_gain: f32,
+    /// « Auto » : deux couleurs voisines sont réunies quand elles se fondent l'une dans
+    /// l'autre, sous cette part de leur écart (`palette::merge_soft`).
+    pub auto_soft: f32,
+    /// « Auto » : côté de l'image analysée pour le nombre de couleurs (pixels).
+    pub auto_side: u32,
+    /// Pixels ambigus rattachés à leur voisinage : sûr quand l'écart à sa couleur est au
+    /// plus cette part de l'écart à la deuxième (`palette::settle_ambiguous`).
+    pub settle_ratio: f32,
 }
 
 impl Default for PaletteViewSettings {
@@ -1210,12 +1226,16 @@ impl Default for PaletteViewSettings {
             side: 420.0,
             cache: 64,
             old_false_colours: serde::de::IgnoredAny,
-            masses_area: 0.005,
-            masses_area_max: 0.05,
             masses_smooth: 0.004,
             masses_smooth_max: 0.02,
+            masses_smooth_step: 0.002,
+            masses_area_per_smooth: 1.25,
             masses_lightness: 1.0,
-            masses_lightness_max: 4.0,
+            masses_auto_side: 400,
+            auto_gain: 0.4,
+            auto_soft: 0.38,
+            auto_side: 200,
+            settle_ratio: 0.5,
         }
     }
 }

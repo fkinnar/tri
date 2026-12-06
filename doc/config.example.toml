@@ -1067,6 +1067,10 @@ leader = ""
 # Délai maximal entre deux touches d'une séquence (ms), comme le timeoutlen de vim : « gg »
 # (première image, profil vim) doit être tapé dans ce délai.
 key_sequence_timeout_ms = 1000
+# Délai de répétition (ms) : après <leader> c l (lissage des masses plus fort), « l » seul
+# continue tant qu'on le tape dans ce délai, relancé à chaque appui (comme le repeat-time
+# de tmux) ; de même « L » pour moins fort. Toute autre touche en sort.
+key_repeat_timeout_ms = 1500
 # Touche qui est un raccourci et le début d'un autre (en vim, y copie, y ) la pile) : délai
 # d'attente de la suite (ms) avant d'agir seule.
 key_ambiguous_timeout_ms = 300
@@ -1621,22 +1625,46 @@ side = 420.0
 # Un cran déjà vu (même photo, même nombre de couleurs, perçues ou non) revient sans être
 # recalculé ; les plus anciens partent.
 cache = 64
-# Mode « masses » : taille minimale d'une tache, en part de l'image (départ du curseur).
-#
-# Une tache plus petite prend la couleur de la masse qui l'entoure : une carte claire de la
-# photo, pour la composition, sans les détails.
-masses_area = 0.005
-# Mode « masses » : bout du curseur de la taille minimale.
-masses_area_max = 0.05
 # Mode « masses » : lissage des bords, rayon en part du grand côté (départ du curseur).
+#
+# Le curseur à côté de « Masses », quand « Auto » est décoché. Coché (au départ), le plus
+# fort lissage jusqu'à masses_smooth_max qui garde toutes les couleurs.
 masses_smooth = 0.004
-# Mode « masses » : bout du curseur du lissage.
+# Mode « masses » : bout du curseur du lissage, et plus fort lissage essayé en « Auto ».
 masses_smooth_max = 0.02
-# Mode « masses » : poids de la clarté face à la teinte (départ du curseur ; voir
-# [colours] posterize_lightness).
+# Mode « masses » : cran du lissage au clavier (<leader> c l plus fort, c L plus faible).
+masses_smooth_step = 0.002
+# Mode « masses » : taille minimale d'une tache, cette fois le lissage (part de l'image).
+#
+# Une tache plus petite prend la couleur de la masse qui l'entoure. Elle suit le lissage
+# plutôt qu'un curseur à part (retour du 06/12/2026 : peu intuitif) ; 1,25 donne les
+# anciennes valeurs de départ (0,005 pour un lissage de 0,004).
+masses_area_per_smooth = 1.25
+# Mode « masses » : poids de la clarté face à la teinte (voir [colours]
+# posterize_lightness).
 masses_lightness = 1.0
-# Mode « masses » : bout du curseur de la clarté.
-masses_lightness_max = 4.0
+# Mode « masses », « Auto » : côté de l'image où le lissage est cherché (pixels).
+masses_auto_side = 400
+# « Auto » : gain minimal d'une couleur de plus (part).
+#
+# De 1 à max couleurs, une couleur de plus est gardée tant qu'elle réduit l'écart entre
+# l'image et sa réduction d'au moins cette part (0,4 : 40 %), le « coude ». Plus bas : plus
+# de couleurs.
+auto_gain = 0.4
+# « Auto » : sous ce rapport, deux couleurs voisines d'un même dégradé sont réunies.
+#
+# Écart des vrais pixels de part et d'autre de leur frontière, rapporté à celui de leurs
+# couleurs : à l'essai, 0,34 entre les bandes d'un ciel, 0,42 et plus aux vrais bords.
+auto_soft = 0.38
+# « Auto » : côté de l'image analysée pour trouver le nombre de couleurs (pixels).
+auto_side = 200
+# Pixels ambigus (noirs, ombres) rattachés à la couleur de leur voisinage.
+#
+# Un pixel est sûr quand l'écart à sa couleur est au plus cette part de l'écart à la
+# deuxième ; les autres prennent l'une de leurs deux couleurs depuis les zones sûres
+# voisines (un bord vignetté d'un fond jaune reste jaune plutôt que de prendre le bleu
+# d'un pull). Plus bas : plus de pixels suivent leur voisinage ; 1 : aucun.
+settle_ratio = 0.5
 
 [gui.position]
 # Repère « Photo 12 / 94 » à chaque changement d'image : durée d'affichage.
