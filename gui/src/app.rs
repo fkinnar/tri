@@ -15002,8 +15002,13 @@ impl TriApp {
             if kind != tri::palette::SourceKind::Cover {
                 return None;
             }
-            match self.photo_cover_level(&file.path)? {
-                Level::Standard if file.kind == MediaKind::Raw => Some(tri::palette::Source::Raw),
+            // Montrée en rendu LibRaw : celui-ci ; sinon son JPEG (boîtier, ou elle-même pour
+            // une image plate), qui existe toujours (retour du 06/12/2026 : avec la
+            // couverture par défaut « le plus récent », la photo n'avait aucune source).
+            match self.photo_cover_level(&file.path) {
+                Some(Level::Standard) if file.kind == MediaKind::Raw => {
+                    Some(tri::palette::Source::Raw)
+                }
                 _ => Some(tri::palette::Source::Camera),
             }
         })
@@ -24819,6 +24824,17 @@ impl TriApp {
                                 if computing {
                                     computing_badge(ui, rect.center());
                                 }
+                            }
+                            // Rien à calculer (aucune source pour cette image) : dit, plutôt
+                            // qu'un calcul qui ne viendrait jamais.
+                            None if wanted.is_none() => {
+                                ui.painter().text(
+                                    rect.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    t!("palette-view-no-source"),
+                                    egui::TextStyle::Body.resolve(ui.style()),
+                                    ui.visuals().weak_text_color(),
+                                );
                             }
                             None => computing_badge(ui, rect.center()),
                         }
@@ -45369,6 +45385,12 @@ mod tests {
             h.state_mut().palette_view_key().is_some(),
             "la boîte a de quoi calculer"
         );
+        // Avec la couverture par défaut « le plus récent » (celle de l'exemple) aussi :
+        // rien ne la désignait, la photo n'avait aucune source.
+        h.state_mut().gui.grid.cover_default = CoverDefault::Latest;
+        h.run_steps(2);
+        assert_eq!(h.state().palette_source_of(&file), Some(Source::Camera));
+        assert!(h.state_mut().palette_view_key().is_some());
     }
 
     #[test]
