@@ -8206,7 +8206,7 @@ impl TriApp {
     /// sans rendu fini pour cette image).
     fn palette_of(&mut self, index: usize) -> Option<Arc<Palette>> {
         let file = self.files.get(index)?.clone();
-        let source = self.palette_source?.source_for(&file)?;
+        let source = self.palette_source_of(&file)?;
         self.take_palette_reads();
         let key = (file.path.clone(), source);
         if let Some(p) = self.palettes.get(&key) {
@@ -14128,7 +14128,7 @@ impl TriApp {
             levels.push((5, Level::Similarity));
         }
         if on_demand(Tool::Palettes)
-            && let Some(source) = self.palette_source.and_then(|k| k.source_for(file))
+            && let Some(source) = self.palette_source_of(file)
         {
             levels.push((6, Level::Palette(source)));
         }
@@ -14933,6 +14933,25 @@ impl TriApp {
                     .or(Some(photo))
             }
         }
+    }
+
+    /// Source de la palette de `file` pour l'image montrée (panneau, couleurs en grand,
+    /// calcul à la demande). En « Couverture », une photo qui a des développements n'a pas
+    /// de palette pour le dossier (ses développements portent les leurs), mais quand la
+    /// grille la montre elle-même, en JPEG boîtier ou en rendu LibRaw, c'est sa palette à
+    /// elle (retour du 06/12/2026 : les couleurs en grand restaient vides en grille et
+    /// marchaient en plein écran).
+    fn palette_source_of(&self, file: &MediaFile) -> Option<tri::palette::Source> {
+        let kind = self.palette_source?;
+        kind.source_for(file).or_else(|| {
+            if kind != tri::palette::SourceKind::Cover {
+                return None;
+            }
+            match self.photo_cover_level(&file.path)? {
+                Level::Standard if file.kind == MediaKind::Raw => Some(tri::palette::Source::Raw),
+                _ => Some(tri::palette::Source::Camera),
+            }
+        })
     }
 
     /// Choix de couverture de la photo `photo` qui change son propre rendu (mode
@@ -24997,7 +25016,7 @@ impl TriApp {
         let max = self.gui.palette_view.max.clamp(1, 16);
         self.palette_view_k = self.palette_view_k.min(max);
         let file = self.files.get(self.selected)?;
-        let source = self.palette_source.and_then(|k| k.source_for(file))?;
+        let source = self.palette_source_of(file)?;
         Some((
             file.path.clone(),
             source,
@@ -45142,6 +45161,55 @@ mod tests {
                 rects[0]
             );
         }
+    }
+
+    #[test]
+    fn a_photo_shown_as_its_own_cover_has_a_palette() {
+        // Retour du 06/12/2026 : en grille, rendu « Couverture », une photo avec des
+        // développements montrée elle-même (JPEG boîtier) laissait les couleurs en grand
+        // vides (« en cours de calcul » à jamais) ; en plein écran, elles marchaient.
+        use crate::grid_render::{CoverDefault, GridRender};
+        use tri::palette::{Source, SourceKind};
+        let (mut h, dir) = harness();
+        h.run_steps(3);
+        let photos = dir.path().join("photos");
+        std::fs::write(
+            photos.join("img0.jpg.xmp"),
+            r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:darktable="http://darktable.sf.net/" darktable:xmp_version="5" darktable:history_end="1"/></rdf:RDF></x:xmpmeta>"#,
+        )
+        .unwrap();
+        h.state_mut().developers = fake_darktable();
+        h.state_mut().gui.grid.cover_default = CoverDefault::Camera;
+        h.state_mut().reload_folder(None);
+        run_until(&mut h, |app| {
+            app.loading.is_none() && app.files.iter().any(|f| f.path.ends_with("img0@dt.jpg"))
+        });
+        let photo = h
+            .state()
+            .files
+            .iter()
+            .position(|f| f.path == photos.join("img0.jpg"))
+            .unwrap();
+        h.state_mut().set_grid_render(GridRender::Cover);
+        h.state_mut().mode = Mode::Grid;
+        h.state_mut().select(photo);
+        h.run_steps(3);
+        assert_eq!(h.state().palette_source, Some(SourceKind::Cover));
+        let file = h.state().files[photo].clone();
+        assert_eq!(
+            SourceKind::Cover.source_for(&file),
+            None,
+            "le dossier : rien"
+        );
+        assert_eq!(
+            h.state().palette_source_of(&file),
+            Some(Source::Camera),
+            "montrée en JPEG boîtier : sa palette à elle"
+        );
+        assert!(
+            h.state_mut().palette_view_key().is_some(),
+            "la boîte a de quoi calculer"
+        );
     }
 
     #[test]
