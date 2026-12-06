@@ -17795,7 +17795,7 @@ impl TriApp {
             // effet, et dit (#649, retour du 06/12/2026).
             Action::ColoursMasses => {
                 let before = self.colour_options();
-                self.palette_view_masses = !self.palette_view_masses;
+                self.palette_view_masses = !self.palette_view_masses || !self.colours_visible();
                 self.show_colours_on_image(before);
                 if self.palette_view_masses && self.palette_view_k < 2 && !self.palette_view_auto {
                     self.notice = Some((t!("palette-view-needs-two"), false));
@@ -17803,7 +17803,7 @@ impl TriApp {
             }
             Action::ColoursGrey => {
                 let before = self.colour_options();
-                self.palette_view_grey = !self.palette_view_grey;
+                self.palette_view_grey = !self.palette_view_grey || !self.colours_visible();
                 self.show_colours_on_image(before);
             }
             // Le lissage des masses : « Auto » (le plus fort qui garde toutes les couleurs),
@@ -17852,7 +17852,8 @@ impl TriApp {
                         }
                         Action::ColoursPerceived => {
                             let before = self.colour_options();
-                            self.palette_view_perceived = !self.palette_view_perceived;
+                            self.palette_view_perceived =
+                                !self.palette_view_perceived || !self.colours_visible();
                             self.show_colours_on_image(before);
                         }
                         _ => {}
@@ -25208,6 +25209,14 @@ impl TriApp {
             self.palette_view = true;
         }
         true
+    }
+
+    /// Les couleurs se voient : boîte ouverte, ou couleurs sur l'image en plein écran.
+    /// Sinon, `c p`, `c g` et `c m` allument leur option au lieu de la basculer (retour du
+    /// 06/12/2026 : `c g`, `c v`, `c g` montrait l'image en couleurs, le N&B resté coché
+    /// étant retiré sans qu'on le voie).
+    fn colours_visible(&self) -> bool {
+        self.palette_view || (self.mode == Mode::View && self.colours_on_image)
     }
 
     /// Couleurs perçues, N&B et masses, dans cet ordre.
@@ -38472,6 +38481,22 @@ mod tests {
         leader_c(&mut h, Key::G);
         assert!(h.state().colours_on_image, "allumées à la main");
         leader_c(&mut h, Key::V);
+        // Retour du 06/12/2026 : `c g` (N&B), `c v` (l'image), `c g` : le N&B de nouveau,
+        // pas l'image en couleurs (l'option cachée se rallume au lieu de basculer).
+        h.state_mut().palette_view_grey = false;
+        h.state_mut().colours_on_image = false;
+        leader_c(&mut h, Key::G);
+        assert!(h.state().palette_view_grey && h.state().colours_on_image);
+        leader_c(&mut h, Key::V);
+        assert!(!h.state().colours_on_image, "c v : l'image");
+        leader_c(&mut h, Key::G);
+        assert!(
+            h.state().palette_view_grey,
+            "c g : le N&B, pas les couleurs"
+        );
+        assert!(h.state().colours_on_image);
+        leader_c(&mut h, Key::V);
+        h.state_mut().palette_view_grey = false;
         // Boîte ouverte : l'option seule.
         h.state_mut().colours_on_image = false;
         h.state_mut().palette_view = true;
