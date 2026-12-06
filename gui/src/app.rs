@@ -1837,6 +1837,9 @@ pub struct TriApp {
     palette_view_masses_smooth: f32,
     /// Et son poids de la clarté face à la teinte (`[colours] posterize_lightness`).
     palette_view_masses_lightness: f32,
+    /// Les curseurs des masses dépliés (triangle à côté de la case ; repliés au départ,
+    /// retour du 06/12/2026 : on les change rarement, la boîte garde sa hauteur).
+    palette_view_masses_open: bool,
     /// Ses images, calculées à la demande, la plus récente à la fin
     /// (`[gui.colours_view] cache`).
     colours_images: Vec<(ColoursImageKey, TextureHandle)>,
@@ -3160,6 +3163,7 @@ impl TriApp {
             palette_view_masses_area: gui.palette_view.masses_area,
             palette_view_masses_smooth: gui.palette_view.masses_smooth,
             palette_view_masses_lightness: gui.palette_view.masses_lightness,
+            palette_view_masses_open: false,
             colours_images: Vec::new(),
             colours_image_rx: None,
             palette_view_shown: None,
@@ -17585,11 +17589,14 @@ impl TriApp {
             // (retour du 23/11/2026 : la roue du panneau doit changer).
             // L'image du plein écran au cran choisi (idée du 24/11/2026).
             Action::ColoursOnImage => self.colours_on_image = !self.colours_on_image,
-            // Sous 2 couleurs, N&B et masses n'ont pas de sens : dit, rien ne change (#649).
-            Action::ColoursMasses | Action::ColoursGrey if self.palette_view_k < 2 => {
-                self.notice = Some((t!("palette-view-needs-two"), false));
+            // Masses : basculées à tous les crans, comme la case ; sous 2 couleurs, sans
+            // effet, et dit (#649, retour du 06/12/2026).
+            Action::ColoursMasses => {
+                self.palette_view_masses = !self.palette_view_masses;
+                if self.palette_view_masses && self.palette_view_k < 2 {
+                    self.notice = Some((t!("palette-view-needs-two"), false));
+                }
             }
-            Action::ColoursMasses => self.palette_view_masses = !self.palette_view_masses,
             Action::ColoursGrey => self.palette_view_grey = !self.palette_view_grey,
             Action::ColoursStep(_) | Action::ColoursPerceived => {
                 if self.palette_source.is_none() {
@@ -24586,7 +24593,7 @@ impl TriApp {
             }),
             _ => None,
         };
-        // « N&B » : le gris de chaque couleur, en légende à côté d'elle.
+        // « N&B » : le gris de chaque couleur, en légende au-dessus d'elle dans la bande.
         let legend: Vec<Color32> = match &palette {
             Some(p) if grey && k > 0 => tri::palette::grey_levels(&p.swatches)
                 .into_iter()
@@ -24674,51 +24681,42 @@ impl TriApp {
                                 },
                             );
                         });
-                        // Couleurs perçues d'abord ; N&B et masses ensuite, grisées sous 2
-                        // couleurs, où elles n'ont pas de sens (#649).
+                        // Couleurs perçues d'abord ; N&B et masses ensuite, toujours
+                        // actives (retour du 06/12/2026 : grisées sous 2 couleurs, un N&B
+                        // coché au cran 3 restait sur la photo au cran 0, sans pouvoir le
+                        // décocher). N&B au cran 0 : la photo en gris ; masses : sans effet
+                        // sous 2 couleurs, dit par sa bulle.
                         ui.checkbox(&mut perceived, t!("palette-view-perceived"))
                             .on_hover_text(t!("palette-view-perceived-tip"));
-                        let two = k >= 2;
-                        let needs = t!("palette-view-needs-two");
-                        ui.add_enabled(
-                            two,
-                            egui::Checkbox::new(&mut grey, t!("palette-view-grey")),
-                        )
-                        .on_hover_text(t!("palette-view-grey-tip"))
-                        .on_disabled_hover_text(&needs);
-                        // Le mode « masses » et ses deux curseurs (idée du 24/11/2026).
-                        ui.add_enabled_ui(two, |ui| self.palette_view_masses_controls(ui, two));
+                        ui.checkbox(&mut grey, t!("palette-view-grey"))
+                            .on_hover_text(t!("palette-view-grey-tip"));
+                        // Le mode « masses » et ses curseurs (idée du 24/11/2026).
+                        self.palette_view_masses_controls(ui);
                         // La superposition de composition, à la souris aussi (au clavier,
                         // `o` agit derrière la boîte).
                         self.palette_view_overlay(ui);
                         ui.add_space(12.0);
                         ui.separator();
                         ui.add_space(8.0);
-                        // « N&B » : la légende des gris, chacun à côté de sa couleur.
-                        if !legend.is_empty()
-                            && let Some(p) = &palette
-                        {
-                            ui.horizontal_wrapped(|ui| {
-                                for (s, &c) in p.swatches.iter().zip(&legend) {
-                                    let (r, _) =
-                                        ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-                                    ui.painter().rect_filled(r, 3.0, c);
-                                    let (r, _) =
-                                        ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-                                    ui.painter()
-                                        .rect_filled(r, 3.0, crate::palette_view::color(s));
-                                    ui.add_space(6.0);
-                                }
-                            });
-                            ui.add_space(6.0);
-                        }
                         match &palette {
                             Some(p) => {
+                                // « N&B » : la bande sert de légende, chaque gris juste
+                                // au-dessus de sa couleur, à la même hauteur : la boîte ne
+                                // bouge pas d'un mode à l'autre.
                                 let (band, _) = ui.allocate_exact_size(
                                     vec2(ui.available_width(), crate::palette_view::BAND_HEIGHT),
                                     Sense::hover(),
                                 );
-                                crate::palette_view::draw_band(ui.painter(), band, p);
+                                if legend.is_empty() {
+                                    crate::palette_view::draw_band(ui.painter(), band, p);
+                                } else {
+                                    crate::palette_view::draw_grey_band(
+                                        ui.painter(),
+                                        band,
+                                        p,
+                                        &legend,
+                                    );
+                                }
                                 ui.add_space(6.0);
                                 if let DetailClick::Colour(c) = self.palette_detail(ui, p, false) {
                                     picked = Some(c);
@@ -24759,15 +24757,35 @@ impl TriApp {
         }
     }
 
-    /// Case « Masses » des couleurs en grand et, cochée, ses curseurs : taille minimale
-    /// d'une tache et lissage des bords (double-clic : valeur de départ).
-    fn palette_view_masses_controls(&mut self, ui: &mut Ui, two: bool) {
+    /// Case « Masses » des couleurs en grand et, cochée, un triangle qui déplie ses curseurs
+    /// (repliés au départ) : taille minimale d'une tache, lissage des bords et clarté
+    /// (double-clic : valeur de départ).
+    fn palette_view_masses_controls(&mut self, ui: &mut Ui) {
         let s = self.gui.palette_view.clone();
-        ui.checkbox(&mut self.palette_view_masses, t!("palette-view-masses"))
-            .on_hover_text(t!("palette-view-masses-tip"))
-            .on_disabled_hover_text(t!("palette-view-needs-two"));
-        // Sous 2 couleurs : la case seule, grisée (#649).
-        if !self.palette_view_masses || !two {
+        let shown = self.palette_view_masses;
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut self.palette_view_masses, t!("palette-view-masses"))
+                .on_hover_text(t!("palette-view-masses-tip"));
+            // Le triangle, case cochée : à tous les crans, pour que la boîte ne saute pas
+            // en passant sous 2 couleurs (les curseurs y sont sans effet).
+            if shown {
+                let open = self.palette_view_masses_open;
+                let tip = if open {
+                    t!("folders-collapse")
+                } else {
+                    t!("folders-expand")
+                };
+                let side = ui.text_style_height(&egui::TextStyle::Body);
+                let (rect, r) =
+                    marks::clickable_named(ui, side, &t!("palette-view-masses-settings"), &tip);
+                let color = ui.visuals().widgets.inactive.fg_stroke.color;
+                marks::disclosure(ui.painter(), rect, open, color);
+                if r.clicked() {
+                    self.palette_view_masses_open = !open;
+                }
+            }
+        });
+        if !shown || !self.palette_view_masses_open {
             return;
         }
         let slider = |ui: &mut Ui, value: &mut f32, max: f32, start: f32, name, tip| {
@@ -37975,12 +37993,25 @@ mod tests {
             "{:?}",
             shown.swatches
         );
-        for label in [
+        // Curseurs repliés au départ, sous le triangle à côté de la case (retour du
+        // 06/12/2026 : la boîte garde sa hauteur) ; dépliés à la demande. Le clic simulé
+        // n'est pas toujours vu sur la CI : le triangle vérifié, l'action menée.
+        let sliders = [
             t!("palette-view-masses-area"),
             t!("palette-view-masses-smooth"),
             t!("palette-view-masses-lightness"),
-        ] {
-            assert!(h.query_by_label(&label).is_some(), "{label}");
+        ];
+        for label in &sliders {
+            assert!(h.query_by_label(label).is_none(), "replié : {label}");
+        }
+        assert!(
+            h.query_by_label(&t!("palette-view-masses-settings"))
+                .is_some()
+        );
+        h.state_mut().palette_view_masses_open = true;
+        h.run_steps(2);
+        for label in &sliders {
+            assert!(h.query_by_label(label).is_some(), "{label}");
         }
         // Un curseur bougé : une autre image (clé différente).
         h.state_mut().palette_view_masses_area = 0.0;
@@ -52988,25 +53019,38 @@ mod tests {
         press(&mut h, Key::C, Modifiers::NONE);
         press(&mut h, Key::V, Modifiers::NONE);
         assert_ne!(h.state().colours_on_image, image, "<leader> c v");
-        // Masses et N&B, que le menu des suites propose aussi ; sous 2 couleurs, refusés
-        // et dits (#649).
+        // Masses et N&B, que le menu des suites propose aussi ; à tous les crans (retour
+        // du 06/12/2026 : refusés sous 2 couleurs, un N&B coché restait sans pouvoir être
+        // retiré) ; masses sous 2 couleurs, sans effet, et dit (#649).
         h.state_mut().palette_view_k = 1;
         let (masses, grey) = (h.state().palette_view_masses, h.state().palette_view_grey);
+        assert!(!masses);
         press(&mut h, Key::B, Modifiers::CTRL);
         press(&mut h, Key::C, Modifiers::NONE);
         press(&mut h, Key::M, Modifiers::NONE);
-        assert_eq!(h.state().palette_view_masses, masses, "1 couleur");
+        assert!(h.state().palette_view_masses, "1 couleur");
         assert_eq!(
             h.state().notice.as_ref().map(|n| n.0.clone()),
             Some(t!("palette-view-needs-two"))
         );
+        h.state_mut().palette_view_k = 0;
+        for _ in 0..2 {
+            press(&mut h, Key::B, Modifiers::CTRL);
+            press(&mut h, Key::C, Modifiers::NONE);
+            press(&mut h, Key::G, Modifiers::NONE);
+            assert_ne!(h.state().palette_view_grey, grey, "<leader> c g au cran 0");
+            press(&mut h, Key::B, Modifiers::CTRL);
+            press(&mut h, Key::C, Modifiers::NONE);
+            press(&mut h, Key::G, Modifiers::NONE);
+            assert_eq!(h.state().palette_view_grey, grey, "et retiré");
+        }
         h.state_mut().palette_view_k = 3;
         for key in [Key::M, Key::G] {
             press(&mut h, Key::B, Modifiers::CTRL);
             press(&mut h, Key::C, Modifiers::NONE);
             press(&mut h, key, Modifiers::NONE);
         }
-        assert_ne!(h.state().palette_view_masses, masses, "<leader> c m");
+        assert_eq!(h.state().palette_view_masses, masses, "<leader> c m");
         assert_ne!(h.state().palette_view_grey, grey, "<leader> c g");
         assert!(h.state().crop.is_some(), "toujours en recadrage");
     }
