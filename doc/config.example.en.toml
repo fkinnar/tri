@@ -1617,6 +1617,12 @@ masses_smooth_max = 0.02
 masses_lightness = 1.0
 # "Masses" mode: end of the lightness slider.
 masses_lightness_max = 4.0
+# "Auto": gap under which two colours are merged.
+#
+# OKLab distance; starting from max colours, the two closest merge while they stay under
+# this gap, the number left is the one shown. Higher: fewer colours (0.20 merged
+# neighbouring clothes in the trial), lower: more.
+auto_radius = 0.15
 
 [gui.position]
 # "Photo 12 / 94" marker at each image change: how long it shows.

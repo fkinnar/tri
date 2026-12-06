@@ -1637,6 +1637,12 @@ masses_smooth_max = 0.02
 masses_lightness = 1.0
 # Mode « masses » : bout du curseur de la clarté.
 masses_lightness_max = 4.0
+# « Auto » : écart sous lequel deux couleurs sont fusionnées.
+#
+# Distance OKLab ; on part de max couleurs, les deux plus proches fusionnent tant qu'elles
+# restent sous cet écart, le nombre restant est celui affiché. Plus haut : moins de
+# couleurs (0,20 confondait des vêtements voisins à l'essai), plus bas : plus.
+auto_radius = 0.15
 
 [gui.position]
 # Repère « Photo 12 / 94 » à chaque changement d'image : durée d'affichage.

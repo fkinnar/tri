@@ -1201,6 +1201,9 @@ pub struct PaletteViewSettings {
     pub masses_lightness: f32,
     /// Mode « masses » : bout du curseur de la clarté.
     pub masses_lightness_max: f32,
+    /// « Auto » : deux couleurs plus proches que cet écart (distance OKLab) sont
+    /// fusionnées, en partant de `max` couleurs (`palette::merge_colours`).
+    pub auto_radius: f32,
 }
 
 impl Default for PaletteViewSettings {
@@ -1216,6 +1219,7 @@ impl Default for PaletteViewSettings {
             masses_smooth_max: 0.02,
             masses_lightness: 1.0,
             masses_lightness_max: 4.0,
+            auto_radius: 0.15,
         }
     }
 }
