@@ -17781,11 +17781,15 @@ impl TriApp {
             // effet, et dit (#649, retour du 06/12/2026).
             Action::ColoursMasses => {
                 self.palette_view_masses = !self.palette_view_masses;
+                self.show_colours_on_image();
                 if self.palette_view_masses && self.palette_view_k < 2 && !self.palette_view_auto {
                     self.notice = Some((t!("palette-view-needs-two"), false));
                 }
             }
-            Action::ColoursGrey => self.palette_view_grey = !self.palette_view_grey,
+            Action::ColoursGrey => {
+                self.palette_view_grey = !self.palette_view_grey;
+                self.show_colours_on_image();
+            }
             // Le lissage des masses : « Auto » (le plus fort qui garde toutes les couleurs),
             // ou d'un cran plus fort / plus faible, « Auto » retiré et les masses allumées
             // (retour du 06/12/2026 : `<leader> c /`, `c l`, `c L`).
@@ -17824,7 +17828,11 @@ impl TriApp {
                             self.palette_view_auto = false;
                         }
                         Action::ColoursAuto => self.palette_view_auto = !self.palette_view_auto,
-                        _ => self.palette_view_perceived = !self.palette_view_perceived,
+                        Action::ColoursPerceived => {
+                            self.palette_view_perceived = !self.palette_view_perceived;
+                            self.show_colours_on_image();
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -25147,6 +25155,15 @@ impl TriApp {
             self.palette_view_perceived,
             self.masses_key(),
         ))
+    }
+
+    /// Boîte des couleurs fermée : `<leader> c p`, `c g` et `c m` montrent aussi les couleurs
+    /// sur l'image, comme `c v` (retour du 06/12/2026 : un seul raccourci suffit pour les
+    /// voir en plein écran) ; déjà montrées, seule l'option change.
+    fn show_colours_on_image(&mut self) {
+        if !self.palette_view {
+            self.colours_on_image = true;
+        }
     }
 
     /// Lissage des masses changé de `by` (`<leader> c l` / `c L`), dans les bornes du
@@ -38274,6 +38291,48 @@ mod tests {
                 .as_ref()
                 .is_some_and(|s| s.key.3 && s.key.2 == ColourStep::Count(2))
         });
+    }
+
+    #[test]
+    fn colour_options_show_the_colours_on_the_image() {
+        // Retour du 06/12/2026 : boîte fermée, `<leader> c p`, `c g`, `c m` montrent aussi
+        // les couleurs sur l'image, comme `c v` ; déjà montrées, seule l'option change ;
+        // boîte ouverte, rien de plus.
+        use tri::palette::SourceKind;
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        choose_palette(&mut h, Some(SourceKind::Camera));
+        let leader_c = |h: &mut Harness<'_, TriApp>, key: Key| {
+            press(h, Key::B, Modifiers::CTRL);
+            press(h, Key::C, Modifiers::NONE);
+            press(h, key, Modifiers::NONE);
+        };
+        for (key, option) in [
+            (
+                Key::G,
+                (|a: &TriApp| a.palette_view_grey) as fn(&TriApp) -> bool,
+            ),
+            (Key::M, |a: &TriApp| a.palette_view_masses),
+            (Key::P, |a: &TriApp| a.palette_view_perceived),
+        ] {
+            h.state_mut().colours_on_image = false;
+            let before = option(h.state());
+            leader_c(&mut h, key);
+            assert_ne!(option(h.state()), before, "{key:?} : l'option");
+            assert!(
+                h.state().colours_on_image,
+                "{key:?} : les couleurs sur l'image"
+            );
+            leader_c(&mut h, key);
+            assert_eq!(option(h.state()), before, "{key:?} : rebasculée");
+            assert!(h.state().colours_on_image, "{key:?} : restent montrées");
+        }
+        // Boîte ouverte : l'option seule.
+        h.state_mut().colours_on_image = false;
+        h.state_mut().palette_view = true;
+        h.run_steps(1);
+        leader_c(&mut h, Key::G);
+        assert!(!h.state().colours_on_image, "boîte ouverte");
     }
 
     #[test]
