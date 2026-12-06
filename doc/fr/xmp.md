@@ -72,11 +72,14 @@ liste à `0`, rouge, dans darktable).
   glisse à leur place (grisés s'il n'en reste qu'un). `[xmp.fields]` y est un tableau :
   logiciel, champs XMP, ce qu'ils portent, une case « géré ». Plusieurs couleurs posées dans darktable sont lues toutes : la prochaine
   écriture ne les efface pas.
-- **Plusieurs** (comme darktable) : seul `darktable:colorlabels` est lu et écrit ;
-  `xmp:Label` et `digiKam:ColorLabel` restent tels quels. Faute de liste (fichier de
-  Lightroom, XnView…), `xmp:Label` puis digiKam sont lus. Dans une image (JPEG…), les
-  logiciels qui ne lisent que `Label` (XnView, l'Explorateur Windows) ne voient alors pas
-  les couleurs.
+- **Plusieurs** (comme darktable) : seul `darktable:colorlabels` est lu ; faute de liste
+  (fichier de Lightroom, XnView…), `xmp:Label` puis digiKam. À l'écriture, la liste, et
+  aussi `xmp:Label` et `digiKam:ColorLabel` quand l'image n'a qu'une couleur (retirés
+  sans couleur) : Greycard, Lightroom, XnView ou l'Explorateur Windows ne lisent que
+  `Label` (retour du 06/12/2026 : sans lui, aucune couleur dans Greycard), et darktable,
+  qui le lit avant sa liste à l'import, y trouve la même. Avec plusieurs couleurs, ces deux
+  champs, qui n'en portent qu'une, restent tels quels : ces logiciels n'en voient alors
+  qu'une, ou aucune.
 
 **Place de la liste** : `darktable:colorlabels` est écrit juste avant `darktable:history`,
 comme darktable lui-même. Placée après l'historique, darktable ne relisait pas les

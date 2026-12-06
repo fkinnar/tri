@@ -72,10 +72,13 @@ darktable).
   out when only one is left). `[xmp.fields]` is a table there: program, XMP fields, what
   they hold, a "handled" box. Several colors set in
   darktable are all read: the next write does not erase them.
-- **Several** (like darktable): only `darktable:colorlabels` is read and written;
-  `xmp:Label` and `digiKam:ColorLabel` stay as they are. Without a list (Lightroom,
-  XnView… file), `xmp:Label` then digiKam are read. In an image (JPEG…), software that only
-  reads `Label` (XnView, Windows Explorer) then does not see the colors.
+- **Several** (like darktable): only `darktable:colorlabels` is read; without a list
+  (Lightroom, XnView… file), `xmp:Label` then digiKam. On writing, the list, and also
+  `xmp:Label` and `digiKam:ColorLabel` when the image has a single colour (removed with no
+  colour): Greycard, Lightroom, XnView or Windows Explorer only read `Label` (feedback of
+  06/12/2026: without it, no colour in Greycard), and darktable, which reads it before its
+  list on import, finds the same one there. With several colours, those two fields, which
+  hold only one, stay as they are: such software then sees only one, or none.
 
 **Where the list goes**: `darktable:colorlabels` is written just before
 `darktable:history`, as darktable itself does. Placed after the history, darktable did not

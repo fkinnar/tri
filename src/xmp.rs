@@ -402,8 +402,8 @@ impl Default for Fields {
 ///   et `digiKam:ColorLabel`. Plusieurs couleurs posées dans darktable sont lues toutes
 ///   (rien n'est perdu à la réécriture).
 /// - **Plusieurs** : comme darktable, seul `darktable:colorlabels` est lu (à défaut,
-///   `xmp:Label`, puis digiKam) et écrit ; `xmp:Label` et `digiKam:ColorLabel`, qui ne
-///   portent qu'une couleur, restent tels quels.
+///   `xmp:Label`, puis digiKam) ; écrit, avec `xmp:Label` et `digiKam:ColorLabel` quand
+///   l'image n'a qu'une couleur (retirés sans couleur, tels quels avec plusieurs).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rules {
     /// Plusieurs couleurs par image (`[xmp] multiple_colors`).
@@ -1315,12 +1315,13 @@ fn targets(notes: &Notes, existing: &Raw, rules: Rules) -> Vec<(Field, Option<St
         Field::GreycardFlag => rules.fields.greycard,
         _ => true,
     };
-    // Champs d'une seule couleur (Label, digiKam) : laissés tels quels en mode plusieurs
-    // couleurs (darktable ne les écrit pas), ou si plusieurs couleurs venues de darktable
-    // sont lues en mode une couleur ; sinon la couleur, ou retirés sans couleur.
+    // Champs d'une seule couleur (Label, digiKam), dans les deux modes : la couleur s'il n'y
+    // en a qu'une, retirés sans couleur, laissés tels quels avec plusieurs. En mode
+    // plusieurs couleurs aussi (retour du 06/12/2026) : Greycard, Lightroom, XnView ne lisent
+    // que `xmp:Label` et ne voyaient aucune couleur ; darktable, qui lit `Label` avant sa
+    // liste à l'import, y trouve la même.
     let single = |field: Field, value: fn(Color) -> String| -> Option<String> {
         match notes.colors.as_slice() {
-            _ if rules.several() => kept(field),
             [] => None,
             [c] => Some(value(*c)),
             _ => kept(field),
@@ -3184,25 +3185,34 @@ mod tests {
             parse_with(&with_darktable_colors(None), MULTIPLE).unwrap(),
             notes(3, Flag::None, &[Color::Green])
         );
-        // Écriture : la liste seule ; Label et digiKam tels quels.
+        // Écriture de plusieurs couleurs : la liste ; Label et digiKam tels quels (ils
+        // n'en portent qu'une).
         let three = notes(3, Flag::None, &[Color::Red, Color::Green, Color::Purple]);
         let out = apply_with(DARKTABLE_STALE_LABEL, &three, MULTIPLE).unwrap();
         assert_eq!(parse_with(&out, MULTIPLE).unwrap(), three, "{out}");
         assert!(out.contains(r#"xmp:Label="Green""#), "{out}");
         assert!(out.contains(r#"digiKam:ColorLabel="4""#), "{out}");
-        // Une seule couleur : toujours la liste seule.
+        // Une seule couleur : aussi Label et digiKam, pour les logiciels qui ne lisent
+        // qu'eux (Greycard, Lightroom ; retour du 06/12/2026).
         let blue = notes(3, Flag::None, &[Color::Blue]);
         let out = apply_with(DARKTABLE_STALE_LABEL, &blue, MULTIPLE).unwrap();
-        assert!(out.contains(r#"xmp:Label="Green""#), "{out}");
+        assert!(out.contains(r#"xmp:Label="Blue""#), "{out}");
+        assert!(out.contains(r#"digiKam:ColorLabel="5""#), "{out}");
+        assert!(out.contains("<rdf:li>3</rdf:li>"), "{out}");
         assert_eq!(parse_with(&out, MULTIPLE).unwrap(), blue);
-        // Rien à changer : fichier identique, même en désaccord avec Label.
-        let same = apply_with(
-            DARKTABLE_STALE_LABEL,
-            &notes(3, Flag::None, &[Color::Red]),
-            MULTIPLE,
-        )
-        .unwrap();
-        assert_eq!(same, DARKTABLE_STALE_LABEL);
+        assert_eq!(parse_with(&out, SINGLE_LABEL).unwrap(), blue);
+        // Même couleur dans la liste, Label resté en arrière : remis d'accord.
+        let red = notes(3, Flag::None, &[Color::Red]);
+        let out = apply_with(DARKTABLE_STALE_LABEL, &red, MULTIPLE).unwrap();
+        assert!(out.contains(r#"xmp:Label="Red""#), "{out}");
+        assert_eq!(parse_with(&out, SINGLE_LABEL).unwrap(), red);
+        // Plus de couleur : les trois retirés.
+        let none = apply_with(&out, &notes(3, Flag::None, &[]), MULTIPLE).unwrap();
+        for gone in ["xmp:Label", "colorlabels", "digiKam:ColorLabel"] {
+            assert!(!none.contains(gone), "{gone}\n{none}");
+        }
+        // Rien à changer, tout d'accord : fichier identique.
+        assert_eq!(apply_with(&out, &red, MULTIPLE).unwrap(), out);
     }
 
     #[test]

@@ -111,8 +111,8 @@ embed = "never"
 # Several colours per image (like Darktable); false: only one, a new colour replaces the
 # previous one (like Lightroom). One: written into xmp:Label (read by Lightroom, XnView,
 # Windows Explorer…), darktable:colorlabels and digiKam:ColorLabel. Several: like
-# darktable, only darktable:colorlabels; xmp:Label and digiKam:ColorLabel are no longer
-# touched (they hold a single colour).
+# darktable, darktable:colorlabels; xmp:Label and digiKam:ColorLabel too when the image
+# has a single colour, left as they are with several (they hold a single colour).
 multiple_colors = false
 # Order in which the fields holding an image's colour are read.
 #
