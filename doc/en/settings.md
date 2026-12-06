@@ -82,7 +82,10 @@ checks, TOML syntax) is shown as it is. The settings window shows the same messa
 under the refused value, without the line.
 
 The program starts anyway, with **all** the default settings (not a mix: a half-applied
-file would be more misleading). A typo must not prevent sorting one's photos. The
+file would be more misleading), **except the places it writes to**: `[data] dir` and
+`[cache] dir`, each read on its own if readable (feedback of 2026-12-06: a duplicated section
+elsewhere, and log, history, sorting data went to the system's data folder, that of another
+configuration; `locations`). A typo must not prevent sorting one's photos. The
 interface shows "invalid configuration: default settings" in red in the status bar, with
 the full message on hover; the command line writes it to standard error. A file
 requested with `--config` but not found is reported the same way; a missing file at the

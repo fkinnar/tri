@@ -83,8 +83,11 @@ quel. La fenêtre de réglages montre le même message sous la valeur refusée, 
 ligne.
 
 Le programme démarre quand même, avec **tous** les réglages par défaut (pas un mélange : un
-fichier à moitié pris en compte serait plus trompeur). Une faute de frappe ne doit pas
-empêcher de trier ses photos. L'interface affiche « configuration invalide » en rouge dans la
+fichier à moitié pris en compte serait plus trompeur), **sauf les emplacements où il écrit** :
+`[data] dir` et `[cache] dir`, lus chacun à part s'ils sont lisibles (retour du 06/12/2026 :
+une section en double ailleurs, et journal, historique, données de tri partaient dans le
+dossier de données du système, celui d'une autre configuration ; `locations`). Une faute de
+frappe ne doit pas empêcher de trier ses photos. L'interface affiche « configuration invalide » en rouge dans la
 barre d'état, le message complet au survol ; la ligne de commande l'écrit sur la sortie
 d'erreur. Un fichier demandé avec `--config` mais introuvable est signalé de même ; un
 fichier absent à l'emplacement par défaut, non.
