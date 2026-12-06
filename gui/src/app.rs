@@ -38702,7 +38702,8 @@ mod tests {
                 .all(|f| app.palettes.contains_key(&(f.path.clone(), Source::Camera)))
         });
         // Un cran et les couleurs perçues au clavier (`<leader> c 2`, `<leader> c p`) :
-        // la palette du panneau suit, sans ouvrir la boîte. Deux couleurs, celles de
+        // la palette du panneau suit ; en grille, la boîte s'ouvre aussi (retour du
+        // 06/12/2026 : rien ne se voyait ; avant, le 23/11, elle restait fermée). Deux couleurs, celles de
         // l'image : le décodeur JPEG pur Rust (`--no-default-features`) n'ajoute pas les
         // teintes intermédiaires de libjpeg-turbo, et un cran de 3 n'en trouvait que 2.
         for key in [Key::C, Key::Num2] {
@@ -38712,8 +38713,10 @@ mod tests {
             press(&mut h, key, Modifiers::NONE);
         }
         h.run_steps(2);
-        assert!(!h.state().palette_view);
+        assert!(h.state().palette_view, "en grille, la boîte");
         assert_eq!(h.state().palette_view_k, 2);
+        // Refermée : ce test regarde le panneau.
+        h.state_mut().palette_view = false;
         run_until(&mut h, |app| {
             app.palette_view_shown
                 .as_ref()
@@ -38743,6 +38746,8 @@ mod tests {
         h.run_steps(2);
         assert!(h.state().palette_view_perceived);
         h.state_mut().palette_view_perceived = false;
+        h.state_mut().palette_view = false;
+        h.run_steps(2);
         // À la souris : l'icône à côté de la source (pixels / œil) bascule, les jumelles
         // ouvrent la boîte des couleurs (par l'accessibilité : la section est sous le bord
         // de la fenêtre de test).
