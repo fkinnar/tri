@@ -338,6 +338,39 @@ pub fn draw_band(painter: &Painter, rect: Rect, palette: &Palette) -> Vec<Rect> 
     rects
 }
 
+/// La bande en N&B : chaque part coupée en deux, son gris `greys[i]` en haut, sa couleur en
+/// bas, l'un au-dessus de l'autre et de même largeur (retour du 06/12/2026 : une rangée de
+/// pastilles à part, gris et couleur côte à côte, ne se lisait pas comme une légende).
+pub fn draw_grey_band(
+    painter: &Painter,
+    rect: Rect,
+    palette: &Palette,
+    greys: &[Color32],
+) -> Vec<Rect> {
+    let rects = band_rects(palette, rect);
+    for ((r, s), g) in rects.iter().zip(&palette.swatches).zip(greys) {
+        let (top, bottom) = halves(*r);
+        painter.rect_filled(top, 0.0, *g);
+        painter.rect_filled(bottom, 0.0, color(s));
+    }
+    painter.rect_stroke(
+        rect,
+        2.0,
+        Stroke::new(1.0, Color32::from_black_alpha(80)),
+        egui::StrokeKind::Inside,
+    );
+    rects
+}
+
+/// Moitiés haute et basse de `r`.
+fn halves(r: Rect) -> (Rect, Rect) {
+    let mid = r.center().y;
+    (
+        Rect::from_min_max(r.min, egui::pos2(r.max.x, mid)),
+        Rect::from_min_max(egui::pos2(r.min.x, mid), r.max),
+    )
+}
+
 /// Taille de la roue dans une largeur `width` (points).
 pub fn wheel_size(width: f32) -> egui::Vec2 {
     let side = (width * 0.45).clamp(80.0, 140.0);
@@ -354,6 +387,19 @@ mod tests {
             oklab: srgb_to_oklab(rgb),
             share,
         }
+    }
+
+    #[test]
+    fn a_grey_sits_right_above_its_colour() {
+        let (top, bottom) = halves(Rect::from_min_size(Pos2::new(10.0, 4.0), vec2(30.0, 44.0)));
+        assert_eq!(
+            top,
+            Rect::from_min_size(Pos2::new(10.0, 4.0), vec2(30.0, 22.0))
+        );
+        assert_eq!(
+            bottom,
+            Rect::from_min_size(Pos2::new(10.0, 26.0), vec2(30.0, 22.0))
+        );
     }
 
     #[test]

@@ -382,7 +382,8 @@ system one ("cold" measurements, experiments).
   `palette::posterize`), up to `[gui.colours_view] max` (8); optional **B&W**
   (`<leader> c g`, `core.colours.grey`, replacing false colours since 2026-11-24, "less
   garish": each colour as a grey by its lightness, black to white in even steps by the number
-  of colours, `palette::grey_levels`, with their legend next to the real ones; at step 0, the
+  of colours, `palette::grey_levels`, with the proportions band split in two as their legend, each
+  grey above its colour (2026-12-06: a row of swatches side by side did not read as one); at step 0, the
   image in grey; the old `false_colours` key is ignored); on
   the right, the palette of that step (a click on a colour closes it and opens the colour
   box on it, without searching yet; the hand only over what can be clicked). In the panel

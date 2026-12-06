@@ -24586,7 +24586,7 @@ impl TriApp {
             }),
             _ => None,
         };
-        // « N&B » : le gris de chaque couleur, en légende à côté d'elle.
+        // « N&B » : le gris de chaque couleur, en légende au-dessus d'elle dans la bande.
         let legend: Vec<Color32> = match &palette {
             Some(p) if grey && k > 0 => tri::palette::grey_levels(&p.swatches)
                 .into_iter()
@@ -24694,31 +24694,26 @@ impl TriApp {
                         ui.add_space(12.0);
                         ui.separator();
                         ui.add_space(8.0);
-                        // « N&B » : la légende des gris, chacun à côté de sa couleur.
-                        if !legend.is_empty()
-                            && let Some(p) = &palette
-                        {
-                            ui.horizontal_wrapped(|ui| {
-                                for (s, &c) in p.swatches.iter().zip(&legend) {
-                                    let (r, _) =
-                                        ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-                                    ui.painter().rect_filled(r, 3.0, c);
-                                    let (r, _) =
-                                        ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-                                    ui.painter()
-                                        .rect_filled(r, 3.0, crate::palette_view::color(s));
-                                    ui.add_space(6.0);
-                                }
-                            });
-                            ui.add_space(6.0);
-                        }
                         match &palette {
                             Some(p) => {
+                                // « N&B » : la bande sert de légende, chaque gris juste
+                                // au-dessus de sa couleur (bande deux fois plus haute).
+                                let height = crate::palette_view::BAND_HEIGHT
+                                    * if legend.is_empty() { 1.0 } else { 2.0 };
                                 let (band, _) = ui.allocate_exact_size(
-                                    vec2(ui.available_width(), crate::palette_view::BAND_HEIGHT),
+                                    vec2(ui.available_width(), height),
                                     Sense::hover(),
                                 );
-                                crate::palette_view::draw_band(ui.painter(), band, p);
+                                if legend.is_empty() {
+                                    crate::palette_view::draw_band(ui.painter(), band, p);
+                                } else {
+                                    crate::palette_view::draw_grey_band(
+                                        ui.painter(),
+                                        band,
+                                        p,
+                                        &legend,
+                                    );
+                                }
                                 ui.add_space(6.0);
                                 if let DetailClick::Colour(c) = self.palette_detail(ui, p, false) {
                                     picked = Some(c);
