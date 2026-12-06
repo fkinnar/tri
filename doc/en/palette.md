@@ -174,12 +174,18 @@ colour changed).
 
 **Number of colours found** (`merge_colours`, the user's idea, 2026-12-06: clearly
 different colours stay apart, close ones join): with the image reduced to the most colours,
-the two closest colours (OKLab distance) are merged while they stay under a threshold, the
+the two closest colours (`shade_distance`) are merged while they stay under a threshold, the
 merged colour being the average weighted by shares. The number left is the one the photo
 asks for; masses apply afterwards. Trial of 2026-12-06 on six of the user's photos
 (`examples/masses_auto.rs`, from 8 colours, thresholds 0.06 to 0.20): at 0.15, a gradient
 sky gives 2 masses (sky, silhouette), a plain blue background a single grey against the
 face, portraits 4 or 5 readable masses; at 0.20, neighbouring clothes merge.
+`shade_distance` (feedback of 2026-12-06): the lightness gap, and that of the hues `a`, `b`
+relative to lightness (`L` + 0.1), at the OKLab scale around L = 0.6. In OKLab, a navy
+jumper and a dark yellow background were only 0.05 apart, both dark, and merged (a single
+mass on the darktable development, darker than the camera JPEG); the eye sees them as
+clearly different. With this measure, the photo gives its three areas (navy, yellow, pink)
+at 0.15, even 2 EV darker.
 
 **Cached perceived palette** (2026-11-24): next to the measured palette, the cache keeps
 its perceived-colour version (`Palette::perceived`, `extract_perceived`: the same

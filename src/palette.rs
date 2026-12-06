@@ -1562,11 +1562,32 @@ pub fn masses(
     )
 }
 
+/// Écart de deux couleurs **tel que l'œil le voit aussi dans les ombres** (retour du
+/// 06/12/2026 : un pull bleu nuit et un fond jaune foncé, à 0,05 l'un de l'autre en
+/// OKLab, fusionnaient alors qu'on les voit franchement différents) : l'écart de clarté,
+/// et celui des teintes rapportées à leur clarté (`a` et `b` divisés par `L` +
+/// [`SHADE_FLOOR`], un noir restant neutre), ramené à l'échelle d'OKLab vers le milieu
+/// des clartés. En pleine lumière, à peu près la distance OKLab.
+pub fn shade_distance(x: [f32; 3], y: [f32; 3]) -> f32 {
+    let scale = 0.6 + SHADE_FLOOR;
+    let chroma = |c: [f32; 3]| {
+        let k = scale / (c[0].max(0.0) + SHADE_FLOOR);
+        [c[1] * k, c[2] * k]
+    };
+    let (cx, cy) = (chroma(x), chroma(y));
+    let dl = x[0] - y[0];
+    (dl * dl + (cx[0] - cy[0]).powi(2) + (cx[1] - cy[1]).powi(2)).sqrt()
+}
+
+/// Clarté ajoutée sous la division de [`shade_distance`] : sans elle, le bruit des noirs
+/// profonds (a et b presque nuls, L aussi) passerait pour des couleurs vives.
+const SHADE_FLOOR: f32 = 0.1;
+
 /// Couleurs **au nombre trouvé** (idée de l'utilisateur, 06/12/2026 : que les couleurs
 /// franchement différentes restent à part, et les couleurs proches se rejoignent) :
 /// `bitmap`, une image postérisée aux couleurs `swatches` ([`Swatch::working`]), dont les
-/// deux couleurs les plus proches (distance OKLab) sont fusionnées tant qu'elles sont à
-/// moins de `radius` (couleur fusionnée : la moyenne pondérée par les parts). Renvoie
+/// deux couleurs les plus proches ([`shade_distance`]) sont fusionnées tant qu'elles sont
+/// à moins de `radius` (couleur fusionnée : la moyenne pondérée par les parts). Renvoie
 /// l'image et ses couleurs, les plus présentes d'abord : leur nombre est celui que la
 /// photo demande à ce seuil. Le mode « masses » ([`masses`]) s'applique ensuite, comme
 /// au nombre choisi.
@@ -1585,7 +1606,7 @@ pub fn merge_colours(bitmap: &Bitmap, swatches: &[Swatch], radius: f32) -> (Bitm
         let mut closest: Option<(f32, usize, usize)> = None;
         for i in 0..groups.len() {
             for j in i + 1..groups.len() {
-                let d = oklab_distance(groups[i].0.oklab, groups[j].0.oklab);
+                let d = shade_distance(groups[i].0.oklab, groups[j].0.oklab);
                 if d < radius && closest.is_none_or(|c| d < c.0) {
                     closest = Some((d, i, j));
                 }
@@ -1933,6 +1954,27 @@ mod tests {
             height,
             data,
         }
+    }
+
+    #[test]
+    fn dark_navy_and_dark_yellow_stay_apart() {
+        // Retour du 06/12/2026 : un pull bleu nuit sur un fond jaune foncé, proches en
+        // OKLab parce que sombres, mais franchement différents à l'œil ; un noir et un
+        // presque noir, eux, restent proches.
+        let navy = srgb_to_oklab([5, 12, 21]);
+        let yellow = srgb_to_oklab([48, 34, 13]);
+        assert!(oklab_distance(navy, yellow) < 0.15);
+        assert!(
+            shade_distance(navy, yellow) > 0.15,
+            "{}",
+            shade_distance(navy, yellow)
+        );
+        let (black, near) = (srgb_to_oklab([4, 4, 4]), srgb_to_oklab([12, 12, 11]));
+        assert!(shade_distance(black, near) < 0.05);
+        // En pleine lumière, à peu près OKLab.
+        let (a, b) = (srgb_to_oklab([200, 120, 60]), srgb_to_oklab([180, 140, 90]));
+        let ratio = shade_distance(a, b) / oklab_distance(a, b);
+        assert!((0.7..1.4).contains(&ratio), "{ratio}");
     }
 
     #[test]

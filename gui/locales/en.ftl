@@ -103,7 +103,10 @@ palette-colour-v = V
 palette-colour-patch-tip = Choose the colour to look for (wheel, R G B, hexadecimal, eyedropper)
 palette-view-original = the image
 palette-view-mean = its average colour
-palette-view-colours = { $n } colours
+palette-view-colours = { $n ->
+    [one] { $n } colour
+   *[other] { $n } colours
+}
 palette-view-auto = Auto
 palette-view-auto-tip = The number of colours found from the photo: clearly different colours stay apart, close ones join
 palette-view-auto-found = Auto · { $n ->

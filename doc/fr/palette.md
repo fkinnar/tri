@@ -182,12 +182,18 @@ suit le curseur (retour du 24/11/2026 : la couleur changeait).
 **Nombre de couleurs trouvé** (`merge_colours`, idée de l'utilisateur, 06/12/2026 : que
 les couleurs franchement différentes restent à part et que les couleurs proches se
 rejoignent) : l'image réduite au plus de couleurs, les deux couleurs les plus proches
-(distance OKLab) sont fusionnées tant qu'elles restent sous un seuil, la couleur fusionnée
+(`shade_distance`) sont fusionnées tant qu'elles restent sous un seuil, la couleur fusionnée
 étant la moyenne pondérée par les parts. Le nombre restant est celui que la photo demande ;
 les masses s'appliquent ensuite. Essai du 06/12/2026 sur six photos de l'utilisateur
 (`examples/masses_auto.rs`, de 8 couleurs, seuils 0,06 à 0,20) : à 0,15, un ciel en
 dégradé donne 2 masses (ciel, silhouette), un fond bleu uni un seul gris face au visage,
 les portraits 4 ou 5 masses lisibles ; à 0,20, des vêtements voisins se confondent.
+`shade_distance` (retour du 06/12/2026) : l'écart de clarté, et celui des teintes `a`, `b`
+rapportées à la clarté (`L` + 0,1), à l'échelle d'OKLab vers L = 0,6. En OKLab, un pull
+bleu nuit et un fond jaune foncé n'étaient qu'à 0,05 l'un de l'autre, sombres tous deux, et
+fusionnaient (une seule masse sur le développement darktable, plus sombre que le JPEG de
+l'appareil) ; l'œil les voit franchement différents. Avec cette mesure, la photo donne
+ses trois zones (bleu nuit, jaune, rose) à 0,15, même assombrie de 2 IL.
 
 **Palette perçue en cache** (24/11/2026) : à côté de la palette mesurée, le cache range sa
 version en couleurs perçues (`Palette::perceived`, `extract_perceived` : même calcul au

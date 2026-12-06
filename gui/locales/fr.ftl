@@ -103,7 +103,10 @@ palette-colour-v = V
 palette-colour-patch-tip = Choisir la couleur cherchée (roue, R V B, hexadécimal, pipette)
 palette-view-original = l'image
 palette-view-mean = sa couleur moyenne
-palette-view-colours = { $n } couleurs
+palette-view-colours = { $n ->
+    [one] { $n } couleur
+   *[other] { $n } couleurs
+}
 palette-view-auto = Auto
 palette-view-auto-tip = Le nombre de couleurs trouvé d'après la photo : les couleurs franchement différentes restent à part, les couleurs proches se rejoignent
 palette-view-auto-found = Auto · { $n ->
