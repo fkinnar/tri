@@ -2368,6 +2368,10 @@ pub struct TriApp {
     histogram_wait: Option<(usize, Instant)>,
     /// Dernière image affichée en plein écran (pour la trace).
     last_shown: (usize, Option<Level>),
+    /// Développement affiché (darktable…) : son histogramme montre les données du capteur
+    /// plutôt que son rendu (bouton « après » du grand histogramme, `e` ; pour la session,
+    /// retour du 07/12/2026).
+    development_sensor: bool,
 }
 
 /// Bulle de fin d'export (#381).
@@ -3484,6 +3488,7 @@ impl TriApp {
             view_waiting: false,
             requested: HashSet::new(),
             last_shown: (usize::MAX, None),
+            development_sensor: false,
             focus_since: Instant::now(),
             position_key: None,
             position_since: Instant::now(),
@@ -17960,7 +17965,7 @@ impl TriApp {
             Action::HistogramLuminance => self.histogram_channel = Some(tri::exposure::LUMINANCE),
             Action::HistogramPhoto => self.histogram_photo = !self.histogram_photo,
             Action::HistogramCamera => self.histogram_camera = !self.histogram_camera,
-            Action::HistogramAfter => self.set_histogram_after_auto(!self.gui.histogram.after_auto),
+            Action::HistogramAfter => self.toggle_histogram_after(),
             Action::HistogramChannel => {
                 self.histogram_channel = match self.histogram_channel {
                     None => Some(0),
@@ -18018,6 +18023,7 @@ impl TriApp {
             scale: self.histogram_scale,
             details: false,
             channel: self.histogram_channel,
+            development: self.shows_development(self.selected),
         }
     }
 
@@ -25490,6 +25496,7 @@ impl TriApp {
                             scale: self.histogram_scale,
                             details: true,
                             channel: self.histogram_channel,
+                            development: self.shows_development(self.selected),
                         };
                         histogram::draw(
                             ui.painter(),
@@ -25599,9 +25606,14 @@ impl TriApp {
                         let response = ui
                             .interact(button, egui::Id::unique("histogram_after"), Sense::click())
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text(t!("histogram-after-button-tip", keys = key));
-                        // Le réglage (le même que la case de la section Réglages).
-                        let color = if self.gui.histogram.after_auto {
+                            .on_hover_text(if self.shows_development(self.selected) {
+                                t!("histogram-development-button-tip", keys = key)
+                            } else {
+                                t!("histogram-after-button-tip", keys = key)
+                            });
+                        // Le réglage (le même que la case de la section Réglages) ; sur un
+                        // développement, le rendu montré.
+                        let color = if self.histogram_after_lit() {
                             crate::marks::accent_bright(ui.visuals())
                         } else if response.hovered() {
                             ui.visuals().strong_text_color()
@@ -25682,7 +25694,7 @@ impl TriApp {
             self.histogram_camera = !self.histogram_camera;
         }
         if toggle_after {
-            self.set_histogram_after_auto(!self.gui.histogram.after_auto);
+            self.toggle_histogram_after();
         }
         if modal.should_close() {
             self.histogram_large = false;
@@ -43845,6 +43857,75 @@ mod tests {
         h.set_size(vec2(width + 300.0, 900.0));
         h.run_steps(3);
         assert!(h.state().rating_wrapped_at.is_none());
+    }
+
+    #[test]
+    fn a_development_has_the_histogram_of_its_render() {
+        // Retour du 07/12/2026 : sur un développement, l'histogramme restait celui du
+        // capteur ; c'est celui du rendu (le saturé du capteur reste à côté).
+        use tri::develop::Engine;
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        h.state_mut().developers = fake_darktable();
+        let file = h.state().files[0].clone();
+        let name = file.path.file_name().unwrap().to_string_lossy().to_string();
+        std::fs::write(
+            file.path.with_file_name(format!("{name}.xmp")),
+            r#"<rdf:Description darktable:history_end="3"/>"#,
+        )
+        .unwrap();
+        {
+            let engine = h.state().engine.as_ref().unwrap();
+            let white = tri::bitmap::Bitmap {
+                width: 8,
+                height: 6,
+                data: vec![255; 8 * 6 * 3],
+            };
+            let key =
+                preview::key(&file, Level::Developed(Engine::Darktable), &engine.preview).unwrap();
+            engine.cache.put(&key, &white).unwrap();
+        }
+        press(&mut h, Key::Enter, Modifiers::NONE);
+        run_until(&mut h, |app| app.exposures.contains(&file.path));
+        let real = h.state_mut().shown_exposure(0).unwrap();
+        assert!(real.1.is_none(), "le rendu boîtier : les données réelles");
+        press(&mut h, Key::R, Modifiers::NONE);
+        run_until(&mut h, |app| app.shows_development(app.selected));
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let (render, sensor) = loop {
+            if let Some((e, Some(sensor))) = h.state_mut().shown_exposure(0) {
+                break (e, sensor);
+            }
+            assert!(Instant::now() < deadline, "rendu jamais mesuré");
+            h.run_steps(1);
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert!(render.over_fraction() > 0.99, "le rendu blanc est saturé");
+        assert!(Arc::ptr_eq(&sensor, &real.0), "le capteur à côté");
+        assert!(
+            h.state().histogram_after_lit(),
+            "le bouton « après » allumé"
+        );
+        // Le bouton « après » (et `e`) : les données du capteur, puis le rendu ; le
+        // réglage `after_auto` n'y change pas.
+        let ctx = h.ctx.clone();
+        h.state_mut().perform(&ctx, Action::HistogramAfter);
+        let (shown, beside) = h.state_mut().shown_exposure(0).unwrap();
+        assert!(
+            Arc::ptr_eq(&shown, &real.0) && beside.is_none(),
+            "le capteur"
+        );
+        assert!(!h.state().histogram_after_lit());
+        assert!(!h.state().gui.histogram.after_auto);
+        h.state_mut().perform(&ctx, Action::HistogramAfter);
+        assert!(
+            h.state_mut().shown_exposure(0).unwrap().1.is_some(),
+            "le rendu"
+        );
+        // Un autre rendu : les données réelles.
+        h.state_mut().source = Source::Raw;
+        run_until(&mut h, |app| !app.shows_development(0));
+        assert!(h.state_mut().shown_exposure(0).unwrap().1.is_none());
     }
 
     #[test]
