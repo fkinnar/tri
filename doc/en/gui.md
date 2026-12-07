@@ -1305,7 +1305,10 @@ system one ("cold" measurements, experiments).
       histogram stayed the sensor's): the histogram, percentages and table are **always**
       the render's, measured the same way, whatever `after_auto`; "development render" is
       written at the top, the sensor's saturated percentage stays beside it. Nothing while
-      the measurement runs (never the sensor's meanwhile).
+      the measurement runs (never the sensor's meanwhile). The "after" button and `e`
+      switch it to the sensor data and back (for the session, leaving `after_auto` alone;
+      the user's choice: the button did not "see" a development from another program);
+      lit while the render is shown.
     - **How it is measured** (`app/after.rs`): the preview shown is adjusted as on screen
       and reduced to `[gui.histogram] after_side` (1280 px), then measured
       (`Exposure::from_bitmap`), in a background thread, never on the UI thread. In full

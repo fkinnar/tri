@@ -1396,7 +1396,11 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
       l'histogramme restait celui du capteur) : l'histogramme, les pourcentages et le
       tableau sont **toujours** ceux du rendu, mesuré de la même façon, quel que soit
       `after_auto` ; « rendu du développement » est écrit en haut, le saturé du capteur
-      reste à côté. Rien en attendant la mesure (jamais le capteur entre-temps).
+      reste à côté. Rien en attendant la mesure (jamais le capteur entre-temps). Le
+      bouton « après » et `e` y basculent vers les données du capteur, et retour (pour la
+      session, sans toucher à `after_auto` ; choix de l'utilisateur : le bouton ne
+      « voyait » pas un développement d'un autre logiciel) ; allumé quand le rendu est
+      montré.
     - **Comment c'est mesuré** (`app/after.rs`) : l'aperçu affiché est réglé comme à
       l'écran, réduit à `[gui.histogram] after_side` (1280 px), puis mesuré
       (`Exposure::from_bitmap`), dans un fil en arrière-plan, jamais sur celui de

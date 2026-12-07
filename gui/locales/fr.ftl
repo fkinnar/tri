@@ -629,6 +629,7 @@ histogram-camera-button-tip = Courbe du JPEG boîtier : afficher / masquer ({ $k
 histogram-after-button-tip = Données réelles / image après les réglages ({ $keys }) : histogramme, pourcentages et zones
 histogram-after-label = après réglages
 histogram-development-label = rendu du développement
+histogram-development-button-tip = Rendu du développement / données du capteur ({ $keys }) : histogramme et pourcentages
 histogram-after-sensor = capteur : { $percent } saturés
 histogram-computing = histogramme en cours de calcul
 panel-name = Nom

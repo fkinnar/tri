@@ -629,6 +629,7 @@ histogram-camera-button-tip = Camera JPEG curve: show / hide ({ $keys })
 histogram-after-button-tip = Real data / image after the adjustments ({ $keys }): histogram, percentages and areas
 histogram-after-label = after adjustments
 histogram-development-label = development render
+histogram-development-button-tip = Development render / sensor data ({ $keys }): histogram and percentages
 histogram-after-sensor = sensor: { $percent } saturated
 histogram-computing = histogram being computed
 panel-name = Name

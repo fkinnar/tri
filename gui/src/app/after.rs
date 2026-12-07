@@ -13,7 +13,8 @@
 //! - Un **développement** à l'écran (darktable…, retour du 07/12/2026) : l'histogramme
 //!   est toujours celui du rendu, mesuré de la même façon (le capteur ne dit plus ce
 //!   que montre un rendu retouché) ; rien en attendant la mesure, jamais celui du
-//!   capteur entre-temps.
+//!   capteur entre-temps. Le bouton « après » (et `e`) y bascule vers les données du
+//!   capteur, et retour (pour la session).
 //! - Les badges de la grille restent sur les données réelles, sauf
 //!   `[gui.histogram] badges_follow_adjustments` : décalage de l'analyse réelle, sans
 //!   repasser sur les pixels.
@@ -76,6 +77,26 @@ impl TriApp {
             && matches!(self.last_shown.1, Some(Level::Developed(_)))
     }
 
+    /// Bouton « après » du grand histogramme (et `e`) : sur un développement affiché, rendu
+    /// ou données du capteur (pour la session) ; ailleurs, le réglage `after_auto`.
+    pub(super) fn toggle_histogram_after(&mut self) {
+        if self.shows_development(self.selected) {
+            self.development_sensor = !self.development_sensor;
+        } else {
+            self.set_histogram_after_auto(!self.gui.histogram.after_auto);
+        }
+    }
+
+    /// Vrai si le bouton « après » est allumé : le rendu d'un développement affiché, sinon
+    /// le réglage `after_auto`.
+    pub(super) fn histogram_after_lit(&self) -> bool {
+        if self.shows_development(self.selected) {
+            !self.development_sensor
+        } else {
+            self.gui.histogram.after_auto
+        }
+    }
+
     /// Exposition à montrer pour l'image `index` : l'« après » si elle est demandée et
     /// prête, avec alors l'exposition réelle à côté (capteur) ; sinon la réelle. Un
     /// développement affiché : toujours la mesure de son rendu, `None` en l'attendant.
@@ -86,6 +107,9 @@ impl TriApp {
         let real = self.exposure_of(index)?;
         let path = self.files.get(index)?.path.clone();
         if self.shows_development(index) {
+            if self.development_sensor {
+                return Some((real, None));
+            }
             return Some((self.after_exposure_of(index)?, Some(real)));
         }
         if !self.histogram_shows_after(&path) {
