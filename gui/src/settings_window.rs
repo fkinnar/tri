@@ -410,11 +410,9 @@ pub fn setting_tool(section: &str, key: &str) -> Option<Tool> {
         ("gui.grid", "stacks" | "stacks_wait_ms" | "stacks_overlay_from")
         | ("gui.view", "stack_enter") => Some(Tool::Stacks),
         ("gui.metadata", "histogram" | "histogram_height" | "histogram_stale_ms")
-        | (
-            "gui.colors",
-            "clip_over" | "clip_red" | "clip_green" | "clip_blue" | "clip_under" | "analysis_over"
-            | "analysis_under",
-        ) => Some(Tool::Exposure),
+        | ("gui.colors", "clip_over" | "clip_under" | "analysis_over" | "analysis_under") => {
+            Some(Tool::Exposure)
+        }
         _ => None,
     })
 }

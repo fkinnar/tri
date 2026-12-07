@@ -1775,14 +1775,11 @@ large = 0.7
 # EV shown on the EV scale: 0 = useful range of the image (~13.9 EV for a 14-bit RAW,
 # ~11.7 for a JPEG, sRGB values converted to linear light); positive: a cap.
 ev_shown = 0.0
-# Clipped highlights and shadows overlaid on the image.
+# Analysis photo in full screen at startup.
 #
-# Saturated and crushed zones overlaid on the image at startup (<core.view.clipping>), and their
-# opacity. Saturated zones coloured per channel (clip_red / clip_green / clip_blue, mixed
-# if two channels, clip_over if all three); false: clip_over for any saturation.
+# Analysis photo in full screen at startup (<core.view.clipping>): the photo in grey, saturated
+# and crushed in analysis_over / analysis_under ([gui.colors]).
 clipping = false
-clipping_opacity = 0.7
-clipping_channels = true
 # Grid badges: share of saturated / crushed pixels (most affected channel, 0 to 1)
 # beyond which a thumbnail is flagged.
 badge_over = 0.005
@@ -1963,12 +1960,9 @@ hist_luminance = "#c8c8c8"
 # Histogram of a RAW: curve of the camera JPEG ([gui.histogram] camera_jpeg).
 hist_camera = "#808080"
 clip_over = "#ff28ff"
-clip_red = "#ff3232"
-clip_green = "#32e632"
-clip_blue = "#3278ff"
 clip_under = "#00d2ff"
-# Analysis image of the large histogram (in grey): saturated, crushed; colours that
-# stand out against grey.
+# Analysis photo (large histogram, and full size with <core.view.clipping>), in grey:
+# saturated, crushed; colours that stand out against grey.
 analysis_over = "#ffdc00"
 analysis_under = "#286eff"
 

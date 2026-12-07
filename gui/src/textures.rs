@@ -95,6 +95,7 @@ impl<K: Eq + Hash + Clone, V> Lru<K, V> {
     }
 
     /// Vide le cache (réglages des couleurs changés : textures à refaire).
+    #[cfg(test)]
     pub fn clear(&mut self) {
         self.entries.clear();
     }
