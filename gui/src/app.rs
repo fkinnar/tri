@@ -22022,10 +22022,10 @@ impl TriApp {
                     loupe_target = Some((index, image_rect.intersect(rect)));
                 }
                 painter.image(texture.id(), image_rect, uv, Color32::WHITE);
-                // Photo d'analyse en grand (`w`) à la place de la photo, quand elle est prête.
+                // Photo d'analyse en grand (`w`) à la place de la photo, quand elle est prête
+                // (un développé : celle du rendu, 07/12/2026).
                 let sensor = !matches!(shown, Some(Level::Developed(_)));
                 if self.clipping
-                    && sensor
                     && let Some(level) = self.analysis_level(index, &file)
                 {
                     let (analysis, computing) = self.analysis_view(&ctx, &file, index, level);
@@ -22997,10 +22997,8 @@ impl TriApp {
                 self.zoom_input(&ctx, &response, view_rect, rect, px);
             }
             // Photo d'analyse en grand (`w`, 07/12/2026) à la place de la photo (aussi
-            // zoomée : étirée). Pas sur le développé : recadré, il ne correspond plus au
-            // capteur.
+            // zoomée : étirée). Un développé : celle du rendu, analysé lui-même.
             if self.clipping
-                && !matches!(shown, Some(Level::Developed(_)))
                 && let Some(level) = self.analysis_level(index, &file)
             {
                 let (texture, computing) = self.analysis_view(&ctx, &file, index, level);
@@ -24533,7 +24531,15 @@ impl TriApp {
 
     /// Image d'analyse du grand histogramme pour l'image `index` et le canal choisi
     /// ([`histogram::analysis_image`]) : vignette en gris, zones du masque d'exposition.
+    /// Un développement affiché en plein écran : la photo d'analyse du rendu, la même
+    /// que celle de `w` (retour du 07/12/2026 : celle du capteur restait).
     fn analysis_texture(&mut self, ctx: &egui::Context, index: usize) -> Option<TextureHandle> {
+        let file = self.files.get(index)?.clone();
+        if self.mode == Mode::View
+            && let Some(level @ Level::Developed(_)) = self.analysis_level(index, &file)
+        {
+            return self.analysis_view(ctx, &file, index, level).0;
+        }
         let file = self.files.get(index)?;
         let key = (file.path.clone(), self.histogram_channel);
         if let Some((k, t)) = &self.analysis_texture
@@ -27362,9 +27368,12 @@ impl TriApp {
                 }
                 // Ce qui ne s'applique pas à la photo : grisé (développé recadré pour les
                 // zones, pas de collimateur connu).
-                let (analysable, has_focus) = match &file {
+                let (analysable, has_focus, of_render) = match &file {
                     Some(f) if self.mode == Mode::View => {
-                        let analysable = self.analysis_level(self.selected, f).is_some();
+                        let level = self.analysis_level(self.selected, f);
+                        let analysable = level.is_some();
+                        // Un développement : sa photo d'analyse est celle du rendu.
+                        let of_render = matches!(level, Some(Level::Developed(_)));
                         let ctx = ui.ctx().clone();
                         let focus = self
                             .meta
@@ -27372,9 +27381,9 @@ impl TriApp {
                             .get(f)
                             .and_then(|read| read.as_ref().ok())
                             .is_some_and(|m| m.focus_point.is_some());
-                        (analysable, focus)
+                        (analysable, focus, of_render)
                     }
-                    _ => (false, false),
+                    _ => (false, false, false),
                 };
                 // Développer dans darktable (si darktable est là), à côté du 1:1.
                 if self.mode == Mode::View && !self.developers.is_empty() {
@@ -27439,6 +27448,10 @@ impl TriApp {
                             format!("{name} ({})", keys.join(" / "))
                         };
                         (name, tip)
+                    } else if action == Action::ToggleClipping && of_render {
+                        let tip =
+                            format!("{}\n{}", self.action_tip(action), t!("clipping-of-render"));
+                        (action.label(), tip)
                     } else {
                         (action.label(), self.action_tip(action))
                     };
@@ -43822,6 +43835,59 @@ mod tests {
         act(&mut h, Action::TogglePeaking);
         act(&mut h, Action::TogglePeaking);
         assert_eq!(state(&h), (false, false), "éteinte");
+    }
+
+    #[test]
+    fn a_development_has_its_analysis_photo() {
+        // Retour du 07/12/2026 : `w` restait grisé sur un développement darktable ; sa
+        // photo d'analyse est celle du rendu.
+        use tri::develop::Engine;
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        h.state_mut().developers = fake_darktable();
+        let file = h.state().files[0].clone();
+        let name = file.path.file_name().unwrap().to_string_lossy().to_string();
+        std::fs::write(
+            file.path.with_file_name(format!("{name}.xmp")),
+            r#"<rdf:Description darktable:history_end="3"/>"#,
+        )
+        .unwrap();
+        {
+            let engine = h.state().engine.as_ref().unwrap();
+            let white = tri::bitmap::Bitmap {
+                width: 8,
+                height: 6,
+                data: vec![255; 8 * 6 * 3],
+            };
+            let key =
+                preview::key(&file, Level::Developed(Engine::Darktable), &engine.preview).unwrap();
+            engine.cache.put(&key, &white).unwrap();
+        }
+        press(&mut h, Key::Enter, Modifiers::NONE);
+        press(&mut h, Key::R, Modifiers::NONE);
+        assert_eq!(h.state().source, Source::Developed);
+        let level = Some(Level::Developed(Engine::Darktable));
+        run_until(&mut h, |app| {
+            let f = app.files[app.selected].clone();
+            app.analysis_level(app.selected, &f) == level
+        });
+        press(&mut h, Key::W, Modifiers::NONE);
+        assert!(h.state().clipping);
+        run_until(&mut h, |app| {
+            app.analysis_views
+                .iter()
+                .any(|(k, _)| k.0 == file.path && Some(k.1) == level)
+        });
+        // Le grand histogramme montre la même photo d'analyse (celle du rendu).
+        let ctx = h.ctx.clone();
+        let app = h.state_mut();
+        let large = app.analysis_texture(&ctx, app.selected).map(|t| t.id());
+        let view = app
+            .analysis_views
+            .iter()
+            .find(|(k, _)| k.0 == file.path && Some(k.1) == level)
+            .map(|(_, t)| t.id());
+        assert!(large.is_some() && large == view, "la même que celle de w");
     }
 
     #[test]

@@ -235,8 +235,7 @@ system one ("cold" measurements, experiments).
   display mode — analysis photo (`w`), sharpness map (`p`; framed when shown alone),
   focus point (`a`), overlay (`o`) — in the accent colour while the mode is on, clickable
   like the bar's other switches. Always there (bars never move): darker grey when the mode
-  does not apply to the photo (a development for the analysis photo, no known focus
-  point). The sharpness map's strictness slider takes the room left next to the ratings
+  does not apply to the photo (no known focus point). The sharpness map's strictness slider takes the room left next to the ratings
   (feedback of 2026-12-07: it wrapped the bar onto a second row): without its triangle,
   then shorter, otherwise absent (the keyboard and the filter bar remain).
 - **Blurry photos** (2026-10-17, engine: score from `tri::sharpness`, see `sharpness.md`):
@@ -643,8 +642,8 @@ system one ("cold" measurements, experiments).
   opens in Darktable through the right click "Open in Darktable" or `d` in the folder
   panel, 2026-10-28): `Shift+B` or the aperture
   button starts the render (a few seconds, kept in cache); only afterwards does `b` go
-  from the camera render to the RAW render then to the developed image; focus point and
-  zones hidden on the developed image.
+  from the camera render to the RAW render then to the developed image; focus point
+  hidden on the developed image; the analysis photo there is the render's.
   **Resolution** in the info line (2026-10-21, `TriApp::shown_resolution`): that of the
   image at 100 % in the displayed source (loaded 1:1, otherwise metadata dimensions;
   camera render: `Metadata::embedded_size`, read from the embedded JPEG's header); for a
@@ -1327,8 +1326,12 @@ system one ("cold" measurements, experiments).
     chosen channel (`<leader> i c`). Replaced on 2026-12-07 the coloured zones laid over
     the photo (the user's idea: with no zone, `w` seemed to do nothing; the photo turning
     grey shows that the mode changed). Taken from the fitted view's preview, adjustments
-    included, computed in the background one at a time (`gui/src/app/analysis.rs`); never
-    on a development (cropped, it no longer matches the sensor). The old keys
+    included, computed in the background one at a time (`gui/src/app/analysis.rs`). On a
+    development (darktable…), the sensor analysis no longer matches (crop, changed tones):
+    the analysis photo is the **render's**, its own saturated or crushed pixels
+    (`Exposure::from_bitmap`, the user's idea of 2026-12-07: "does my development clip?");
+    the indicator's tip says so, and the large histogram shows the same one (its curve
+    stays the sensor's). The old keys
     (`clipping_opacity`, `clipping_channels`, `clip_red` / `clip_green` / `clip_blue`)
     are still accepted, with no effect;
   - **badges** in the grid: half-white half-black triangle at the top left of the

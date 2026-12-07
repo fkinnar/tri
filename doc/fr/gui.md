@@ -249,8 +249,7 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   netteté (`p` ; encadrée quand elle est seule), collimateur (`a`), superposition (`o`) —
   à l'accent quand le mode est actif, cliquable comme les autres interrupteurs de la
   barre. Toujours là (les barres ne bougent pas) : gris plus sombre quand le mode ne
-  s'applique pas à la photo (un développé pour la photo d'analyse, pas de collimateur
-  connu). Le curseur de sévérité de la carte de netteté prend la place qui reste à côté
+  s'applique pas à la photo (pas de collimateur connu). Le curseur de sévérité de la carte de netteté prend la place qui reste à côté
   des notes (retour du 07/12/2026 : il faisait passer la barre à la ligne) : sans son
   triangle, puis plus court, sinon absent (le clavier et la barre des filtres
   restent).
@@ -669,7 +668,7 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   lui-même s'ouvre dans Darktable par le clic droit « Ouvrir dans Darktable » ou `d` dans
   le panneau des dossiers, 28/10/2026) : `Maj+B` ou le bouton
   diaphragme lance le rendu (quelques secondes, gardé en cache) ; ensuite seulement, `b`
-  passe du rendu boîtier au rendu RAW puis au développé ; collimateur et zones masqués sur le développé.
+  passe du rendu boîtier au rendu RAW puis au développé ; collimateur masqué sur le développé ; la photo d'analyse y est celle du rendu.
   **Résolution** dans la ligne d'information (21/10/2026, `TriApp::shown_resolution`) :
   celle de l'image à 100 % dans la source affichée (1:1 chargé, sinon dimensions des
   métadonnées ; rendu boîtier : `Metadata::embedded_size`, lue dans l'en-tête du JPEG
@@ -1420,8 +1419,12 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
     canal choisi (`<leader> i c`). Remplace le 07/12/2026 les zones colorées posées sur la
     photo (idée de l'utilisateur : sans zone, `w` semblait ne rien faire ; la photo qui
     passe en gris montre que le mode a changé). Tirée de l'aperçu de la vue ajustée, réglages
-    compris, calculée en fond une à la fois (`gui/src/app/analysis.rs`) ; jamais sur un
-    développé (recadré, il ne correspond plus au capteur). Les anciennes clés
+    compris, calculée en fond une à la fois (`gui/src/app/analysis.rs`). Sur un développé
+    (darktable…), l'analyse du capteur ne correspond plus (recadrage, tons changés) : la
+    photo d'analyse est celle du **rendu**, ses propres pixels saturés ou bouchés
+    (`Exposure::from_bitmap`, idée de l'utilisateur du 07/12/2026 : « est-ce que mon
+    développement brûle ? ») ; la bulle du témoin le dit, et le grand histogramme montre
+    la même (sa courbe reste celle du capteur). Les anciennes clés
     (`clipping_opacity`, `clipping_channels`, `clip_red` / `clip_green` / `clip_blue`)
     restent acceptées, sans effet ;
   - **badges** dans la grille : triangle mi-blanc mi-noir en haut à gauche de la vignette
