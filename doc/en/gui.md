@@ -236,7 +236,9 @@ system one ("cold" measurements, experiments).
   focus point (`a`), overlay (`o`) — in the accent colour while the mode is on, clickable
   like the bar's other switches. Always there (bars never move): darker grey when the mode
   does not apply to the photo (a development for the analysis photo, no known focus
-  point).
+  point). The sharpness map's strictness slider takes the room left next to the ratings
+  (feedback of 2026-12-07: it wrapped the bar onto a second row): without its triangle,
+  then shorter, otherwise absent (the keyboard and the filter bar remain).
 - **Blurry photos** (2026-10-17, engine: score from `tri::sharpness`, see `sharpness.md`):
   drop (outline) under the thumbnail (the word "blurry" until 2026-10-21), "Sharpness" row in the metadata panel, filters
   "without blurry" (`f b`), inverted for blurry only (`f i`); judgement relative to the folder's

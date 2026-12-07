@@ -27483,12 +27483,31 @@ impl TriApp {
                 }
                 // Carte de netteté affichée : son curseur de sévérité (le même que celui de
                 // la barre des filtres), précédé du triangle de netteté (posés de droite à
-                // gauche).
+                // gauche). Dans la place qui reste à côté des notes (retour du 07/12/2026 :
+                // avec les témoins des modes, il faisait passer la barre à la ligne) :
+                // sans le triangle, puis plus court, sinon absent (le clavier et la
+                // barre des filtres restent).
                 if self.mode == Mode::View && self.peaking {
-                    ui.separator();
-                    self.blur_slider(ui, self.gui.grid.blur_slider, None);
-                    let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
-                    marks::sharp_triangle(ui.painter(), rect, Color32::from(colors.blur_drop));
+                    let spacing = ui.spacing().item_spacing.x;
+                    let room = ui.available_width() - self.gui.dialogs.spacing - 2.0 * spacing;
+                    let full = self.gui.grid.blur_slider;
+                    let shortest = (3.0 * ui.spacing().interact_size.y).min(full);
+                    let triangle = size + spacing;
+                    if room >= shortest {
+                        ui.separator();
+                        let with_triangle = room >= full + triangle;
+                        let width = if with_triangle { full } else { room.min(full) };
+                        self.blur_slider(ui, width, None);
+                        if with_triangle {
+                            let (rect, _) =
+                                ui.allocate_exact_size(vec2(size, size), Sense::hover());
+                            marks::sharp_triangle(
+                                ui.painter(),
+                                rect,
+                                Color32::from(colors.blur_drop),
+                            );
+                        }
+                    }
                 }
                 self.rating_tail = right - ui.min_rect().left();
             });
@@ -43736,6 +43755,41 @@ mod tests {
         act(&mut h, Action::TogglePeaking);
         act(&mut h, Action::TogglePeaking);
         assert_eq!(state(&h), (false, false), "éteinte");
+    }
+
+    #[test]
+    fn the_sharpness_slider_never_wraps_the_full_screen_bar() {
+        // Retour du 07/12/2026 : avec les témoins des modes, le curseur de la carte de
+        // netteté faisait passer la barre à la ligne ; il prend la place qui reste.
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        press(&mut h, Key::Enter, Modifiers::NONE);
+        h.state_mut().rating_bar = true;
+        h.state_mut().peaking = false;
+        h.run_steps(3);
+        // La fenêtre la plus étroite où la barre tient sur une ligne sans la carte.
+        let mut width = 1600.0;
+        loop {
+            h.set_size(vec2(width - 10.0, 900.0));
+            h.run_steps(3);
+            if h.state().rating_wrapped_at.is_some() {
+                break;
+            }
+            width -= 10.0;
+        }
+        h.set_size(vec2(width, 900.0));
+        h.run_steps(3);
+        assert!(h.state().rating_wrapped_at.is_none());
+        h.state_mut().peaking = true;
+        h.run_steps(3);
+        assert!(
+            h.state().rating_wrapped_at.is_none(),
+            "carte allumée : une ligne"
+        );
+        // Large : le curseur entier, avec son triangle.
+        h.set_size(vec2(width + 300.0, 900.0));
+        h.run_steps(3);
+        assert!(h.state().rating_wrapped_at.is_none());
     }
 
     #[test]

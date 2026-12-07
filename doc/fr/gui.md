@@ -250,7 +250,10 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   à l'accent quand le mode est actif, cliquable comme les autres interrupteurs de la
   barre. Toujours là (les barres ne bougent pas) : gris plus sombre quand le mode ne
   s'applique pas à la photo (un développé pour la photo d'analyse, pas de collimateur
-  connu).
+  connu). Le curseur de sévérité de la carte de netteté prend la place qui reste à côté
+  des notes (retour du 07/12/2026 : il faisait passer la barre à la ligne) : sans son
+  triangle, puis plus court, sinon absent (le clavier et la barre des filtres
+  restent).
 - **Photos floues** (17/10/2026, moteur : score de `tri::sharpness`, voir `sharpness.md`) :
   goutte (contour) sous la vignette (mot « floue » jusqu'au 21/10/2026), ligne « Netteté » du panneau des métadonnées, filtres
   « sans les floues » (`f b`), inversé pour les floues seulement (`f i`) ; jugement relatif à la médiane du dossier. Les barres de
