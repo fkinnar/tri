@@ -24525,7 +24525,15 @@ impl TriApp {
 
     /// Image d'analyse du grand histogramme pour l'image `index` et le canal choisi
     /// ([`histogram::analysis_image`]) : vignette en gris, zones du masque d'exposition.
+    /// Un développement affiché en plein écran : la photo d'analyse du rendu, la même
+    /// que celle de `w` (retour du 07/12/2026 : celle du capteur restait).
     fn analysis_texture(&mut self, ctx: &egui::Context, index: usize) -> Option<TextureHandle> {
+        let file = self.files.get(index)?.clone();
+        if self.mode == Mode::View
+            && let Some(level @ Level::Developed(_)) = self.analysis_level(index, &file)
+        {
+            return self.analysis_view(ctx, &file, index, level).0;
+        }
         let file = self.files.get(index)?;
         let key = (file.path.clone(), self.histogram_channel);
         if let Some((k, t)) = &self.analysis_texture
@@ -43858,6 +43866,16 @@ mod tests {
                 .iter()
                 .any(|(k, _)| k.0 == file.path && Some(k.1) == level)
         });
+        // Le grand histogramme montre la même photo d'analyse (celle du rendu).
+        let ctx = h.ctx.clone();
+        let app = h.state_mut();
+        let large = app.analysis_texture(&ctx, app.selected).map(|t| t.id());
+        let view = app
+            .analysis_views
+            .iter()
+            .find(|(k, _)| k.0 == file.path && Some(k.1) == level)
+            .map(|(_, t)| t.id());
+        assert!(large.is_some() && large == view, "la même que celle de w");
     }
 
     #[test]

@@ -1414,7 +1414,8 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
     (darktable…), l'analyse du capteur ne correspond plus (recadrage, tons changés) : la
     photo d'analyse est celle du **rendu**, ses propres pixels saturés ou bouchés
     (`Exposure::from_bitmap`, idée de l'utilisateur du 07/12/2026 : « est-ce que mon
-    développement brûle ? ») ; la bulle du témoin le dit. Les anciennes clés
+    développement brûle ? ») ; la bulle du témoin le dit, et le grand histogramme montre
+    la même (sa courbe reste celle du capteur). Les anciennes clés
     (`clipping_opacity`, `clipping_channels`, `clip_red` / `clip_green` / `clip_blue`)
     restent acceptées, sans effet ;
   - **badges** dans la grille : triangle mi-blanc mi-noir en haut à gauche de la vignette

@@ -1322,7 +1322,8 @@ system one ("cold" measurements, experiments).
     development (darktable…), the sensor analysis no longer matches (crop, changed tones):
     the analysis photo is the **render's**, its own saturated or crushed pixels
     (`Exposure::from_bitmap`, the user's idea of 2026-12-07: "does my development clip?");
-    the indicator's tip says so. The old keys
+    the indicator's tip says so, and the large histogram shows the same one (its curve
+    stays the sensor's). The old keys
     (`clipping_opacity`, `clipping_channels`, `clip_red` / `clip_green` / `clip_blue`)
     are still accepted, with no effect;
   - **badges** in the grid: half-white half-black triangle at the top left of the
