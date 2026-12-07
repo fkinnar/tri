@@ -1165,6 +1165,10 @@ pub struct TriApp {
     /// y va, même si la boîte a été fermée ou la copie faite en arrière-plan (issue
     /// n° 37). Oublié si on referme sans décharger la boîte ouverte pour la carte suivante.
     last_offload: Option<(PathBuf, tri::offload::OffloadSettings)>,
+    /// Cartes arrivées après un déchargement, en cours d'inventaire : la boîte de la
+    /// carte suivante ne s'ouvre que si elles ont du nouveau pour la séance (retour du
+    /// 07/12/2026 : la carte éjectée, remontée par le système, rouvrait la boîte).
+    card_probes: Vec<(PathBuf, Receiver<bool>)>,
     /// Dernier dossier du lancement précédent, disparu depuis (disque débranché, issue
     /// n° 66) : dit au centre, et rouvert s'il revient tant qu'aucun autre n'a été ouvert.
     missing_last: Option<PathBuf>,
@@ -2982,6 +2986,7 @@ impl TriApp {
             session_previews: Vec::new(),
             offloaded: None,
             last_offload: None,
+            card_probes: Vec::new(),
             missing_last,
             start_dir: None,
             start_select: None,
@@ -9655,6 +9660,7 @@ impl TriApp {
         {
             self.set_volumes(ctx, places);
         }
+        self.poll_card_probes(ctx);
     }
 
     /// Nouvelle liste des volumes (disque branché ou débranché) : panneau, carte suivante
@@ -9685,35 +9691,7 @@ impl TriApp {
             self.start_roots_walk(disks);
         }
         for card in arrived {
-            match &mut self.offload {
-                Some(dialog) => {
-                    if dialog.next_card(card, ctx) {
-                        self.attach_previews();
-                        break;
-                    }
-                }
-                // Boîte fermée, ou copie faite en arrière-plan : la boîte s'ouvre sur la
-                // carte (une carte d'appareil seulement, avec son DCIM), vers la séance.
-                None => {
-                    if let Some((session, settings)) = &self.last_offload
-                        && card.join("DCIM").is_dir()
-                        && self.ejecting.is_none()
-                    {
-                        let at = CENTRED;
-                        let mut dialog = OffloadDialog::new(
-                            card,
-                            at,
-                            settings.clone(),
-                            self.settings.data_dir(),
-                            ctx,
-                        );
-                        dialog.propose_session(&session.clone());
-                        self.offload = Some(dialog);
-                        self.attach_previews();
-                        break;
-                    }
-                }
-            }
+            self.probe_card(ctx, card);
         }
         self.reopen_missing_last();
         // Le disque du dossier ouvert revient (débranché sans éjection pendant les
@@ -9732,6 +9710,83 @@ impl TriApp {
             self.reload_folder(selected);
             self.notice = Some((t!("volume-back"), false));
         }
+    }
+
+    /// Carte arrivée après un déchargement (issue n° 37) : inventoriée en fond, la boîte
+    /// de la carte suivante ne s'ouvre que si elle a du nouveau pour la séance
+    /// ([`tri::offload::has_news`]) ; sans déchargement avant, rien à proposer.
+    fn probe_card(&mut self, ctx: &egui::Context, card: PathBuf) {
+        let Some((session, settings)) = self.last_offload.clone() else {
+            return;
+        };
+        let data = self.settings.data_dir();
+        let (tx, rx) = mpsc::channel();
+        let repaint = ctx.clone();
+        let target = card.clone();
+        std::thread::spawn(move || {
+            let news = tri::offload::History::open_configured(&settings, data.as_deref())
+                .map_or(true, |history| {
+                    tri::offload::has_news(&target, &session, &settings, &history)
+                });
+            let _ = tx.send(news);
+            repaint.request_repaint();
+        });
+        self.card_probes.push((card, rx));
+    }
+
+    /// Inventaires des cartes arrivées ([`TriApp::probe_card`]) : une carte avec du
+    /// nouveau reprend la boîte de déchargement.
+    fn poll_card_probes(&mut self, ctx: &egui::Context) {
+        let mut done = Vec::new();
+        self.card_probes.retain(|(card, rx)| match rx.try_recv() {
+            Ok(news) => {
+                done.push((card.clone(), news));
+                false
+            }
+            Err(mpsc::TryRecvError::Empty) => true,
+            Err(mpsc::TryRecvError::Disconnected) => false,
+        });
+        for (card, news) in done {
+            trace(|| format!("carte arrivée {} : du nouveau {news}", card.display()));
+            if news && self.offer_next_card(ctx, card) {
+                self.card_probes.clear();
+                break;
+            }
+        }
+    }
+
+    /// La boîte de déchargement reprend sur `card` (issue n° 37) ; vrai si elle l'a fait.
+    fn offer_next_card(&mut self, ctx: &egui::Context, card: PathBuf) -> bool {
+        match &mut self.offload {
+            Some(dialog) => {
+                if dialog.next_card(card, ctx) {
+                    self.attach_previews();
+                    return true;
+                }
+            }
+            // Boîte fermée, ou copie faite en arrière-plan : la boîte s'ouvre sur la
+            // carte (une carte d'appareil seulement, avec son DCIM), vers la séance.
+            None => {
+                if let Some((session, settings)) = &self.last_offload
+                    && card.join("DCIM").is_dir()
+                    && self.ejecting.is_none()
+                {
+                    let at = CENTRED;
+                    let mut dialog = OffloadDialog::new(
+                        card,
+                        at,
+                        settings.clone(),
+                        self.settings.data_dir(),
+                        ctx,
+                    );
+                    dialog.propose_session(&session.clone());
+                    self.offload = Some(dialog);
+                    self.attach_previews();
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// Disque du dernier dossier rebranché, aucun autre dossier ouvert entre-temps (sinon,
@@ -52274,7 +52329,11 @@ mod tests {
         // CARTE2 arrive : la boîte repart sur elle, même séance proposée.
         let ctx = h.ctx.clone();
         h.state_mut().set_volumes(&ctx, vec![first, second.clone()]);
-        assert_eq!(h.state().offload.as_ref().unwrap().source(), second.path);
+        // Inventoriée d'abord : la boîte ne repart que si elle a du nouveau.
+        while h.state().offload.as_ref().unwrap().source() != second.path {
+            h.run_steps(1);
+            std::thread::sleep(Duration::from_millis(10));
+        }
         wait_for(&mut h, "1 à copier");
         settle_dialog(&mut h);
         h.get_by_label("Décharger").click();
@@ -52310,6 +52369,14 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(10));
             }
         };
+        let wait_offload = |h: &mut Harness<'_, TriApp>| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while h.state().offload.is_none() {
+                assert!(Instant::now() < deadline, "boîte jamais rouverte");
+                h.run_steps(1);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
         wait_for(&mut h, "1 à copier");
         settle_dialog(&mut h);
         h.get_by_label("Décharger").click();
@@ -52326,25 +52393,46 @@ mod tests {
             .save(path.join("DCIM/B.jpg"))
             .unwrap();
         h.state_mut().set_volumes(&ctx, vec![card.clone()]);
+        wait_offload(&mut h);
         assert_eq!(h.state().offload.as_ref().unwrap().source(), path);
         wait_for(&mut h, "1 à copier");
         settle_dialog(&mut h);
         h.get_by_label("Décharger").click();
         wait_for(&mut h, "1 fichier copié et vérifié");
         assert!(session.join("A.jpg").is_file() && session.join("B.jpg").is_file());
-        // Refermée sans décharger : plus de carte suivante proposée.
         h.get_by_label("Fermer").click();
         h.run_steps(2);
+        // La même carte revenue (remontée par le système après son éjection, retour du
+        // 07/12/2026) : rien de nouveau pour la séance, la boîte reste fermée.
         h.state_mut().set_volumes(&ctx, vec![]);
         h.state_mut().set_volumes(&ctx, vec![card.clone()]);
-        wait_for(&mut h, "0 à copier");
+        while !h.state().card_probes.is_empty() {
+            h.run_steps(1);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(h.state().offload.is_none(), "rien de nouveau");
+        // Refermée sans décharger : plus de carte suivante proposée.
+        image::RgbImage::new(16, 16)
+            .save(path.join("DCIM/C.jpg"))
+            .unwrap();
+        h.state_mut().set_volumes(&ctx, vec![]);
+        h.state_mut().set_volumes(&ctx, vec![card.clone()]);
+        wait_offload(&mut h);
+        wait_for(&mut h, "1 à copier");
         settle_dialog(&mut h);
         h.get_by_label("Annuler").click();
         h.run_steps(2);
         assert!(h.state().offload.is_none());
+        image::RgbImage::new(16, 16)
+            .save(path.join("DCIM/D.jpg"))
+            .unwrap();
         h.state_mut().set_volumes(&ctx, vec![]);
         h.state_mut().set_volumes(&ctx, vec![card]);
-        assert!(h.state().offload.is_none(), "oubliée");
+        h.run_steps(4);
+        assert!(
+            h.state().offload.is_none() && h.state().card_probes.is_empty(),
+            "oubliée"
+        );
     }
 
     #[test]

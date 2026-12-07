@@ -911,11 +911,15 @@ fn eject_once(path: &Path, settings: &PlaceSettings) -> Result<(), String> {
     #[cfg(not(windows))]
     let _ = settings;
     // Support pas monté ([`PlaceKind::Device`]) : il n'y a qu'à couper l'alimentation.
+    // Un lecteur intégré refuse (retour du 07/12/2026 sous Mint) : la carte, démontée,
+    // peut être retirée quand même ; elle disparaît du panneau jusque-là ([`ejected`]).
     if path.starts_with("/dev") {
-        return run(
+        let _ = run(
             "udisksctl",
             &["power-off".as_ref(), "-b".as_ref(), path.as_os_str()],
         );
+        mark_ejected(path);
+        return Ok(());
     }
     match std::env::consts::OS {
         "macos" => run("diskutil", &["eject".as_ref(), path.as_os_str()]),
@@ -925,12 +929,19 @@ fn eject_once(path: &Path, settings: &PlaceSettings) -> Result<(), String> {
             std::time::Duration::from_millis(settings.eject_lock_ms),
         ),
         _ => {
+            // Le périphérique, lu avant : éjecté, il reste listé quand le lecteur ne coupe
+            // pas son alimentation (lecteur intégré), sans plus être monté. Masqué alors,
+            // et jamais remonté d'office (`[places] auto_mount`), jusqu'à son retrait.
+            let mounts = fs::read_to_string("/proc/mounts").unwrap_or_default();
+            let device = device_of(&mounts, path);
             let gio = run("gio", &["mount".as_ref(), "-e".as_ref(), path.as_os_str()]);
             if gio.is_ok() {
+                if let Some(device) = &device {
+                    mark_ejected(Path::new(device));
+                }
                 return gio;
             }
-            let mounts = fs::read_to_string("/proc/mounts").unwrap_or_default();
-            let Some(device) = device_of(&mounts, path) else {
+            let Some(device) = device else {
                 return gio;
             };
             run(
@@ -943,6 +954,7 @@ fn eject_once(path: &Path, settings: &PlaceSettings) -> Result<(), String> {
                 "udisksctl",
                 &["power-off".as_ref(), "-b".as_ref(), device.as_ref()],
             );
+            mark_ejected(Path::new(&device));
             Ok(())
         }
     }
@@ -1122,8 +1134,52 @@ pub fn unmounted_devices() -> Vec<Device> {
         .output()
         .ok()
         .filter(|o| o.status.success())
-        .map(|o| parse_lsblk(&String::from_utf8_lossy(&o.stdout)))
+        .map(|o| {
+            let json = String::from_utf8_lossy(&o.stdout);
+            let mut ejected = EJECTED.lock().unwrap_or_else(|e| e.into_inner());
+            without_ejected(parse_lsblk(&json), &lsblk_paths(&json), &mut ejected)
+        })
         .unwrap_or_default()
+}
+
+/// Supports éjectés par `tri` pendant la session (Linux) et encore branchés : démontés
+/// mais toujours listés quand le lecteur ne coupe pas leur alimentation (lecteur de
+/// cartes intégré). Retour du 07/12/2026 : une carte éjectée restait dans le panneau,
+/// avec une icône d'éjection sans effet, et `[places] auto_mount` la remontait.
+static EJECTED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Retient le support `device` (`/dev/sdb1`) comme éjecté ([`EJECTED`]).
+fn mark_ejected(device: &Path) {
+    let mut ejected = EJECTED.lock().unwrap_or_else(|e| e.into_inner());
+    if !ejected.iter().any(|d| d == device) {
+        ejected.push(device.to_path_buf());
+    }
+}
+
+/// `devices` sans les supports éjectés (`ejected`) ; un support éjecté qui n'est plus
+/// branché (`present` : tous les périphériques listés, montés ou non) est oublié : la
+/// carte retirée puis remise réapparaît.
+fn without_ejected(
+    devices: Vec<Device>,
+    present: &[PathBuf],
+    ejected: &mut Vec<PathBuf>,
+) -> Vec<Device> {
+    ejected.retain(|d| present.contains(d));
+    devices
+        .into_iter()
+        .filter(|d| !ejected.contains(&d.path))
+        .collect()
+}
+
+/// Tous les périphériques de la sortie JSON de `lsblk`, montés ou non.
+fn lsblk_paths(json: &str) -> Vec<PathBuf> {
+    serde_json::from_str::<serde_json::Value>(json)
+        .ok()
+        .and_then(|v| v.get("blockdevices").and_then(|v| v.as_array()).cloned())
+        .into_iter()
+        .flatten()
+        .filter_map(|d| d.get("path").and_then(|p| p.as_str()).map(PathBuf::from))
+        .collect()
 }
 
 /// Systèmes de fichiers qu'on ne monte pas pour y chercher des photos.
@@ -3079,6 +3135,45 @@ mod tests {
             |_| panic!("pas de surveillance"),
         );
         assert!(monitor.thread.is_none());
+    }
+
+    #[test]
+    fn an_ejected_card_is_hidden_until_it_is_removed() {
+        let card = |path: &str| Device {
+            path: PathBuf::from(path),
+            label: None,
+            size: 1,
+        };
+        let mut ejected = vec![PathBuf::from("/dev/mmcblk0p1")];
+        // Éjectée, toujours dans le lecteur : masquée (et donc jamais remontée d'office).
+        let present = [
+            PathBuf::from("/dev/mmcblk0"),
+            PathBuf::from("/dev/mmcblk0p1"),
+        ];
+        let shown = without_ejected(
+            vec![card("/dev/mmcblk0p1"), card("/dev/sdb1")],
+            &present,
+            &mut ejected,
+        );
+        assert_eq!(shown, vec![card("/dev/sdb1")]);
+        // Retirée : oubliée ; remise, elle réapparaît.
+        assert!(
+            without_ejected(Vec::new(), &[PathBuf::from("/dev/mmcblk0")], &mut ejected).is_empty()
+        );
+        assert!(ejected.is_empty());
+        let shown = without_ejected(vec![card("/dev/mmcblk0p1")], &present, &mut ejected);
+        assert_eq!(shown, vec![card("/dev/mmcblk0p1")]);
+    }
+
+    #[test]
+    fn lsblk_paths_lists_mounted_devices_too() {
+        let json = r#"{"blockdevices":[{"path":"/dev/sda","mountpoint":null},
+            {"path":"/dev/sdb1","mountpoint":"/media/fab/CARTE"}]}"#;
+        assert_eq!(
+            lsblk_paths(json),
+            vec![PathBuf::from("/dev/sda"), PathBuf::from("/dev/sdb1")]
+        );
+        assert!(lsblk_paths("pas du JSON").is_empty());
     }
 
     #[test]
