@@ -716,6 +716,24 @@ pub fn already_in(plan: &Plan, settings: &OffloadSettings, destination: &Path) -
         .fold((0, 0), |(n, bytes), item| (n + 1, bytes + item.size))
 }
 
+/// Vrai si la carte `card` a des images à copier qui ne sont pas déjà dans la séance
+/// `session` (même nom, même taille, [`already_in`]) : une carte revenue sans être
+/// retirée (remontée par le système après son éjection) n'a rien de nouveau, la boîte de
+/// la carte suivante (issue n° 37) ne se rouvre pas pour elle. Carte illisible : vrai
+/// (la boîte dira pourquoi).
+pub fn has_news(
+    card: &Path,
+    session: &Path,
+    settings: &OffloadSettings,
+    history: &History,
+) -> bool {
+    let Ok(plan) = plan(card, history) else {
+        return true;
+    };
+    let (present, _) = already_in(&plan, settings, session);
+    plan.to_copy(settings).count() > present
+}
+
 /// Racine des déchargements : celle du dernier déchargement (fichier `offload-root` du
 /// dossier de données `data`), sinon `[offload] destination`. Persistante d'un
 /// déchargement à l'autre (retour du 17/10/2026).

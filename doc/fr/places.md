@@ -74,6 +74,11 @@ macOS et Windows montent tout d'eux-mêmes : rien à ajouter.
 support amovible : `udisksctl mount -b` (Linux ; dossier lu dans sa réponse, « Mounted
 /dev/sdb1 at /media/moi/X-T4 », sinon dans `/proc/mounts`), `diskutil mount` (macOS).
 `eject` d'un support pas monté coupe son alimentation (`udisksctl power-off`).
+Un support éjecté par `tri` qui reste listé (un lecteur de cartes intégré refuse de
+couper l'alimentation : la carte est seulement démontée) est retenu pour la session
+(`EJECTED`) : il disparaît du panneau et n'est jamais remonté d'office, jusqu'à ce qu'il
+ne soit plus listé par `lsblk` (carte retirée ; remise, elle réapparaît). Retour du
+07/12/2026 : il restait affiché, avec une icône d'éjection sans effet.
 `[places] auto_mount` (activé par défaut, choix de l'utilisateur le 26/10/2026) : le `Monitor` monte de lui-même un
 support **qui arrive** (un support démonté exprès ensuite reste démonté).
 

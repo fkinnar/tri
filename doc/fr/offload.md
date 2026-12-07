@@ -117,6 +117,12 @@ ensuite. La nouvelle carte peut être montée **au même chemin** que la précé
 cartes du même boîtier ont le même nom de volume, `/media/…/disk`) : elle vient
 d'apparaître, c'est une autre carte.
 
+Retour du 07/12/2026 (Mint) : une carte éjectée à la fin du déchargement, puis remontée
+par le système sans avoir été retirée, rouvrait la boîte. Une carte qui arrive après un
+déchargement est d'abord inventoriée en fond (`TriApp::probe_card`) : la boîte ne
+s'ouvre que si elle a des images à copier qui ne sont pas déjà dans la séance
+(`offload::has_news`, même nom et même taille, comme `already_in`).
+
 ## Carte de plusieurs séances (25/11/2026, #507)
 
 Une carte peut garder plusieurs séances ; souvent une seule est à décharger.

@@ -110,6 +110,12 @@ The new card may be mounted **at the same path** as the previous one (two cards 
 same camera have the same volume name, `/media/…/disk`): it has just appeared, so it is
 another card.
 
+Feedback of 2026-12-07 (Mint): a card ejected at the end of the offload, then mounted
+again by the system without being removed, reopened the dialog. A card that arrives
+after an offload is first listed in the background (`TriApp::probe_card`): the dialog
+only opens if it has images to copy that are not already in the session
+(`offload::has_news`, same name and same size, as `already_in`).
+
 ## A card of several sessions (2026-11-25, #507)
 
 A card can hold several sessions; often only one is to be offloaded.

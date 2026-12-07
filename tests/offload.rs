@@ -156,6 +156,10 @@ fn a_card_is_copied_flat_verified_and_remembered() {
     // reconnus (contenus comparés).
     assert_eq!(offload::already_in(&again, &settings(), &dst), (3, 22));
     assert_eq!(offload::already_in(&again, &settings(), &other), (0, 0));
+    // La même carte revenue (remontée après son éjection) : rien de nouveau pour la
+    // séance, mais tout pour un autre dossier.
+    assert!(!offload::has_news(&src, &dst, &settings(), &history));
+    assert!(offload::has_news(&src, &other, &settings(), &history));
     let report = offload::run(
         &again,
         &other,
