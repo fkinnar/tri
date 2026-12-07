@@ -85,6 +85,9 @@ pub struct Look {
     /// Un seul canal (0 rouge, 1 vert, 2 bleu) ou la luminance ([`LUMINANCE`]) ;
     /// `None` : les trois canaux.
     pub channel: Option<usize>,
+    /// L'image est un développement : `e` est la mesure de son rendu (« développement »
+    /// écrit en haut, à la place de « après réglages »).
+    pub development: bool,
 }
 
 /// Pastilles de choix du canal, en bas à droite de `rect` (sur la ligne d'indicateurs) :
@@ -248,6 +251,7 @@ pub fn draw(
         scale,
         details,
         channel,
+        development,
     } = look;
     painter.rect_filled(rect, 4.0, Color32::from_black_alpha(190));
     // Indicateurs, mis en page d'abord : sur plusieurs lignes si la place manque, le
@@ -441,12 +445,18 @@ pub fn draw(
     if clipped(e, channel, &e.under) >= settings.indicator_min {
         painter.circle_filled(graph.left_top() + vec2(4.0, 4.0), 4.0, colors.clip_under);
     }
-    // Après réglages : dit en haut à gauche, sous la pastille des bouchés.
+    // Après réglages (ou rendu d'un développement) : dit en haut à gauche, sous la
+    // pastille des bouchés.
     if real.is_some() {
+        let label = if development {
+            t!("histogram-development-label")
+        } else {
+            t!("histogram-after-label")
+        };
         painter.text(
             graph.left_top() + vec2(12.0, 1.0),
             Align2::LEFT_TOP,
-            t!("histogram-after-label"),
+            label,
             FontId::proportional(10.0),
             Color32::from_gray(200),
         );

@@ -18018,6 +18018,7 @@ impl TriApp {
             scale: self.histogram_scale,
             details: false,
             channel: self.histogram_channel,
+            development: self.shows_development(self.selected),
         }
     }
 
@@ -25490,6 +25491,7 @@ impl TriApp {
                             scale: self.histogram_scale,
                             details: true,
                             channel: self.histogram_channel,
+                            development: self.shows_development(self.selected),
                         };
                         histogram::draw(
                             ui.painter(),
@@ -43810,6 +43812,55 @@ mod tests {
         act(&mut h, Action::TogglePeaking);
         act(&mut h, Action::TogglePeaking);
         assert_eq!(state(&h), (false, false), "éteinte");
+    }
+
+    #[test]
+    fn a_development_has_the_histogram_of_its_render() {
+        // Retour du 07/12/2026 : sur un développement, l'histogramme restait celui du
+        // capteur ; c'est celui du rendu (le saturé du capteur reste à côté).
+        use tri::develop::Engine;
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        h.state_mut().developers = fake_darktable();
+        let file = h.state().files[0].clone();
+        let name = file.path.file_name().unwrap().to_string_lossy().to_string();
+        std::fs::write(
+            file.path.with_file_name(format!("{name}.xmp")),
+            r#"<rdf:Description darktable:history_end="3"/>"#,
+        )
+        .unwrap();
+        {
+            let engine = h.state().engine.as_ref().unwrap();
+            let white = tri::bitmap::Bitmap {
+                width: 8,
+                height: 6,
+                data: vec![255; 8 * 6 * 3],
+            };
+            let key =
+                preview::key(&file, Level::Developed(Engine::Darktable), &engine.preview).unwrap();
+            engine.cache.put(&key, &white).unwrap();
+        }
+        press(&mut h, Key::Enter, Modifiers::NONE);
+        run_until(&mut h, |app| app.exposures.contains(&file.path));
+        let real = h.state_mut().shown_exposure(0).unwrap();
+        assert!(real.1.is_none(), "le rendu boîtier : les données réelles");
+        press(&mut h, Key::R, Modifiers::NONE);
+        run_until(&mut h, |app| app.shows_development(app.selected));
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let (render, sensor) = loop {
+            if let Some((e, Some(sensor))) = h.state_mut().shown_exposure(0) {
+                break (e, sensor);
+            }
+            assert!(Instant::now() < deadline, "rendu jamais mesuré");
+            h.run_steps(1);
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert!(render.over_fraction() > 0.99, "le rendu blanc est saturé");
+        assert!(Arc::ptr_eq(&sensor, &real.0), "le capteur à côté");
+        // Un autre rendu : les données réelles.
+        h.state_mut().source = Source::Raw;
+        run_until(&mut h, |app| !app.shows_development(0));
+        assert!(h.state_mut().shown_exposure(0).unwrap().1.is_none());
     }
 
     #[test]

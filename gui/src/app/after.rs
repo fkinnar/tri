@@ -10,6 +10,10 @@
 //!   mesure complète (contraste, noir et blanc compris) suit.
 //! - Le pourcentage saturé du **capteur** reste affiché à côté : ce qu'il a perdu est
 //!   perdu, quel que soit le réglage.
+//! - Un **développement** à l'écran (darktable…, retour du 07/12/2026) : l'histogramme
+//!   est toujours celui du rendu, mesuré de la même façon (le capteur ne dit plus ce
+//!   que montre un rendu retouché) ; rien en attendant la mesure, jamais celui du
+//!   capteur entre-temps.
 //! - Les badges de la grille restent sur les données réelles, sauf
 //!   `[gui.histogram] badges_follow_adjustments` : décalage de l'analyse réelle, sans
 //!   repasser sur les pixels.
@@ -64,14 +68,26 @@ impl TriApp {
                 .is_some_and(|l| !l.is_none())
     }
 
+    /// Vrai si l'image `index` est montrée en plein écran par un développement : son
+    /// histogramme est celui du rendu.
+    pub(super) fn shows_development(&self, index: usize) -> bool {
+        self.mode == Mode::View
+            && self.last_shown.0 == index
+            && matches!(self.last_shown.1, Some(Level::Developed(_)))
+    }
+
     /// Exposition à montrer pour l'image `index` : l'« après » si elle est demandée et
-    /// prête, avec alors l'exposition réelle à côté (capteur) ; sinon la réelle.
+    /// prête, avec alors l'exposition réelle à côté (capteur) ; sinon la réelle. Un
+    /// développement affiché : toujours la mesure de son rendu, `None` en l'attendant.
     pub(super) fn shown_exposure(
         &mut self,
         index: usize,
     ) -> Option<(Arc<Exposure>, Option<Arc<Exposure>>)> {
         let real = self.exposure_of(index)?;
         let path = self.files.get(index)?.path.clone();
+        if self.shows_development(index) {
+            return Some((self.after_exposure_of(index)?, Some(real)));
+        }
         if !self.histogram_shows_after(&path) {
             return Some((real, None));
         }
