@@ -2232,6 +2232,7 @@ filter-bar-count-tip = images affichées / images du dossier
 filter-bar-more = Tri et nombre d'images (la barre manque de place)
 badge-blurry = Jugée floue (score de netteté)
 badge-blurry-view = Jugée floue (score de netteté) ; clic : carte de netteté
+clipping-of-render = Développement : brûlé et bouché du rendu, pas du capteur
 panel-sharpness = Netteté
 panel-sharpness-note = × { $folder } le dossier, × { $neighbours } les voisines
 panel-sharpness-note-stack = × { $folder } le dossier, × { $stack } la pile

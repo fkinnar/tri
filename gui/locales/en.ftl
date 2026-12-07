@@ -2226,6 +2226,7 @@ filter-bar-count-tip = images shown / images in the folder
 filter-bar-more = Sort and number of images (the bar lacks room)
 badge-blurry = Judged blurry (sharpness score)
 badge-blurry-view = Judged blurry (sharpness score); click: sharpness map
+clipping-of-render = Development: clipping of the render, not of the sensor
 panel-sharpness = Sharpness
 panel-sharpness-note = × { $folder } the folder, × { $neighbours } the neighbours
 panel-sharpness-note-stack = × { $folder } the folder, × { $stack } the stack
