@@ -43825,6 +43825,41 @@ mod tests {
     }
 
     #[test]
+    fn the_sharpness_slider_never_wraps_the_full_screen_bar() {
+        // Retour du 07/12/2026 : avec les témoins des modes, le curseur de la carte de
+        // netteté faisait passer la barre à la ligne ; il prend la place qui reste.
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        press(&mut h, Key::Enter, Modifiers::NONE);
+        h.state_mut().rating_bar = true;
+        h.state_mut().peaking = false;
+        h.run_steps(3);
+        // La fenêtre la plus étroite où la barre tient sur une ligne sans la carte.
+        let mut width = 1600.0;
+        loop {
+            h.set_size(vec2(width - 10.0, 900.0));
+            h.run_steps(3);
+            if h.state().rating_wrapped_at.is_some() {
+                break;
+            }
+            width -= 10.0;
+        }
+        h.set_size(vec2(width, 900.0));
+        h.run_steps(3);
+        assert!(h.state().rating_wrapped_at.is_none());
+        h.state_mut().peaking = true;
+        h.run_steps(3);
+        assert!(
+            h.state().rating_wrapped_at.is_none(),
+            "carte allumée : une ligne"
+        );
+        // Large : le curseur entier, avec son triangle.
+        h.set_size(vec2(width + 300.0, 900.0));
+        h.run_steps(3);
+        assert!(h.state().rating_wrapped_at.is_none());
+    }
+
+    #[test]
     fn a_development_has_the_histogram_of_its_render() {
         // Retour du 07/12/2026 : sur un développement, l'histogramme restait celui du
         // capteur ; c'est celui du rendu (le saturé du capteur reste à côté).
@@ -43891,41 +43926,6 @@ mod tests {
         h.state_mut().source = Source::Raw;
         run_until(&mut h, |app| !app.shows_development(0));
         assert!(h.state_mut().shown_exposure(0).unwrap().1.is_none());
-    }
-
-    #[test]
-    fn the_sharpness_slider_never_wraps_the_full_screen_bar() {
-        // Retour du 07/12/2026 : avec les témoins des modes, le curseur de la carte de
-        // netteté faisait passer la barre à la ligne ; il prend la place qui reste.
-        let (mut h, _dir) = harness();
-        h.run_steps(3);
-        press(&mut h, Key::Enter, Modifiers::NONE);
-        h.state_mut().rating_bar = true;
-        h.state_mut().peaking = false;
-        h.run_steps(3);
-        // La fenêtre la plus étroite où la barre tient sur une ligne sans la carte.
-        let mut width = 1600.0;
-        loop {
-            h.set_size(vec2(width - 10.0, 900.0));
-            h.run_steps(3);
-            if h.state().rating_wrapped_at.is_some() {
-                break;
-            }
-            width -= 10.0;
-        }
-        h.set_size(vec2(width, 900.0));
-        h.run_steps(3);
-        assert!(h.state().rating_wrapped_at.is_none());
-        h.state_mut().peaking = true;
-        h.run_steps(3);
-        assert!(
-            h.state().rating_wrapped_at.is_none(),
-            "carte allumée : une ligne"
-        );
-        // Large : le curseur entier, avec son triangle.
-        h.set_size(vec2(width + 300.0, 900.0));
-        h.run_steps(3);
-        assert!(h.state().rating_wrapped_at.is_none());
     }
 
     #[test]
