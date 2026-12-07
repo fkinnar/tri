@@ -109,7 +109,7 @@ impl TriApp {
             match exposure {
                 Some(e) => {
                     self.after_failed.remove(&path);
-                    self.after_masks.remove(&path);
+                    self.analysis_views.retain(|(k, _)| k.0 != path);
                     self.afters.insert(
                         path,
                         After {

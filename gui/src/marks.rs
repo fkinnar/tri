@@ -904,6 +904,62 @@ pub fn bar_icon(painter: &Painter, rect: Rect, action: Action, color: Color32) {
             );
             painter.rect_stroke(frame, 1.0, thin, egui::StrokeKind::Inside);
         }
+        // Photo d'analyse : un cadre coupé en diagonale, « + » en haut, « − » en bas
+        // (l'icône habituelle de l'exposition).
+        Action::ToggleClipping => {
+            let thin = Stroke::new((w * 0.08).max(1.2), color);
+            let frame = Rect::from_min_max(p(0.14, 0.14), p(0.86, 0.86));
+            painter.rect_stroke(frame, 1.0, thin, egui::StrokeKind::Inside);
+            painter.line_segment([p(0.14, 0.86), p(0.86, 0.14)], thin);
+            painter.line_segment([p(0.24, 0.34), p(0.44, 0.34)], thin);
+            painter.line_segment([p(0.34, 0.24), p(0.34, 0.44)], thin);
+            painter.line_segment([p(0.56, 0.66), p(0.76, 0.66)], thin);
+        }
+        // Carte de netteté : un cadre et des contours en dents de scie.
+        Action::TogglePeaking => {
+            let thin = Stroke::new((w * 0.08).max(1.2), color);
+            let frame = Rect::from_min_max(p(0.14, 0.14), p(0.86, 0.86));
+            painter.rect_stroke(frame, 1.0, thin, egui::StrokeKind::Inside);
+            painter.add(Shape::line(
+                vec![
+                    p(0.22, 0.7),
+                    p(0.34, 0.4),
+                    p(0.46, 0.64),
+                    p(0.58, 0.3),
+                    p(0.7, 0.58),
+                    p(0.78, 0.44),
+                ],
+                thin,
+            ));
+        }
+        // Collimateur : quatre coins et un point au centre.
+        Action::ToggleFocusPoint => {
+            let thin = Stroke::new((w * 0.08).max(1.2), color);
+            for (x, y, dx, dy) in [
+                (0.14, 0.14, 1.0, 1.0),
+                (0.86, 0.14, -1.0, 1.0),
+                (0.14, 0.86, 1.0, -1.0),
+                (0.86, 0.86, -1.0, -1.0),
+            ] {
+                painter.add(Shape::line(
+                    vec![p(x, y + 0.22 * dy), p(x, y), p(x + 0.22 * dx, y)],
+                    thin,
+                ));
+            }
+            painter.circle_filled(p(0.5, 0.5), w * 0.08, color);
+        }
+        // Superposition : un cadre et sa grille des tiers.
+        Action::OverlayNext => {
+            let thin = Stroke::new((w * 0.06).max(1.0), color);
+            let frame = Rect::from_min_max(p(0.14, 0.2), p(0.86, 0.8));
+            painter.rect_stroke(frame, 1.0, thin, egui::StrokeKind::Inside);
+            for t in [1.0 / 3.0, 2.0 / 3.0] {
+                let x = 0.14 + 0.72 * t;
+                let y = 0.2 + 0.6 * t;
+                painter.line_segment([p(x, 0.2), p(x, 0.8)], thin);
+                painter.line_segment([p(0.14, y), p(0.86, y)], thin);
+            }
+        }
         Action::NavPrev => chevron(0.32, 0.64),
         Action::NavNext => chevron(0.68, 0.36),
         Action::NavUp | Action::NavDown => {

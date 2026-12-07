@@ -224,10 +224,19 @@ system one ("cold" measurements, experiments).
     list. Rating an image under a rating filter refilters at once: rejecting a photo with
     "without rejected" makes it disappear and selects the next one (fast culling).
 - **Sharpness** (2026-10-17, engine: `tri::sharpness`, see `sharpness.md`): in full
-  screen (fitted or 1:1 since 2026-10-21), `p` highlights sharp edges (focus peaking),
-  `Ctrl+P` changes colour (3 configurable colours, `[gui.sharpness] colors`); threshold
+  screen (fitted or 1:1 since 2026-10-21), `p` highlights sharp edges (focus peaking);
+  `p` a second time shows the map **alone**, black on white, without the photo
+  (2026-12-07), a third time turns it off. `Ctrl+P` changes colour and puts it back on the
+  photo (3 configurable colours, `[gui.sharpness] colors`); threshold
   tied to the strictness slider (`Ctrl+J` / `Ctrl+K`, slider in the bottom bar). Computed
   by the loader, tinted when drawn.
+- **Mode indicators** (2026-12-07, the user's idea: `w` with nothing clipped seemed to do
+  nothing): in the full-screen bottom bar, next to the colours on the image, an icon per
+  display mode — analysis photo (`w`), sharpness map (`p`; framed when shown alone),
+  focus point (`a`), overlay (`o`) — in the accent colour while the mode is on, clickable
+  like the bar's other switches. Always there (bars never move): darker grey when the mode
+  does not apply to the photo (a development for the analysis photo, no known focus
+  point).
 - **Blurry photos** (2026-10-17, engine: score from `tri::sharpness`, see `sharpness.md`):
   drop (outline) under the thumbnail (the word "blurry" until 2026-10-21), "Sharpness" row in the metadata panel, filters
   "without blurry" (`f b`), inverted for blurry only (`f i`); judgement relative to the folder's
@@ -608,7 +617,7 @@ system one ("cold" measurements, experiments).
   (2026-11-16: Esc always goes back to where you came from); Esc or `c` goes back to the
   grid. `z`: **linked
   1:1**, at the same relative point of each image, moved together (drag any of them,
-  Shift + arrows); `b` changes the source of all of them; `w` overlays the zones. The
+  Shift + arrows); `b` changes the source of all of them; `w` shows the analysis photo of each. The
   engine serves all compared images (`Scheduler::set_shown`), not just the current image
   and its neighbours.
 - **"Comparison limited to N images"** (2026-11-07, the user's idea): beyond
@@ -1302,15 +1311,16 @@ system one ("cold" measurements, experiments).
     - **Grid badges** stay on the real data. `[gui.histogram] badges_follow_adjustments
       = true`: an adjusted image's badges follow its exposure and balance, from the real
       analysis shifted the same way, without going over the pixels again;
-  - **zones** overlaid on the image (`w`, "warnings"; `o` until 2026-10-19): engine mask as
-    a texture (nearest-neighbour sampling), stretched over the image (also at 100 %).
-    Saturated **per channel** (requested on 2026-10-17, like FastRawViewer): a single
-    channel → its colour (`clip_red`, `clip_green`, `clip_blue`), two channels → colours
-    added (red + green = yellow), all three → `clip_over` (magenta); blocked →
-    `clip_under` (cyan: blue was confused with "blue alone saturated" and was hard to see
-    in the shadows).
-    `[gui.histogram] clipping_channels = false`: a single colour for any saturation.
-    Configurable colours and opacity;
+  - **full-size analysis photo** (`w`, "warnings"; `o` until 2026-10-19): the large
+    histogram's analysis photo in place of the photo (also at 100 %, stretched): in grey,
+    saturated in `analysis_over` (yellow), crushed in `analysis_under` (blue), for the
+    chosen channel (`<leader> i c`). Replaced on 2026-12-07 the coloured zones laid over
+    the photo (the user's idea: with no zone, `w` seemed to do nothing; the photo turning
+    grey shows that the mode changed). Taken from the fitted view's preview, adjustments
+    included, computed in the background one at a time (`gui/src/app/analysis.rs`); never
+    on a development (cropped, it no longer matches the sensor). The old keys
+    (`clipping_opacity`, `clipping_channels`, `clip_red` / `clip_green` / `clip_blue`)
+    are still accepted, with no effect;
   - **badges** in the grid: half-white half-black triangle at the top left of the
     thumbnail (dots at the top right until 2026-10-21; click: large histogram) above `[gui.histogram] badge_over` / `badge_under`, details on hover;
     analyses read from the cache within the image's loading budget; not on a collapsed
@@ -2342,9 +2352,9 @@ in the background (64 × 48), `Shift+M` hides the panel.
 
 Exposure (2026-10-17): a white image added to the folder gives a saturated share
 > 99 % (badge); in full screen, histogram shown by default, `i` hides it, `Shift+I`
-switches to linear, `w` shows the zones (mask as a texture). Unit tests (`histogram.rs`):
+switches to linear, `w` shows the full-size analysis photo. Unit tests (`histogram.rs`):
 grouping into columns without losing pixels, placement in EV (white in the last column,
-black in the first), mask colours, numbers in French format.
+black in the first), analysis photo, numbers in French format.
 
 Filters (2026-10-17): `f Shift+2`, `f 0`, `f u` (twice: removed), `f 9`, `f °`,
 `f d`; rejecting under "without rejected" selects the next image; bar hidden / shown by

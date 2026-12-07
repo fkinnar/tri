@@ -1826,13 +1826,12 @@ pub struct HistogramSettings {
     /// IL montrés sous la saturation, en échelle IL : 0 (défaut) = plage utile de
     /// l'image (~13,9 IL pour un RAW 14 bits, ~11,7 pour un JPEG) ; positif : plafond.
     pub ev_shown: f32,
-    /// Zones saturées / bouchées superposées à l'image au démarrage (touche `o`).
+    /// Photo d'analyse en plein écran au démarrage (`core.view.clipping`).
     pub clipping: bool,
-    /// Opacité des zones superposées (0 à 1).
+    /// Ancienne clé (zones superposées à la photo, remplacées le 07/12/2026 par la photo
+    /// d'analyse en grand) : acceptée pour les fichiers qui l'ont encore, sans effet.
     pub clipping_opacity: f32,
-    /// Zones saturées colorées par canal (`clip_red`, `clip_green`, `clip_blue`,
-    /// mélangées si deux canaux, `clip_over` si les trois) ; sinon `clip_over` pour toute
-    /// saturation.
+    /// Ancienne clé, comme `clipping_opacity` : acceptée, sans effet.
     pub clipping_channels: bool,
     /// Badge « brûlée » sur une vignette au-delà de cette part de pixels saturés (canal
     /// le plus touché, 0 à 1).
@@ -2015,17 +2014,19 @@ pub struct Colors {
     /// Zones et badges : saturé dans les trois canaux (brûlé), ou dans un canal
     /// quelconque sans couleur par canal.
     pub clip_over: Color,
-    /// Zones : saturé dans le seul canal rouge.
+    /// Anciennes clés (zones colorées par canal, remplacées le 07/12/2026 par la photo
+    /// d'analyse en grand) : acceptées pour les fichiers qui les ont encore, sans effet.
     pub clip_red: Color,
-    /// Zones : saturé dans le seul canal vert.
+    /// Ancienne clé, voir `clip_red`.
     pub clip_green: Color,
-    /// Zones : saturé dans le seul canal bleu.
+    /// Ancienne clé, voir `clip_red`.
     pub clip_blue: Color,
     /// Zones et badges : bouché.
     pub clip_under: Color,
-    /// Image d'analyse du grand histogramme (en gris) : saturé.
+    /// Photo d'analyse (en gris ; grand histogramme, et en grand avec
+    /// `core.view.clipping`) : saturé.
     pub analysis_over: Color,
-    /// Image d'analyse du grand histogramme : bouché.
+    /// Photo d'analyse : bouché.
     pub analysis_under: Color,
 }
 
@@ -2186,6 +2187,24 @@ mod tests {
         let text = include_str!("../../doc/config.example.toml");
         let parsed: AppSettings = tri::settings::parse(text).unwrap();
         assert_eq!(parsed, AppSettings::default());
+    }
+
+    #[test]
+    fn retired_clipping_keys_are_still_accepted() {
+        // Zones sur la photo remplacées par la photo d'analyse en grand (07/12/2026) : un
+        // fichier qui a encore leurs clés reste valide (sinon tous ses réglages partiraient).
+        let parsed: Result<AppSettings, _> = tri::settings::parse(
+            r##"
+            [gui.histogram]
+            clipping_opacity = 0.5
+            clipping_channels = false
+            [gui.colors]
+            clip_red = "#ff0000"
+            clip_green = "#00ff00"
+            clip_blue = "#0000ff"
+            "##,
+        );
+        assert!(parsed.is_ok());
     }
 
     #[test]

@@ -1797,14 +1797,11 @@ large = 0.7
 # IL montrés en échelle IL : 0 = plage utile de l'image (~13,9 IL pour un RAW 14 bits,
 # ~11,7 pour un JPEG, valeurs sRGB ramenées en lumière linéaire) ; positif : plafond.
 ev_shown = 0.0
-# Zones saturées et bouchées superposées à l'image.
+# Photo d'analyse en plein écran au démarrage.
 #
-# Zones saturées et bouchées superposées à l'image au démarrage (<core.view.clipping>), et leur
-# opacité. Zones saturées colorées par canal (clip_red / clip_green / clip_blue, mélangées
-# si deux canaux, clip_over si les trois) ; false : clip_over pour toute saturation.
+# Photo d'analyse en plein écran au démarrage (<core.view.clipping>) : la photo en gris, saturé
+# et bouché en analysis_over / analysis_under ([gui.colors]).
 clipping = false
-clipping_opacity = 0.7
-clipping_channels = true
 # Badges de la grille : part des pixels saturés / bouchés (canal le plus touché, 0 à 1)
 # au-delà de laquelle une vignette est signalée.
 badge_over = 0.005
@@ -1985,12 +1982,9 @@ hist_luminance = "#c8c8c8"
 # Histogramme d'un RAW : courbe du JPEG boîtier ([gui.histogram] camera_jpeg).
 hist_camera = "#808080"
 clip_over = "#ff28ff"
-clip_red = "#ff3232"
-clip_green = "#32e632"
-clip_blue = "#3278ff"
 clip_under = "#00d2ff"
-# Image d'analyse du grand histogramme (en gris) : saturé, bouché ; des couleurs qui
-# tranchent sur du gris.
+# Photo d'analyse (grand histogramme, et en grand avec <core.view.clipping>), en gris :
+# saturé, bouché ; des couleurs qui tranchent sur du gris.
 analysis_over = "#ffdc00"
 analysis_under = "#286eff"
 

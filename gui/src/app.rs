@@ -43,6 +43,7 @@ use tri::palette::Palette;
 
 mod adjust;
 mod after;
+mod analysis;
 mod controls;
 mod summary;
 use controls::{Control, Host};
@@ -1991,12 +1992,17 @@ pub struct TriApp {
     /// Images dont l'aperçu manquait à la dernière mesure, et quand (nouvel essai après
     /// `[gui.grid] render_poll_ms`).
     after_failed: std::collections::HashMap<PathBuf, Instant>,
-    /// Masques des zones après réglages, en textures.
-    after_masks: Lru<PathBuf, TextureHandle>,
     /// Badges après réglages (`badges_follow_adjustments`) : réglages et parts.
     clip_after: std::collections::HashMap<PathBuf, (tri::adjust::Layers, (f64, f64))>,
-    /// Masques des zones, en textures.
-    mask_textures: Lru<PathBuf, TextureHandle>,
+    /// Photos d'analyse en grand (`w`), les dernières calculées.
+    analysis_views: Vec<(analysis::AnalysisKey, TextureHandle)>,
+    /// Photo d'analyse en grand en calcul (une à la fois).
+    analysis_view_rx: Option<(
+        analysis::AnalysisKey,
+        mpsc::Receiver<Option<egui::ColorImage>>,
+    )>,
+    /// Carte de netteté seule, en noir sur blanc (`p` une deuxième fois).
+    peaking_map: bool,
     /// Parts de pixels saturés / bouchés par image, pour les badges de la grille.
     clip_summary: std::collections::HashMap<PathBuf, (f64, f64)>,
     selected: usize,
@@ -2696,7 +2702,7 @@ impl TriApp {
         self.key_warnings = warnings;
         self.sequencer = new.gui.sequencer();
         // Textures colorées d'après les réglages : recalculées.
-        self.mask_textures.clear();
+        self.analysis_views.clear();
         self.analysis_texture = None;
         tri::media::set_check_threads(new.gui.folders.sidecar_check_threads);
         self.gui = new.gui;
@@ -3330,9 +3336,10 @@ impl TriApp {
             after_read: mpsc::channel(),
             after_pending: HashSet::new(),
             after_failed: std::collections::HashMap::new(),
-            after_masks: Lru::new(gui.view.textures),
             clip_after: std::collections::HashMap::new(),
-            mask_textures: Lru::new(gui.view.textures),
+            analysis_views: Vec::new(),
+            analysis_view_rx: None,
+            peaking_map: false,
             clip_summary: std::collections::HashMap::new(),
             selected,
             layout: Layout::fit(0.0, gui.grid.cell, gui.grid.gap),
@@ -16852,7 +16859,14 @@ impl TriApp {
                 self.change_render(next);
             }
             Action::Compare => self.start_compare(),
-            Action::TogglePeaking => self.peaking = !self.peaking,
+            // Trois temps (07/12/2026) : sur la photo, seule en noir sur blanc, éteinte.
+            Action::TogglePeaking => {
+                (self.peaking, self.peaking_map) = match (self.peaking, self.peaking_map) {
+                    (false, _) => (true, false),
+                    (true, false) => (true, true),
+                    (true, true) => (false, false),
+                };
+            }
             Action::SharpnessLenient | Action::SharpnessStrict => {
                 let step = self.gui.sharpness.step;
                 let delta = if action == Action::SharpnessStrict {
@@ -16887,6 +16901,7 @@ impl TriApp {
                 let n = self.gui.sharpness.colors.len().max(1);
                 self.peaking_color = (self.peaking_color + 1) % n;
                 self.peaking = true;
+                self.peaking_map = false;
             }
             Action::ToggleZoom => {
                 // Déjà zoomé : retour d'où l'on venait (grille, ou plein écran ajusté).
@@ -21792,11 +21807,17 @@ impl TriApp {
         if let (Some((loaded, texture)), Some(rect)) = (&self.peaking_texture, rect)
             && *loaded == key
         {
-            let colors = &self.gui.sharpness.colors;
-            let color = colors
-                .get(self.peaking_color % colors.len().max(1))
-                .map_or(Color32::RED, |&c| Color32::from(c))
-                .gamma_multiply(self.gui.sharpness.opacity);
+            // Carte seule : noir sur blanc, sans la photo.
+            let color = if self.peaking_map {
+                painter.rect_filled(rect, 0.0, Color32::WHITE);
+                Color32::BLACK
+            } else {
+                let colors = &self.gui.sharpness.colors;
+                colors
+                    .get(self.peaking_color % colors.len().max(1))
+                    .map_or(Color32::RED, |&c| Color32::from(c))
+                    .gamma_multiply(self.gui.sharpness.opacity)
+            };
             painter.image(texture.id(), rect, uv, color);
             return Peaking::Shown;
         }
@@ -21940,23 +21961,21 @@ impl TriApp {
                     loupe_target = Some((index, image_rect.intersect(rect)));
                 }
                 painter.image(texture.id(), image_rect, uv, Color32::WHITE);
-                self.draw_overlay(&ctx, &painter, Some(image_rect));
-                // Repères du capteur : faux sur un développé recadré.
+                // Photo d'analyse en grand (`w`) à la place de la photo, quand elle est prête.
                 let sensor = !matches!(shown, Some(Level::Developed(_)));
-                self.draw_focus_point(&ctx, &painter, &file, sensor.then_some(image_rect));
                 if self.clipping
                     && sensor
-                    && !crate::actions::removed(crate::actions::Tool::Exposure)
-                    && let Some(mask) = self.mask_texture(&ctx, index)
+                    && let Some(level) = self.analysis_level(index, &file)
                 {
-                    let opacity = self.gui.histogram.clipping_opacity;
-                    painter.image(
-                        mask.id(),
-                        image_rect,
-                        uv,
-                        Color32::WHITE.gamma_multiply(opacity),
-                    );
+                    let (analysis, computing) = self.analysis_view(&ctx, &file, index, level);
+                    if let Some(analysis) = analysis {
+                        painter.image(analysis.id(), image_rect, uv, Color32::WHITE);
+                    }
+                    waiting |= computing;
                 }
+                self.draw_overlay(&ctx, &painter, Some(image_rect));
+                // Repères du capteur : faux sur un développé recadré.
+                self.draw_focus_point(&ctx, &painter, &file, sensor.then_some(image_rect));
             }
             // Nom, ce qui est affiché, notes.
             let mut label = shown_name(&file.path);
@@ -22916,21 +22935,24 @@ impl TriApp {
             if self.crop.is_none() {
                 self.zoom_input(&ctx, &response, view_rect, rect, px);
             }
-            // Zones saturées / bouchées, étirées sur l'image (aussi zoomée). Pas sur le
-            // développé : recadré, il ne correspond plus au capteur.
+            // Photo d'analyse en grand (`w`, 07/12/2026) à la place de la photo (aussi
+            // zoomée : étirée). Pas sur le développé : recadré, il ne correspond plus au
+            // capteur.
             if self.clipping
-                && !crate::actions::removed(crate::actions::Tool::Exposure)
                 && !matches!(shown, Some(Level::Developed(_)))
-                && shown_crop.is_none()
-                && let Some(texture) = self.mask_texture(&ctx, index)
+                && let Some(level) = self.analysis_level(index, &file)
             {
-                let opacity = self.gui.histogram.clipping_opacity;
-                painter.image(
-                    texture.id(),
-                    rect,
-                    uv,
-                    Color32::WHITE.gamma_multiply(opacity),
-                );
+                let (texture, computing) = self.analysis_view(&ctx, &file, index, level);
+                if let Some(texture) = texture {
+                    painter.image(texture.id(), rect, uv, Color32::WHITE);
+                }
+                if computing {
+                    computing_badge_on(
+                        &painter,
+                        &ctx.global_style(),
+                        rect.intersect(view_rect).center(),
+                    );
+                }
             }
         }
         // Recadrage : voile, cadre et poignées ; la superposition se cale sur le cadre.
@@ -23335,48 +23357,6 @@ impl TriApp {
             }
         });
         None
-    }
-
-    /// Masque des zones de l'image `index`, en texture (créée à la première demande).
-    fn mask_texture(&mut self, ctx: &egui::Context, index: usize) -> Option<TextureHandle> {
-        let path = self.files.get(index)?.path.clone();
-        // Après réglages (#420) : les zones de l'image réglée, quand elles sont mesurées.
-        let (e, after) = match self.shown_exposure(index)? {
-            (e, Some(_)) => (e, true),
-            (e, None) => (e, false),
-        };
-        let cached = if after {
-            self.after_masks.get(&path)
-        } else {
-            self.mask_textures.get(&path)
-        };
-        if let Some(t) = cached {
-            return Some(t.clone());
-        }
-        let c = self.gui.colors.clone();
-        let zones = histogram::ZoneColors {
-            channels: [c.clip_red.into(), c.clip_green.into(), c.clip_blue.into()],
-            all: c.clip_over.into(),
-            under: c.clip_under.into(),
-            per_channel: self.gui.histogram.clipping_channels,
-        };
-        let image = histogram::mask_image(&e.mask, &zones);
-        // Au plus proche : des cases nettes, pas un dégradé flou.
-        let texture = ctx.load_texture(
-            format!(
-                "{}#zones{}",
-                path.display(),
-                if after { "-after" } else { "" }
-            ),
-            image,
-            TextureOptions::NEAREST,
-        );
-        if after {
-            self.after_masks.insert(path, texture.clone());
-        } else {
-            self.mask_textures.insert(path, texture.clone());
-        }
-        Some(texture)
     }
 
     /// Parts de pixels saturés / bouchés de l'image `index` (badges de la grille), lues
@@ -27304,7 +27284,31 @@ impl TriApp {
                 // L'image au cran choisi (`<leader> c v`, 24/11/2026), en plein écran.
                 if self.mode == Mode::View {
                     actions.push(Action::ColoursOnImage);
+                    // Témoins des modes d'affichage (07/12/2026, idée de l'utilisateur :
+                    // `w` sans zone ne montrait rien) : allumés quand le mode l'est.
+                    actions.extend([
+                        Action::ToggleClipping,
+                        Action::TogglePeaking,
+                        Action::ToggleFocusPoint,
+                        Action::OverlayNext,
+                    ]);
                 }
+                // Ce qui ne s'applique pas à la photo : grisé (développé recadré pour les
+                // zones, pas de collimateur connu).
+                let (analysable, has_focus) = match &file {
+                    Some(f) if self.mode == Mode::View => {
+                        let analysable = self.analysis_level(self.selected, f).is_some();
+                        let ctx = ui.ctx().clone();
+                        let focus = self
+                            .meta
+                            .get_or_insert_with(|| MetaLoader::new(ctx))
+                            .get(f)
+                            .and_then(|read| read.as_ref().ok())
+                            .is_some_and(|m| m.focus_point.is_some());
+                        (analysable, focus)
+                    }
+                    _ => (false, false),
+                };
                 // Développer dans darktable (si darktable est là), à côté du 1:1.
                 if self.mode == Mode::View && !self.developers.is_empty() {
                     actions.push(Action::Develop);
@@ -27376,6 +27380,8 @@ impl TriApp {
                         Action::NavDown | Action::NavUp | Action::StackEnterToggle => self.stacking,
                         Action::DevNext | Action::DevPrev => developments,
                         Action::ColoursOnImage => self.palette_source.is_some(),
+                        Action::ToggleClipping => analysable,
+                        Action::ToggleFocusPoint => has_focus,
                         _ => true,
                     };
                     let (rect, response) = ui
@@ -27392,6 +27398,10 @@ impl TriApp {
                         Action::FilterRestart => self.filter_restart,
                         Action::Develop => self.source == Source::Developed,
                         Action::ColoursOnImage => self.colours_on_image,
+                        Action::ToggleClipping => self.clipping,
+                        Action::TogglePeaking => self.peaking,
+                        Action::ToggleFocusPoint => self.focus_point,
+                        Action::OverlayNext => self.overlay > 0,
                         _ => false,
                     };
                     // Allumé = icône à l'accent, sans fond (retour du 05/11/2026 : comme
@@ -27407,6 +27417,15 @@ impl TriApp {
                         ui.style().interact(&response).fg_stroke.color
                     };
                     marks::bar_icon(ui.painter(), rect.shrink(icon * 0.2), action, color);
+                    // Carte de netteté seule : le témoin dans un cadre.
+                    if action == Action::TogglePeaking && self.peaking_map && usable {
+                        ui.painter().rect_stroke(
+                            rect.shrink(1.0),
+                            3.0,
+                            egui::Stroke::new(1.2, color),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
                     if usable && response.clicked() {
                         clicked = Some(action);
                     }
@@ -42761,7 +42780,9 @@ mod tests {
             );
             assert_eq!(h.state().peaking_color, i % n);
         }
-        // Masquée, Ctrl+P la remontre.
+        // Masquée (`p` : seule, puis éteinte), Ctrl+P la remontre.
+        press(&mut h, Key::P, Modifiers::NONE);
+        assert!(h.state().peaking && h.state().peaking_map, "seule");
         press(&mut h, Key::P, Modifiers::NONE);
         assert!(!h.state().peaking);
         leader(
@@ -43678,6 +43699,43 @@ mod tests {
         assert!(h.state().position_key.is_none(), "repère masqué aussi");
         act(&mut h, Action::ToggleImageInfo);
         assert!(h.state().image_info);
+    }
+
+    #[test]
+    fn full_screen_modes_have_their_indicators_and_peaking_takes_three_steps() {
+        // Retour du 07/12/2026 : `w` sans zone brûlée ni bouchée ne montrait rien ; chaque
+        // mode d'affichage a son témoin dans la barre, et la netteté se montre aussi seule.
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        press(&mut h, Key::Enter, Modifiers::NONE);
+        h.state_mut().rating_bar = true;
+        h.run_steps(3);
+        for action in [
+            Action::ToggleClipping,
+            Action::TogglePeaking,
+            Action::ToggleFocusPoint,
+            Action::OverlayNext,
+        ] {
+            assert!(
+                h.query_all_by_label_contains(&action.label())
+                    .next()
+                    .is_some(),
+                "témoin de {action:?}"
+            );
+        }
+        // Netteté : sur la photo, seule, éteinte.
+        h.state_mut().peaking = false;
+        let state = |h: &Harness<'static, TriApp>| (h.state().peaking, h.state().peaking_map);
+        act(&mut h, Action::TogglePeaking);
+        assert_eq!(state(&h), (true, false), "sur la photo");
+        act(&mut h, Action::TogglePeaking);
+        assert_eq!(state(&h), (true, true), "seule");
+        // Changer de couleur la remet sur la photo (sinon rien ne se verrait).
+        act(&mut h, Action::PeakingColor);
+        assert_eq!(state(&h), (true, false), "couleur : sur la photo");
+        act(&mut h, Action::TogglePeaking);
+        act(&mut h, Action::TogglePeaking);
+        assert_eq!(state(&h), (false, false), "éteinte");
     }
 
     #[test]
@@ -50770,8 +50828,10 @@ mod tests {
         assert!(!h.state().clipping);
         press(&mut h, Key::W, Modifiers::NONE);
         assert!(h.state().clipping, "w : zones");
-        // Masque calculé en fond : deux images ne suffisaient pas toujours (CI Windows).
-        run_until(&mut h, |app| app.mask_textures.contains(&white_path));
+        // Photo d'analyse en grand, calculée en fond.
+        run_until(&mut h, |app| {
+            app.analysis_views.iter().any(|(k, _)| k.0 == white_path)
+        });
         // <leader> i c : canal rouge (le grand histogramme reste fermé ; Maj+I l'ouvre), image d'analyse ; puis
         // vert, bleu, luminance, tous ; Échap ferme.
         leader(

@@ -238,9 +238,19 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
     rapide).
 - **Netteté** (17/10/2026, moteur : `tri::sharpness`, voir `sharpness.md`) : en plein
   écran (ajusté ou 1:1 depuis le 21/10/2026), `p` surligne les contours nets (focus
-  peaking), `Ctrl+P` change de couleur (3 couleurs réglables, `[gui.sharpness] colors`) ;
+  peaking) ; `p` une deuxième fois montre la carte **seule**, noir sur blanc, sans la photo
+  (07/12/2026), une troisième l'éteint. `Ctrl+P` change de couleur et la remet sur la
+  photo (3 couleurs réglables, `[gui.sharpness] colors`) ;
   seuil lié au curseur de sévérité (`Ctrl+J` / `Ctrl+K`, curseur dans le bandeau).
   Calculée par le chargeur, teintée au dessin.
+- **Témoins des modes** (07/12/2026, idée de l'utilisateur : `w` sans zone brûlée ni
+  bouchée semblait ne rien faire) : dans la barre du bas du plein écran, à côté des
+  couleurs sur l'image, une icône par mode d'affichage — photo d'analyse (`w`), carte de
+  netteté (`p` ; encadrée quand elle est seule), collimateur (`a`), superposition (`o`) —
+  à l'accent quand le mode est actif, cliquable comme les autres interrupteurs de la
+  barre. Toujours là (les barres ne bougent pas) : gris plus sombre quand le mode ne
+  s'applique pas à la photo (un développé pour la photo d'analyse, pas de collimateur
+  connu).
 - **Photos floues** (17/10/2026, moteur : score de `tri::sharpness`, voir `sharpness.md`) :
   goutte (contour) sous la vignette (mot « floue » jusqu'au 21/10/2026), ligne « Netteté » du panneau des métadonnées, filtres
   « sans les floues » (`f b`), inversé pour les floues seulement (`f i`) ; jugement relatif à la médiane du dossier. Les barres de
@@ -632,7 +642,7 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   et Échap de là revient à la comparaison (16/11/2026 : Échap ramène toujours d'où l'on
   vient) ; Échap ou `c` revient à la grille. `z` : **1:1 lié**, au même point relatif de chaque
   image, déplacé ensemble (glisser n'importe laquelle, Maj + flèches) ; `b` change la
-  source de toutes ; `w` superpose les zones. Le moteur sert toutes les images comparées
+  source de toutes ; `w` montre la photo d'analyse de chacune. Le moteur sert toutes les images comparées
   (`Scheduler::set_shown`), pas seulement l'image courante et ses voisines.
 - **« Comparaison limitée à N images »** (07/11/2026, idée de l'utilisateur) : au-delà de
   `[gui.compare] max`, une bulle le dit, réglable comme le repère de position
@@ -1392,14 +1402,16 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
       badges_follow_adjustments = true` : ceux d'une image réglée suivent son exposition et
       sa balance, d'après l'analyse réelle décalée de la même façon, sans repasser sur les
       pixels ;
-  - **zones** superposées à l'image (`w`, « warnings » ; `o` jusqu'au 19/10/2026) : masque du moteur en texture (échantillonnage au
-    plus proche), étiré sur l'image (aussi à 100 %). Saturé **par canal** (demandé le
-    17/10/2026, comme FastRawViewer) : un seul canal → sa couleur (`clip_red`,
-    `clip_green`, `clip_blue`), deux canaux → couleurs additionnées (rouge + vert =
-    jaune), les trois → `clip_over` (magenta) ; bouché → `clip_under` (cyan : le bleu se
-    confondait avec « bleu seul saturé » et se voyait mal sur les ombres).
-    `[gui.histogram] clipping_channels = false` : une seule couleur pour toute
-    saturation. Couleurs et opacité réglables ;
+  - **photo d'analyse en grand** (`w`, « warnings » ; `o` jusqu'au 19/10/2026) : la
+    photo d'analyse du grand histogramme à la place de la photo (aussi à 100 %, étirée) :
+    en gris, saturé en `analysis_over` (jaune), bouché en `analysis_under` (bleu), du
+    canal choisi (`<leader> i c`). Remplace le 07/12/2026 les zones colorées posées sur la
+    photo (idée de l'utilisateur : sans zone, `w` semblait ne rien faire ; la photo qui
+    passe en gris montre que le mode a changé). Tirée de l'aperçu de la vue ajustée, réglages
+    compris, calculée en fond une à la fois (`gui/src/app/analysis.rs`) ; jamais sur un
+    développé (recadré, il ne correspond plus au capteur). Les anciennes clés
+    (`clipping_opacity`, `clipping_channels`, `clip_red` / `clip_green` / `clip_blue`)
+    restent acceptées, sans effet ;
   - **badges** dans la grille : triangle mi-blanc mi-noir en haut à gauche de la vignette
     (pastilles en haut à droite jusqu'au 21/10/2026), clic : grand histogramme, au-delà de `[gui.histogram] badge_over` / `badge_under`, détail au
     survol ; analyses lues dans le cache dans le budget de chargement de l'image ; pas
@@ -2472,9 +2484,9 @@ lecture en fond (64 × 48), `Maj+M` masque le panneau.
 
 Exposition (17/10/2026) : une image blanche ajoutée au dossier donne une part saturée
 > 99 % (badge) ; en plein écran, histogramme affiché par défaut, `i` le masque, `Maj+I`
-passe en linéaire, `w` affiche les zones (masque en texture). Unitaires (`histogram.rs`) :
+passe en linéaire, `w` affiche la photo d'analyse en grand. Unitaires (`histogram.rs`) :
 regroupement en colonnes sans perte de pixel, placement en IL (blanc dans la dernière
-colonne, noir dans la première), couleurs du masque, nombres à la française.
+colonne, noir dans la première), photo d'analyse, nombres à la française.
 
 Filtres (17/10/2026) : `f Maj+2`, `f 0`, `f u` (deux fois : retiré), `f 9`, `f °`,
 `f d` ; rejeter sous « sans les rejetées » sélectionne l'image suivante ; barre
