@@ -1557,6 +1557,19 @@ pub fn stamp(sidecar: &Path) -> String {
     }
 }
 
+/// Empreintes de rendu gardées par l'index pour des sidecars hors ligne (#640).
+static OFFLINE_RENDERS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<PathBuf, String>>,
+> = std::sync::LazyLock::new(Default::default);
+
+/// Retient l'empreinte de rendu ([`render_stamp`]) de sidecars hors ligne, gardée par
+/// l'index (#640) : la clé de cache de leur rendu développé se calcule sans eux.
+pub fn seed_render_stamps(known: impl IntoIterator<Item = (PathBuf, String)>) {
+    if let Ok(mut seeded) = OFFLINE_RENDERS.lock() {
+        seeded.extend(known);
+    }
+}
+
 /// Empreinte d'un sidecar pas encore relevé ([`stamp`]).
 const PENDING: &str = "pending";
 
@@ -1580,6 +1593,15 @@ pub fn render_stamp(sidecar: &Path) -> String {
     let quick = stamp(sidecar);
     if quick == PENDING {
         return quick;
+    }
+    // Sidecar hors ligne (#640) : l'empreinte que l'index a gardée.
+    if quick == "absent"
+        && let Some(known) = OFFLINE_RENDERS
+            .lock()
+            .ok()
+            .and_then(|m| m.get(sidecar).cloned())
+    {
+        return known;
     }
     let memo = MEMO.get_or_init(Default::default);
     if let Some((known, fingerprint)) = memo.lock().ok().and_then(|m| m.get(sidecar).cloned())

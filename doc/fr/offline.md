@@ -2,12 +2,12 @@
 
 Loin de chez soi avec le portable, le NAS n'est pas monté, le disque externe pas branché.
 Un dossier marqué **disponible hors ligne** se **parcourt** quand même : panneau des
-dossiers, grille, plein écran, filtres sur les notes, et **noter** (écrit au retour du
-disque). Rien d'autre de ce qui demande le fichier lui-même : rendu RAW, 100 %, analyses
-nouvelles, versions, actions sur les fichiers.
+dossiers, grille, plein écran, filtres sur les notes, et **noter** ou **modifier ses
+versions** (écrit au retour du disque). Rien d'autre de ce qui demande le fichier
+lui-même : rendu RAW, 100 %, analyses nouvelles, export, actions sur les fichiers.
 
-Étapes 1 à 3 de #640 : parcours, dossier préparé avant de partir, notes posées hors
-ligne. À venir : les versions modifiées hors ligne.
+Étapes 1 à 3 de #640 : parcours, dossier préparé avant de partir, notes et versions
+modifiées hors ligne.
 
 ## Marquer un dossier
 
@@ -27,7 +27,8 @@ Cocher **Disponible hors ligne** prépare le dossier tout de suite, en fond (une
 la barre d'état, avec son bouton d'arrêt ; `compute_tasks::Target::Offline`) :
 
 1. le dossier et ses sous-dossiers (`[index] walk_depth` niveaux) sont notés dans l'index,
-   même ceux jamais ouverts : ils se parcourent aussi hors ligne. Chaque dossier est noté
+   même ceux jamais ouverts, avec les notes et les versions lues dans leurs sidecars
+   (`index::note_sort_data`) : ils se parcourent aussi hors ligne. Chaque dossier est noté
    dès qu'il est lu (un disque parti au milieu garde ce qui a été lu), et la barre d'état
    compte les dossiers lus jusqu'au début des aperçus. Les dossiers système des NAS
    (`@eaDir`…) sont écartés. Le dossier ouvert continue ses calculs pendant ce temps (pas
@@ -65,6 +66,8 @@ quelques secondes.
 | Sous-dossiers (panneau) | l'index : dossiers des photos connues et dossiers vus (`Index::subdirs`) |
 | Photos d'un dossier | l'index (`Folder::offline`), sur la profondeur de la case « Sous-dossiers » |
 | Notes (étoiles, drapeau, couleurs) | l'index (`Index::notes_in`, notées quand le dossier était là) |
+| Développements (clones darktable, copies RapidRAW, versions Greycard…) et leurs notes | l'index (`Index::developments_in`, notés au parcours) ; l'empreinte de leur rendu aussi (`develop::seed_render_stamps`) : leur aperçu développé en cache se retrouve |
+| Versions (`tri:Versions`) | l'index (`Index::versions_in`, notées à chaque lecture ou écriture du sidecar) ; lues et écrites hors ligne par `journal::offline_versions` et `journal::record_offline_versions` |
 | Vignettes, aperçus, analyses | le cache : leurs clés prennent la taille et la date connues de l'index (`cache::seed_stamps`), le fichier n'est jamais lu |
 
 L'index note chaque dossier ouvert (voir [index.md](index.md)) : un dossier doit avoir été
@@ -86,28 +89,38 @@ que son disque est absent n'est jamais écrit dans l'index (rien n'est oublié) 
 - **Notes** (étoiles, drapeau, couleurs ; la paire RAW+JPEG suit) : affichées tout de
   suite, gardées dans un journal jusqu'au retour du disque (voir plus bas), pas dans
   l'historique d'annulation.
-- **Refusé** (`Action::needs_files`) : versions, actions sur les fichiers
-  (renommer, déplacer, copier, supprimer, montrer, éditeur externe), export, envoi,
+- **Versions** (nouvelle, modifiée, supprimée, par défaut ; annulables comme d'habitude) :
+  sur l'aperçu que le cache a gardé, gardées dans le même journal.
+- **Refusé** (`Action::needs_files`) : actions sur les fichiers (renommer, déplacer,
+  copier, supprimer, montrer, éditeur externe), export (versions comprises), envoi,
   développements, calculs. Leurs boutons sont grisés, la raison au survol ; au clavier, la
   barre d'état dit pourquoi.
 - **Retour du disque** (surveillance des volumes, ou F5) : le dossier ouvert se relit sur
   le disque (`TriApp::follow_offline`) ; le départ du disque fait l'inverse.
 
-## Notes posées hors ligne (étape 3, `tri::journal`)
+## Notes et versions modifiées hors ligne (étape 3, `tri::journal`)
 
 Une note sur une photo hors ligne va dans un journal du dossier de données
 (`offline-notes.json`) : pour chaque photo, ses notes **d'avant** (celles connues à la
 première note hors ligne) et **d'après** (la dernière posée). Elles s'affichent par-dessus
 celles de l'index (grille, « Toutes les photos ») et survivent à un redémarrage.
 
+Ses **versions** aussi : la liste `tri:Versions` d'avant et d'après, dans la même entrée.
+Lire ou écrire cette liste (`xmp::read_list_of`, `xmp::write_list`) passe par le journal
+tant que la photo est hors ligne : tout le reste de `tri` (recadrage, version par
+défaut, annulation) ne voit pas la différence. Le développement darktable principal
+partage la liste de sa photo (`journal::versions_key`).
+
 Quand le disque d'un dossier marqué revient (ou au lancement, le disque déjà là), une
-boîte **Notes posées hors ligne** liste ses photos : les notes posées hors ligne, celles
-sur le disque maintenant, et ce qui sera écrit. Chaque photo est fusionnée **champ par
+boîte **Modifications hors ligne** liste ses photos : notes et nombre de versions posés
+hors ligne, sur le disque maintenant, et ce qui sera écrit. Chaque photo est fusionnée **champ par
 champ** (`journal::merge`, comme pour [les sources des notes](notes.md)) : un champ changé
 d'un seul côté est adopté ; changé des deux côtés différemment (noté ailleurs entre-temps,
 dans darktable…), c'est un conflit, la valeur du disque gardée sauf si l'on clique celle
-d'hors ligne. Une case par photo (décochée : abandonnée) ; **Appliquer** écrit en fond
-(`journal::write`, comme une note posée dans tri), **Abandonner** (confirmé par un second
+d'hors ligne. Les versions se jugent en bloc : la liste du disque inchangée depuis le
+départ, celle d'hors ligne est écrite ; changée ailleurs aussi, c'est un conflit, de même
+tranché d'un clic. Une case par photo (décochée : abandonnée) ; **Appliquer** écrit en
+fond (`journal::write_all` : notes comme une note posée dans tri, puis versions), **Abandonner** (confirmé par un second
 clic) vide le journal de ces photos, **Plus tard** garde tout pour la prochaine fois. Une
 photo illisible, ou dont les propres sources se contredisent, reste dans le journal.
 

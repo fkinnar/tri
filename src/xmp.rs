@@ -2327,6 +2327,12 @@ fn rewrite_property(xml: &str, field: Property, items: &[String]) -> Result<Stri
 
 /// Liste `field` de `image`, lue dans son sidecar le plus récent ; vide sans sidecar.
 pub fn read_list_of(image: &Path, field: ListField) -> Result<Vec<String>> {
+    // Hors ligne (#640) : la liste gardée par l'index, et le journal.
+    if field == VERSIONS
+        && let Some(list) = crate::journal::offline_versions(image)
+    {
+        return Ok(list);
+    }
     let (path, former) = list_sidecar(image, Convention::default());
     let mut list = read_list_in(&path, field)?;
     // Pas encore repris : comme le fera [`take_over`], les versions de l'ancien fichier
@@ -2339,6 +2345,9 @@ pub fn read_list_of(image: &Path, field: ListField) -> Result<Vec<String>> {
             let missing: Vec<String> = old.into_iter().filter(|i| !list.contains(i)).collect();
             list.extend(missing);
         }
+    }
+    if field == VERSIONS {
+        crate::index::note_versions(&crate::journal::versions_key(image), &list);
     }
     Ok(list)
 }
@@ -2445,6 +2454,11 @@ pub fn write_list(
     items: &[String],
     default: Convention,
 ) -> Result<PathBuf> {
+    // Hors ligne (#640) : dans le journal, écrites au retour du disque.
+    if field == VERSIONS && crate::journal::offline_versions(image).is_some() {
+        crate::journal::record_offline_versions(image, items)?;
+        return Ok(list_sidecar(image, default).0);
+    }
     let (path, former) = list_sidecar(image, default);
     if let Some(former) = &former {
         take_over(&path, former)?;
@@ -2487,6 +2501,9 @@ pub fn write_list(
     if let Err(e) = fs::rename(&tmp, &path) {
         let _ = fs::remove_file(&tmp);
         return Err(e.into());
+    }
+    if field == VERSIONS {
+        crate::index::note_versions(&crate::journal::versions_key(image), items);
     }
     Ok(path)
 }

@@ -1122,34 +1122,36 @@ impl Action {
     /// refusées sur une photo hors ligne (#640), dont seuls l'index et le cache sont là.
     pub fn needs_files(self) -> bool {
         use Action::*;
-        self.group() == Group::Crop
-            || matches!(
-                self,
-                FileRename
-                    | FileDelete
-                    | FileReveal
-                    | FileEdit
-                    | FileIptc
-                    | FileCopy
-                    | FileMove
-                    | Sidecars
-                    | SidecarsRemove
-                    | EmbedNotes
-                    | ImportNotes
-                    | FileDeleteStack
-                    | FileDeletePhoto
-                    | FileCopyStack
-                    | FileExport
-                    | Send(_)
-                    | Compute(_)
-                    | ComputeAll
-                    | ComputeMissing
-                    | RecreateAll
-                    | DevelopWith(_)
-                    | Redevelop(_)
-                    | DevelopFolder
-                    | RedevelopFolder
-            )
+        // Les versions se modifient hors ligne (#640 : dans le journal, écrites au retour
+        // du disque) ; les exporter demande les fichiers.
+        matches!(
+            self,
+            VersionsExportAll
+                | FileRename
+                | FileDelete
+                | FileReveal
+                | FileEdit
+                | FileIptc
+                | FileCopy
+                | FileMove
+                | Sidecars
+                | SidecarsRemove
+                | EmbedNotes
+                | ImportNotes
+                | FileDeleteStack
+                | FileDeletePhoto
+                | FileCopyStack
+                | FileExport
+                | Send(_)
+                | Compute(_)
+                | ComputeAll
+                | ComputeMissing
+                | RecreateAll
+                | DevelopWith(_)
+                | Redevelop(_)
+                | DevelopFolder
+                | RedevelopFolder
+        )
     }
 
     /// Faux pour l'action d'un plugin indisponible sur cette machine (AirDrop hors

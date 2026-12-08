@@ -69,23 +69,81 @@ impl Folder {
                 Some(MediaFile { path, kind })
             })
             .collect();
-        files.sort_by(media::compare);
-        let mut dirs: Vec<&Path> = files.iter().filter_map(|f| f.path.parent()).collect();
+        let mut dirs: Vec<PathBuf> = files
+            .iter()
+            .filter_map(|f| f.path.parent().map(Path::to_path_buf))
+            .collect();
         dirs.sort();
         dirs.dedup();
+        // Leurs développements (clones, copies), tels que l'index les a gardés : retenus
+        // comme au parcours, avec l'empreinte de leur rendu (leur aperçu en cache).
+        let kinds: std::collections::HashMap<PathBuf, media::MediaKind> =
+            files.iter().map(|f| (f.path.clone(), f.kind)).collect();
+        let mut by_photo: std::collections::BTreeMap<
+            PathBuf,
+            Vec<crate::developments::Development>,
+        > = Default::default();
+        let mut renders = Vec::new();
+        for known in dirs
+            .iter()
+            .flat_map(|d| index.developments_in(d).unwrap_or_default())
+        {
+            let d = known.development;
+            let Some(&kind) = kinds.get(&d.photo) else {
+                continue;
+            };
+            if let Some(name) = &known.name {
+                crate::developments::set_version_name(&d, name);
+            }
+            if let Some(render) = known.render {
+                renders.push((d.sidecar.clone(), render));
+            }
+            files.push(MediaFile {
+                path: d.path(),
+                kind,
+            });
+            by_photo.entry(d.photo.clone()).or_default().push(d);
+        }
+        for (photo, developments) in &by_photo {
+            crate::developments::set_for(photo, developments);
+        }
+        crate::develop::seed_render_stamps(renders);
+        files.sort_by(media::compare);
         let known: Vec<_> = dirs
             .iter()
             .flat_map(|d| index.notes_in(d).unwrap_or_default())
             .collect();
         let mut notes = NoteBook::load_files(&[], convention);
         notes.set_known(known);
-        // Notées hors ligne depuis (#640, étape 3) : celles du journal, par-dessus.
+        // Leurs versions : la liste gardée par l'index, toutes les images (une image sans
+        // version peut en recevoir hors ligne).
+        let mut versions: std::collections::HashMap<PathBuf, Vec<String>> = dirs
+            .iter()
+            .flat_map(|d| index.versions_in(d).unwrap_or_default())
+            .collect();
+        // Modifiées hors ligne depuis (#640, étape 3) : notes et versions du journal,
+        // par-dessus.
         if let Some(data) = db.parent() {
             let journal = crate::journal::Journal::open(data);
             notes.set_known(
                 files
                     .iter()
                     .filter_map(|f| Some((f.path.clone(), journal.after(&f.path)?))),
+            );
+            for f in &files {
+                if let Some(after) = journal.versions_after(&f.path) {
+                    versions.insert(f.path.clone(), after);
+                }
+            }
+        }
+        if let Some(data) = db.parent() {
+            crate::journal::seed_versions(
+                data,
+                files.iter().map(|f| {
+                    let key = crate::journal::versions_key(&f.path);
+                    let list = versions.get(&key).cloned().unwrap_or_default();
+                    (key, list)
+                }),
             );
         }
         Ok(Folder { dir, files, notes })

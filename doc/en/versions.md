@@ -95,6 +95,9 @@ The interface only draws; all the computation is here.
   (`Versions::unknown`).
 - **Undoable**: `history::Step::Versions` keeps the list before and after. If the sidecar
   has been modified elsewhere since, the undo is refused and nothing is overwritten.
+- **Offline** (#640): a photo of an available-offline folder whose drive is away keeps
+  its versions in the index; editing them goes through the offline journal, written when
+  the drive comes back ([offline.md](offline.md)).
 
 ## Interface (`gui/src/crop.rs`)
 

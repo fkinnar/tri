@@ -4435,8 +4435,9 @@ impl TriApp {
         );
     }
 
-    /// Un dossier disponible hors ligne est revenu (#640, étape 3) : ses photos notées hors
-    /// ligne, s'il y en a, attendent la boîte « Notes posées hors ligne ».
+    /// Un dossier disponible hors ligne est revenu (#640, étape 3) : ses photos modifiées
+    /// hors ligne (notes, versions), s'il y en a, attendent la boîte « Modifications hors
+    /// ligne ».
     fn check_offline_return(&mut self, dir: &Path) {
         let Some(data) = &self.data_dir else { return };
         if !tri::journal::Journal::open(data).under(dir).is_empty()
@@ -4526,7 +4527,11 @@ impl TriApp {
         self.offline_return = None;
         use crate::offline_return::Request;
         match request {
-            Request::Apply { write, dropped } => {
+            Request::Apply {
+                write,
+                versions,
+                dropped,
+            } => {
                 if let Some(data) = &self.data_dir {
                     let mut journal = tri::journal::Journal::open(data);
                     journal.remove(dropped.iter().map(PathBuf::as_path));
@@ -4536,7 +4541,7 @@ impl TriApp {
                 let (tx, rx) = mpsc::channel();
                 let repaint = ctx.clone();
                 std::thread::spawn(move || {
-                    let _ = tx.send(tri::journal::write(&write, convention));
+                    let _ = tx.send(tri::journal::write_all(&write, &versions, convention));
                     repaint.request_repaint();
                 });
                 self.offline_writing = Some(rx);
@@ -46312,9 +46317,29 @@ mod tests {
             Some(5)
         );
         assert!(h.state().action_unusable(Action::FileDelete).is_some());
+        // Une version créée hors ligne (#640) : dans le journal aussi ; l'exporter reste
+        // refusé.
+        assert!(h.state().action_unusable(Action::Crop).is_none());
+        assert!(
+            h.state()
+                .action_unusable(Action::VersionsExportAll)
+                .is_some()
+        );
+        h.state_mut().perform(&ctx, Action::Crop);
+        run_until(&mut h, |app| app.crop.is_some());
+        h.state_mut().perform(&ctx, Action::CropSave);
+        run_until(&mut h, |app| app.crop.is_none());
+        let saved = tri::journal::Journal::open(&data).versions_after(&img0);
+        assert_eq!(
+            saved.map(|l| l.len()),
+            Some(1),
+            "la version dans le journal"
+        );
+        assert_eq!(tri::versions::read(&img0).unwrap().list.len(), 1);
         // Rouvert hors ligne : la note du journal.
         h.state_mut().reload_folder(None);
         assert_eq!(h.state().folder.notes.notes(&img0).stars, 5);
+        assert_eq!(tri::versions::read(&img0).unwrap().list.len(), 1);
         // Le disque revient : relu sur le disque, et la boîte des notes posées hors ligne.
         all(&away, &photos);
         h.state_mut().perform(&ctx, Action::RefreshFolders);
@@ -46335,6 +46360,13 @@ mod tests {
         );
         let disk = tri::notes::NoteBook::load([img0.as_path()], tri::xmp::Convention::Darktable);
         assert_eq!(disk.notes(&img0).stars, 5, "dans le sidecar");
+        assert_eq!(
+            tri::xmp::read_list_of(&img0, tri::xmp::VERSIONS)
+                .unwrap()
+                .len(),
+            1,
+            "la version aussi"
+        );
     }
 
     #[test]

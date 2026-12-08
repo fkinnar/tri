@@ -28,6 +28,27 @@ pub enum Copy {
     Virtual(String),
 }
 
+impl Copy {
+    /// Identifiant gardé dans l'index (#640) : `main`, `clone:1`, `virtual:c33b94`.
+    pub fn id(&self) -> String {
+        match self {
+            Copy::Main => "main".into(),
+            Copy::Clone(n) => format!("clone:{n}"),
+            Copy::Virtual(id) => format!("virtual:{id}"),
+        }
+    }
+
+    /// Depuis [`Copy::id`].
+    pub fn from_id(id: &str) -> Option<Copy> {
+        match id.split_once(':') {
+            None if id == "main" => Some(Copy::Main),
+            Some(("clone", n)) => n.parse().ok().map(Copy::Clone),
+            Some(("virtual", v)) if !v.is_empty() => Some(Copy::Virtual(v.to_string())),
+            _ => None,
+        }
+    }
+}
+
 /// Un développement d'une photo.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Development {
@@ -45,6 +66,12 @@ pub struct Development {
 /// avec le `.gcd`, pour les montrer sans relire le fichier à chaque image dessinée.
 static VERSION_NAMES: std::sync::LazyLock<std::sync::Mutex<HashMap<PathBuf, String>>> =
     std::sync::LazyLock::new(Default::default);
+
+/// Retient le nom de la version Greycard `development` (« Warm ») : lu au parcours, ou
+/// gardé par l'index pour un dossier hors ligne (#640).
+pub fn set_version_name(development: &Development, name: &str) {
+    name_version(development, name);
+}
 
 fn name_version(development: &Development, name: &str) {
     if let Ok(mut names) = VERSION_NAMES.lock() {

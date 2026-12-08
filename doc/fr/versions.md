@@ -98,6 +98,9 @@ L'interface ne fait que dessiner ; tout le calcul est ici.
   quelle (`Versions::unknown`).
 - **Annulable** : `history::Step::Versions` garde la liste avant et après. Si le sidecar a
   été modifié ailleurs depuis, l'annulation est refusée et rien n'est écrasé.
+- **Hors ligne** (#640) : une photo d'un dossier disponible hors ligne dont le disque est
+  absent garde ses versions dans l'index ; les modifier passe par le journal hors ligne,
+  écrit au retour du disque ([offline.md](offline.md)).
 
 ## Interface (`gui/src/crop.rs`)
 

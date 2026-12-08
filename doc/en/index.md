@@ -160,6 +160,14 @@ longer there"): stars, flag and colours of every reachable photo, in one integer
 `Index::notes_in`): the filters find it, greyed. Going from schema 2 or 3 to 4 adds the
 columns (`ALTER TABLE`): nothing is lost.
 
+**Developments and versions kept** (#640, 2026-12-08), so that an offline folder is
+complete ([offline.md](offline.md)): table `developments` (each development of a photo,
+as the walk found it, `Index::set_developments`; name of a Greycard version, fingerprint
+of its render, its notes) and table `versions` (the `tri:Versions` list of each photo or
+development with its own sidecar, `Index::set_versions`, reported each time the list is
+read or written by `index::note_versions`). Added without rebuilding the database; a
+forgotten photo takes its own with it.
+
 **Folder recognised when opened** (`locate::recognise`, idea of 2026-11-22): opening a
 folder the index does not know (`TEST4`) whose sample photos (same name, same size,
 `Index::with_sizes`, then `locate::verify`) are those of a known folder **that no longer

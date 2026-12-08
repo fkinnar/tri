@@ -323,6 +323,23 @@ impl Index {
             "CREATE TABLE IF NOT EXISTS dirs (path BLOB PRIMARY KEY, depth INTEGER NOT NULL)",
             [],
         )?;
+        // Données de tri lues dans les sidecars (#640, 08/12/2026) : les développements de
+        // chaque photo (clones, copies) et ses versions, pour qu'un dossier hors ligne soit
+        // complet. Une copie, comme les notes : les sidecars restent la référence.
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS developments (
+                 path BLOB PRIMARY KEY,
+                 photo BLOB NOT NULL,
+                 engine TEXT NOT NULL,
+                 copy TEXT NOT NULL,
+                 sidecar BLOB NOT NULL,
+                 name TEXT,
+                 render TEXT,
+                 notes INTEGER
+             );
+             CREATE INDEX IF NOT EXISTS developments_photo ON developments(photo);
+             CREATE TABLE IF NOT EXISTS versions (path BLOB PRIMARY KEY, items TEXT NOT NULL);",
+        )?;
         if fresh {
             let parents: std::collections::BTreeSet<Vec<u8>> = {
                 let mut stmt = db.prepare("SELECT path FROM paths")?;
@@ -404,6 +421,16 @@ impl Index {
             for (path, size, modified) in photos {
                 upsert.execute(params![path_bytes(path), *size as i64, ns(*modified)])?;
             }
+            // Les données de tri des photos oubliées partent avec elles (#640).
+            tx.execute(
+                "DELETE FROM developments WHERE photo NOT IN (SELECT path FROM paths)",
+                [],
+            )?;
+            tx.execute(
+                "DELETE FROM versions WHERE path NOT IN (SELECT path FROM paths)
+                     AND path NOT IN (SELECT path FROM developments)",
+                [],
+            )?;
             // Le dossier vu, et jusqu'où (26/11/2026).
             tx.execute(
                 "INSERT INTO dirs (path, depth) VALUES (?1, ?2)
@@ -590,8 +617,13 @@ impl Index {
         {
             let mut update =
                 tx.prepare("UPDATE paths SET notes = ?2 WHERE path = ?1 AND notes IS NOT ?2")?;
+            // Un développement (`IMG@dt-01.RAF`) a ses propres notes (#640).
+            let mut developed = tx.prepare(
+                "UPDATE developments SET notes = ?2 WHERE path = ?1 AND notes IS NOT ?2",
+            )?;
             for (path, notes) in items {
                 update.execute(params![path_bytes(path), pack_notes(notes)])?;
+                developed.execute(params![path_bytes(path), pack_notes(notes)])?;
             }
         }
         tx.commit()
@@ -616,6 +648,161 @@ impl Index {
             let path = bytes_path(&bytes);
             if path.parent() == Some(dir) {
                 out.push((path, unpack_notes(packed)));
+            }
+        }
+        for known in self.developments_in(dir)? {
+            if let Some(notes) = known.notes {
+                out.push((known.development.path(), notes));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Note les développements de chaque photo (clones, copies : [`crate::developments`]),
+    /// à la place de ceux connus avant ; leurs notes déjà connues restent. Avec chacun, le
+    /// nom d'une version Greycard et l'empreinte de son rendu
+    /// ([`crate::develop::render_stamp`]) : de quoi les montrer hors ligne (#640).
+    pub fn set_developments(
+        &mut self,
+        items: &[(PathBuf, Vec<KnownDevelopment>)],
+    ) -> rusqlite::Result<()> {
+        let tx = self.db.transaction()?;
+        {
+            let mut old = tx.prepare("SELECT path, notes FROM developments WHERE photo = ?1")?;
+            let mut forget = tx.prepare("DELETE FROM developments WHERE photo = ?1")?;
+            let mut insert = tx.prepare(
+                "INSERT OR REPLACE INTO developments
+                     (path, photo, engine, copy, sidecar, name, render, notes)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )?;
+            for (photo, developments) in items {
+                let photo = path_bytes(photo);
+                let notes: std::collections::HashMap<Vec<u8>, i64> = old
+                    .query_map(params![photo], |r| {
+                        Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Option<i64>>(1)?))
+                    })?
+                    .filter_map(Result::ok)
+                    .filter_map(|(p, n)| Some((p, n?)))
+                    .collect();
+                forget.execute(params![photo])?;
+                for known in developments {
+                    let d = &known.development;
+                    let path = path_bytes(&d.path());
+                    let packed = known
+                        .notes
+                        .as_ref()
+                        .map(pack_notes)
+                        .or_else(|| notes.get(&path).copied());
+                    insert.execute(params![
+                        path,
+                        photo,
+                        d.engine.id(),
+                        d.copy.id(),
+                        path_bytes(&d.sidecar),
+                        known.name,
+                        known.render,
+                        packed
+                    ])?;
+                }
+            }
+        }
+        tx.commit()
+    }
+
+    /// Les développements connus des photos directement dans `dir`, dans l'ordre où ils
+    /// ont été notés (celui du parcours : principal, clones, copies).
+    pub fn developments_in(&self, dir: &Path) -> rusqlite::Result<Vec<KnownDevelopment>> {
+        let low = path_bytes(dir);
+        let mut high = low.clone();
+        if let Some(last) = high.last_mut() {
+            *last += 1;
+        }
+        let mut stmt = self.db.prepare(
+            "SELECT photo, engine, copy, sidecar, name, render, notes FROM developments
+             WHERE photo >= ?1 AND photo < ?2 ORDER BY rowid",
+        )?;
+        let rows = stmt.query_map(params![low, high], |r| {
+            Ok((
+                r.get::<_, Vec<u8>>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Vec<u8>>(3)?,
+                r.get::<_, Option<String>>(4)?,
+                r.get::<_, Option<String>>(5)?,
+                r.get::<_, Option<i64>>(6)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (photo, engine, copy, sidecar, name, render, notes) = row?;
+            let photo = bytes_path(&photo);
+            if photo.parent() != Some(dir) {
+                continue;
+            }
+            let (Some(engine), Some(copy)) = (
+                crate::develop::Engine::from_id(&engine),
+                crate::developments::Copy::from_id(&copy),
+            ) else {
+                continue;
+            };
+            out.push(KnownDevelopment {
+                development: crate::developments::Development {
+                    engine,
+                    copy,
+                    photo,
+                    sidecar: bytes_path(&sidecar),
+                },
+                name,
+                render,
+                notes: notes.map(unpack_notes),
+            });
+        }
+        Ok(out)
+    }
+
+    /// Note la liste `tri:Versions` lue dans le sidecar de chaque image (photo, ou
+    /// développement qui a son propre sidecar) ; une liste vide n'est pas gardée.
+    pub fn set_versions(&mut self, items: &[(PathBuf, Vec<String>)]) -> rusqlite::Result<()> {
+        let tx = self.db.transaction()?;
+        {
+            let mut upsert = tx.prepare(
+                "INSERT INTO versions (path, items) VALUES (?1, ?2)
+                 ON CONFLICT(path) DO UPDATE SET items = ?2 WHERE items IS NOT ?2",
+            )?;
+            let mut forget = tx.prepare("DELETE FROM versions WHERE path = ?1")?;
+            for (path, list) in items {
+                if list.is_empty() {
+                    forget.execute(params![path_bytes(path)])?;
+                } else {
+                    let text = serde_json::to_string(list).unwrap_or_default();
+                    upsert.execute(params![path_bytes(path), text])?;
+                }
+            }
+        }
+        tx.commit()
+    }
+
+    /// Les listes `tri:Versions` connues des images directement dans `dir`.
+    pub fn versions_in(&self, dir: &Path) -> rusqlite::Result<Vec<(PathBuf, Vec<String>)>> {
+        let low = path_bytes(dir);
+        let mut high = low.clone();
+        if let Some(last) = high.last_mut() {
+            *last += 1;
+        }
+        let mut stmt = self
+            .db
+            .prepare("SELECT path, items FROM versions WHERE path >= ?1 AND path < ?2")?;
+        let rows = stmt.query_map(params![low, high], |r| {
+            Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, String>(1)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (bytes, text) = row?;
+            let path = bytes_path(&bytes);
+            if path.parent() == Some(dir)
+                && let Ok(list) = serde_json::from_str::<Vec<String>>(&text)
+            {
+                out.push((path, list));
             }
         }
         Ok(out)
@@ -947,6 +1134,21 @@ fn bytes_path(bytes: &[u8]) -> PathBuf {
 /// Un fichier suivi par [`Index::carry`] : avant, après, taille et date de l'après.
 pub type Carried = (PathBuf, PathBuf, Option<(u64, u128)>);
 
+/// Un développement connu de l'index ([`Index::set_developments`]) : de quoi le montrer
+/// hors ligne (#640).
+#[derive(Clone, Debug, PartialEq)]
+pub struct KnownDevelopment {
+    /// Le développement.
+    pub development: crate::developments::Development,
+    /// Nom d'une version Greycard (« Warm »).
+    pub name: Option<String>,
+    /// Empreinte de son rendu ([`crate::develop::render_stamp`]) : la clé de son rendu en
+    /// cache, sans relire le sidecar.
+    pub render: Option<String>,
+    /// Ses notes, si elles ont été lues.
+    pub notes: Option<crate::xmp::Notes>,
+}
+
 /// Une palette prête à noter (fil d'écriture).
 struct Note {
     file: MediaFile,
@@ -963,6 +1165,8 @@ enum Message {
     Carry(Vec<(PathBuf, PathBuf)>, bool),
     /// Des notes lues ou écrites ([`note_notes`]).
     Notes(Vec<(PathBuf, crate::xmp::Notes)>),
+    /// Des listes `tri:Versions` lues ou écrites ([`note_versions`]).
+    Versions(Vec<(PathBuf, Vec<String>)>),
     Seen {
         dir: PathBuf,
         depth: usize,
@@ -1049,6 +1253,38 @@ pub fn note_notes(notes: Vec<(PathBuf, crate::xmp::Notes)>) {
     }
 }
 
+/// Lit les notes et les versions de `files` dans leurs sidecars, pour les garder dans
+/// l'index : un dossier préparé avant de partir (#640), jamais ouvert, est alors complet
+/// hors ligne. Une lecture par sidecar : à faire en fond. Sans index démarré, rien.
+pub fn note_sort_data(files: &[MediaFile]) {
+    if WRITER.get().is_none() || files.is_empty() {
+        return;
+    }
+    let book = crate::notes::NoteBook::load_files(files, crate::xmp::Convention::default());
+    note_notes(
+        files
+            .iter()
+            .filter(|f| book.error(&f.path).is_none())
+            .map(|f| (f.path.clone(), book.notes(&f.path).clone()))
+            .collect(),
+    );
+    // Lue, la liste est signalée à l'index ([`crate::xmp::read_list_of`]).
+    for f in files {
+        let _ = crate::xmp::read_list_of(&f.path, crate::xmp::VERSIONS);
+    }
+}
+
+/// Signale la liste `tri:Versions` lue ou écrite de `image` (photo ou développement) :
+/// gardée dans l'index, pour un dossier hors ligne (#640). Sans index démarré, rien.
+pub fn note_versions(image: &Path, items: &[String]) {
+    if let Some(tx) = WRITER.get() {
+        let _ = tx.send(Message::Versions(vec![(
+            image.to_path_buf(),
+            items.to_vec(),
+        )]));
+    }
+}
+
 /// Signale des fichiers déplacés, renommés ou copiés (`copy`) par `tri` : l'index les
 /// suit en fond (« Toutes les photos » les garde à leur nouvelle place). Sans index
 /// démarré, rien.
@@ -1105,11 +1341,21 @@ fn write_loop(
                     // Seulement des photos là (une injoignable n'a que des notes vides).
                     let items: Vec<(PathBuf, crate::xmp::Notes)> = notes
                         .into_iter()
-                        .filter(|(p, _)| p.is_file())
+                        .filter(|(p, _)| crate::media::source(p).is_file())
                         .filter_map(|(p, n)| Some((std::path::absolute(&p).ok()?, n)))
                         .collect();
                     if let Err(e) = index.record_notes(&items) {
                         crate::log::warning("index", &format!("notes not recorded: {e}"), "");
+                    }
+                }
+                Message::Versions(lists) => {
+                    let items: Vec<(PathBuf, Vec<String>)> = lists
+                        .into_iter()
+                        .filter(|(p, _)| crate::media::source(p).is_file())
+                        .filter_map(|(p, l)| Some((std::path::absolute(&p).ok()?, l)))
+                        .collect();
+                    if let Err(e) = index.set_versions(&items) {
+                        crate::log::warning("index", &format!("versions not recorded: {e}"), "");
                     }
                 }
                 Message::Carry(files, copy) => {
@@ -1153,6 +1399,21 @@ fn write_loop(
                     {
                         crate::log::warning("index", &format!("folder not recorded: {e}"), "");
                     }
+                    // Leurs développements (clones, copies), tels que le parcours les a
+                    // trouvés (#640).
+                    let developments: Vec<(PathBuf, Vec<KnownDevelopment>)> = photos
+                        .iter()
+                        .map(|(photo, _, _)| (photo.clone(), known_developments(photo)))
+                        .collect();
+                    if !photos.is_empty()
+                        && let Err(e) = index.set_developments(&developments)
+                    {
+                        crate::log::warning(
+                            "index",
+                            &format!("developments not recorded: {e}"),
+                            "",
+                        );
+                    }
                 }
                 // Écrire ce qui précède, puis prévenir.
                 Message::Flush(done) => {
@@ -1187,6 +1448,21 @@ fn write_loop(
             let _ = done.send(());
         }
     }
+}
+
+/// Les développements connus de `photo` ([`crate::developments::of`]), avec le nom d'une
+/// version Greycard et l'empreinte de leur rendu.
+fn known_developments(photo: &Path) -> Vec<KnownDevelopment> {
+    crate::developments::of(photo)
+        .into_iter()
+        .map(|d| KnownDevelopment {
+            name: d.version_name(),
+            render: Some(crate::develop::render_stamp(&d.sidecar))
+                .filter(|s| !matches!(s.as_str(), "pending" | "absent" | "")),
+            notes: None,
+            development: d,
+        })
+        .collect()
 }
 
 /// L'empreinte de similitude de `file` à noter, `None` si l'index l'a déjà (même fichier,
