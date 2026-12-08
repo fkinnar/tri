@@ -1724,6 +1724,10 @@ compute-colours-raw = Couleurs  données brutes
 compute-palette-developed = Couleurs  rendus { $engine }
 compute-task-progress = { $what } · { $name } : { $done }/{ $total }
 compute-task-cancel = Arrêter ce calcul
+compute-task-scanning = { $what } · { $name } : { $n } { $n ->
+    [one] dossier parcouru
+   *[other] dossiers parcourus
+}
 compute-task-done = { $what } · { $name } : { $computed } calculées, { $cached } déjà en cache{ $failed ->
     [0] {""}
    *[other] , { $failed } en échec

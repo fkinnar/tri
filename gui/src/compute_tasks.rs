@@ -25,6 +25,9 @@ pub struct ComputeTask {
     /// Images concernées, connues une fois le dossier parcouru (0 avant).
     total: Arc<AtomicUsize>,
     cancel: Arc<AtomicBool>,
+    /// Dossiers parcourus avant le calcul (préparation hors ligne : l'arbre entier),
+    /// `usize::MAX` une fois le parcours fini (ou sans parcours).
+    scanned: Arc<AtomicUsize>,
     handle: Option<JoinHandle<Result<Summary, String>>>,
 }
 
@@ -43,8 +46,14 @@ impl ComputeTask {
         let done = Arc::new(AtomicUsize::new(0));
         let total = Arc::new(AtomicUsize::new(0));
         let cancel = Arc::new(AtomicBool::new(false));
+        let scanned = Arc::new(AtomicUsize::new(usize::MAX));
         let (folder, name) = (target.folder().to_path_buf(), target.name());
+        let walked = scanned.clone();
         let (d, t, c) = (done.clone(), total.clone(), cancel.clone());
+        let offline = match &target {
+            Target::Offline(dir, _) => Some(dir.clone()),
+            _ => None,
+        };
         let handle = std::thread::spawn(move || {
             let files = match target {
                 Target::Folder(dir) => {
@@ -55,6 +64,17 @@ impl ComputeTask {
                     let files = tri::media::scan(&dir, 1).map_err(|e| e.to_string())?;
                     // Vues : notées dans l'index (« Toutes les photos », #561).
                     tri::index::seen(&dir, 1, &files);
+                    files
+                }
+                // Hors ligne (#640) : tout l'arbre, noté dans l'index (c'est lui qu'on lit
+                // quand le disque n'est pas là).
+                Target::Offline(dir, depth) => {
+                    walked.store(0, Ordering::Relaxed);
+                    let files = walk_tree(&dir, depth, &c, &|n| {
+                        walked.store(n, Ordering::Relaxed);
+                        repaint();
+                    })?;
+                    walked.store(usize::MAX, Ordering::Relaxed);
                     files
                 }
                 Target::Images { files, .. } => {
@@ -75,7 +95,16 @@ impl ComputeTask {
                 t.store(of, Ordering::Relaxed);
                 repaint();
             };
-            Ok(tri::compute::run(&files, kind, &producer, &c, &step))
+            let summary = tri::compute::run(&files, kind, &producer, &c, &step);
+            // Cache gardé sur le disque (#378) : une copie dans le cache central, sinon
+            // partie avec lui.
+            if let Some(dir) = offline.filter(|_| !c.load(Ordering::Relaxed)) {
+                producer
+                    .cache
+                    .copy_to_central(&dir)
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(summary)
         });
         ComputeTask {
             id,
@@ -85,8 +114,16 @@ impl ComputeTask {
             done,
             total,
             cancel,
+            scanned,
             handle: Some(handle),
         }
+    }
+
+    /// Dossiers parcourus jusqu'ici, tant que le parcours de l'arbre n'est pas fini
+    /// (préparation hors ligne) ; `None` ensuite.
+    pub fn scanning(&self) -> Option<usize> {
+        let n = self.scanned.load(Ordering::Relaxed);
+        (n != usize::MAX).then_some(n)
     }
 
     /// Avancement : (faites, à faire).
@@ -115,11 +152,54 @@ impl ComputeTask {
     }
 }
 
+/// Parcourt `dir` et ses sous-dossiers (`depth` niveaux ; dossiers cachés et cartes
+/// d'appareil écartés) **dossier par dossier**, chacun noté dans l'index dès qu'il est lu
+/// (retour du 08/12/2026 : tout noté à la fin, un disque parti au milieu du parcours
+/// perdait tout). `walked` reçoit le nombre de dossiers lus. Rend les images trouvées.
+fn walk_tree(
+    dir: &std::path::Path,
+    depth: usize,
+    cancel: &AtomicBool,
+    walked: &dyn Fn(usize),
+) -> Result<Vec<tri::media::MediaFile>, String> {
+    let mut files = Vec::new();
+    let mut todo = vec![(dir.to_path_buf(), 1usize)];
+    let mut count = 0;
+    while let Some((here, level)) = todo.pop() {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let found = match tri::media::scan(&here, 1) {
+            Ok(found) => found,
+            // Le dossier de départ illisible : la tâche échoue ; un sous-dossier : passé.
+            Err(e) if here == dir => return Err(e.to_string()),
+            Err(_) => continue,
+        };
+        tri::index::seen(&here, 1, &found);
+        files.extend(found);
+        count += 1;
+        walked(count);
+        if level < depth {
+            for sub in tri::places::subfolders(&here, false).unwrap_or_default() {
+                if !tri::locate::is_camera_card(&sub) {
+                    todo.push((sub, level + 1));
+                }
+            }
+        }
+    }
+    files.sort_by(tri::media::compare);
+    Ok(files)
+}
+
 /// Sur quoi porte un calcul.
 #[derive(Clone)]
 pub enum Target {
     /// Les images d'un dossier (lues au départ de la tâche).
     Folder(PathBuf),
+    /// Un dossier rendu disponible hors ligne (#640) et ses sous-dossiers, sur tant de
+    /// niveaux : noté dans l'index, puis son cache gardé sur le disque copié dans le
+    /// cache central.
+    Offline(PathBuf, usize),
     /// Des images choisies (sélection, image courante), de ce dossier.
     Images {
         /// Dossier des images.
@@ -133,14 +213,16 @@ impl Target {
     /// Dossier des images.
     pub fn folder(&self) -> &std::path::Path {
         match self {
-            Target::Folder(dir) | Target::Images { folder: dir, .. } => dir,
+            Target::Folder(dir) | Target::Offline(dir, _) | Target::Images { folder: dir, .. } => {
+                dir
+            }
         }
     }
 
     /// Nom à l'écran : le dossier, ou « n images ».
     pub fn name(&self) -> String {
         match self {
-            Target::Folder(dir) => crate::app::folder_name(dir),
+            Target::Folder(dir) | Target::Offline(dir, _) => crate::app::folder_name(dir),
             Target::Images { files, .. } => t!("compute-images", n = files.len()),
         }
     }
@@ -166,6 +248,47 @@ pub fn kind_label(kind: Kind) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_offline_preparation_walks_the_whole_tree() {
+        // #640 : le dossier et ses sous-dossiers, lus dossier par dossier ; le compte des
+        // dossiers parcourus, puis celui des images.
+        let dir = tempfile::tempdir().unwrap();
+        let photos = dir.path().join("photos");
+        std::fs::create_dir_all(photos.join("sous/encore")).unwrap();
+        std::fs::create_dir_all(photos.join(".cache")).unwrap();
+        for name in ["a.jpg", "sous/b.jpg", "sous/encore/c.jpg", ".cache/d.jpg"] {
+            image::RgbImage::from_pixel(32, 24, image::Rgb([40, 90, 200]))
+                .save(photos.join(name))
+                .unwrap();
+        }
+        let cache = tri::cache::Cache::open(dir.path().join("cache")).unwrap();
+        let producer = || CachedPreviews {
+            cache: cache.clone(),
+            settings: tri::preview::Settings::default(),
+            developers: tri::develop::Developers::none().into(),
+        };
+        let run = |depth| {
+            let mut task = ComputeTask::start(
+                1,
+                Target::Offline(photos.clone(), depth),
+                Kind::Previews,
+                false,
+                producer(),
+                || {},
+            );
+            loop {
+                if let Some(result) = task.finished() {
+                    result.unwrap();
+                    assert_eq!(task.scanning(), None, "parcours fini");
+                    break task.progress();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        assert_eq!(run(16), (3, 3), "tout l'arbre, sans le dossier caché");
+        assert_eq!(run(2), (2, 2), "deux niveaux");
+    }
 
     #[test]
     fn a_task_computes_the_folder_and_says_so() {

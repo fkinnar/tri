@@ -64,6 +64,10 @@ changement).
 - `release_disk(racine)` : l'inverse, les entrées vont où leurs photos les attendent
   désormais (cache plus haut, sinon chez l'utilisateur), l'interrupteur est retiré
   (`store::release` : les données repartent dans le dossier de données) ;
+- `copy_to_central(dossier)` (#640) : **copie** dans le cache central les entrées gardées
+  sur un disque pour les photos de `dossier` et de ses sous-dossiers (pas les 1:1, celles
+  déjà copiées sautées), pour qu'un dossier disponible hors ligne se voie encore quand son
+  disque n'est pas là (voir [offline.md](offline.md)) ;
 - `disk_usage(racine)` / `clear_disk(racine)` (10/11/2026) : place de tout ce que garde
   `.tri/cache`, et son vidage (entrées de photos disparues comprises) ; l'interrupteur
   demeure, le cache reste gardé là, les données des dossiers ne sont pas touchées ;

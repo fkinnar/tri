@@ -5,9 +5,8 @@ Un dossier marqué **disponible hors ligne** se **parcourt** quand même : panne
 dossiers, grille, plein écran, filtres sur les notes. Rien de ce qui demande le fichier
 lui-même : rendu RAW, 100 %, analyses nouvelles, notes, actions sur les fichiers.
 
-C'est l'étape 1 de #640 (parcours en lecture seule). À venir : calculer les aperçus
-manquants avant de partir, puis un journal des modifications faites hors ligne, écrites au
-retour du disque.
+Étapes 1 et 2 de #640 : parcours en lecture seule, et dossier préparé avant de partir. À
+venir : un journal des modifications faites hors ligne, écrites au retour du disque.
 
 ## Marquer un dossier
 
@@ -20,6 +19,24 @@ du nom montre où est la marque.
 Les marques sont dans le fichier `offline` du dossier de données (`[data] dir`), un chemin
 par ligne (`offline::marked`, `offline::set_marked`). Marquer un dossier au-dessus d'autres
 marques les remplace ; marquer dans un dossier marqué n'ajoute rien.
+
+## Préparé avant de partir (étape 2)
+
+Cocher **Disponible hors ligne** prépare le dossier tout de suite, en fond (une ligne dans
+la barre d'état, avec son bouton d'arrêt ; `compute_tasks::Target::Offline`) :
+
+1. le dossier et ses sous-dossiers (`[index] walk_depth` niveaux) sont notés dans l'index,
+   même ceux jamais ouverts : ils se parcourent aussi hors ligne. Chaque dossier est noté
+   dès qu'il est lu (un disque parti au milieu garde ce qui a été lu), et la barre d'état
+   compte les dossiers lus jusqu'au début des aperçus ;
+2. leurs vignettes et aperçus manquants sont calculés (`compute::Kind::Previews` : aperçu
+   boîtier d'un RAW, aperçu standard d'une image plate) ; ce qui est déjà là est sauté ;
+3. quand leur cache est gardé sur le disque lui-même (« Données de tri sur ce disque »,
+   #378), il est copié dans le cache central (`Cache::copy_to_central`, pas les 1:1) :
+   sinon il partirait avec le disque.
+
+Quand le disque d'un dossier marqué revient, le dossier est préparé de nouveau (photos
+ajoutées ailleurs entre-temps) : seul ce qui manque est calculé.
 
 ## Absent, pas disparu
 

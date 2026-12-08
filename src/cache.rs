@@ -750,6 +750,27 @@ impl Cache {
         })
     }
 
+    /// Copie dans le cache central les entrées gardées sur un disque (`.tri/`, #378) des
+    /// photos de `under` et de ses sous-dossiers : de quoi les voir quand ce disque n'est
+    /// pas là (dossier disponible hors ligne, #640). Les 1:1 restent sur le disque (trop
+    /// gros, jamais montrés hors ligne) ; une entrée déjà copiée n'est pas refaite. Sans
+    /// cache sur disque, rien.
+    pub fn copy_to_central(&self, under: &Path) -> io::Result<Usage> {
+        let under = std::path::absolute(under)?;
+        let Some(disk) = self.disk_of(&under) else {
+            return Ok(Usage::default());
+        };
+        let mut copied = Usage::default();
+        for (level, shard, folder) in self.shards_under(&disk_dir(&disk), Some(&disk), &under) {
+            if matches!(level, Level::Full | Level::EmbeddedFull) {
+                continue;
+            }
+            let to = self.level_dir(level).join(folder_id(&folder));
+            copied.add(copy_entries(&shard, &to, &folder.to_string_lossy())?);
+        }
+        Ok(copied)
+    }
+
     /// Dossiers d'entrées du rangement `store` (le cache central, ou le [`disk_dir`] d'un
     /// disque dont `base` est la racine) qui gardent les photos de `under` ou d'un de ses
     /// sous-dossiers : (niveau, dossier d'entrées, dossier de photos).
@@ -1266,6 +1287,43 @@ fn relative_name(relative: &Path) -> String {
 /// Déplace les entrées du dossier `from` dans `to` (créé, sa source notée), puis supprime
 /// `from`. Vers un autre disque, copie puis suppression ; une entrée déjà présente dans
 /// `to` (calculée pendant le déplacement) est gardée.
+/// Copie les entrées du dossier d'entrées `from` dans `to` (repère `source`), sans
+/// remplacer celles déjà là ni toucher à `from`.
+fn copy_entries(from: &Path, to: &Path, source: &str) -> io::Result<Usage> {
+    let entries = match fs::read_dir(from) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Usage::default()),
+        Err(e) => return Err(e),
+    };
+    fs::create_dir_all(to)?;
+    if !to.join(SOURCE).is_file() {
+        fs::write(to.join(SOURCE), source)?;
+    }
+    let mut copied = Usage::default();
+    for file in entries.flatten() {
+        let path = file.path();
+        if path.extension().is_none_or(|e| e != "jpg" && e != "bin") {
+            continue;
+        }
+        let target = to.join(file.file_name());
+        if target.exists() {
+            continue;
+        }
+        // Écrite à côté puis renommée : jamais une entrée à moitié copiée.
+        let partial = to.join(format!("{}.part", file.file_name().to_string_lossy()));
+        match fs::copy(&path, &partial) {
+            Ok(bytes) => {
+                fs::rename(&partial, &target)?;
+                copied.bytes += bytes;
+                copied.entries += 1;
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(copied)
+}
+
 fn move_entries(from: &Path, to: &Path, source: &str) -> io::Result<Usage> {
     // Les calculs du dossier peuvent encore écrire ou remplacer des entrées pendant qu'on
     // les déplace (dossier renommé juste après un déchargement, 26/11/2026 : « No such

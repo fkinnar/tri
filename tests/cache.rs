@@ -454,3 +454,38 @@ fn a_disk_cache_is_measured_and_cleared_whole() {
     // Rien à vider ailleurs.
     assert_eq!(cache.clear_disk(dir.path()).unwrap(), Usage::default());
 }
+
+#[test]
+fn a_disk_cache_is_copied_to_the_central_one_for_offline_folders() {
+    // #640 : un dossier disponible hors ligne dont le cache est sur son disque (#378) : une
+    // copie dans le cache central, pour le voir quand le disque n'est pas là. Pas les 1:1.
+    let dir = tempfile::tempdir().unwrap();
+    let cache = Cache::open(dir.path().join("cache")).unwrap();
+    let disk = dir.path().join("disque");
+    let photo = disk.join("2026/séance/DSCF0001.RAF");
+    fs::create_dir_all(photo.parent().unwrap()).unwrap();
+    fs::write(&photo, b"contenu RAW factice").unwrap();
+    cache.use_disk(&disk).unwrap();
+    cache
+        .put(
+            &Key::new(&photo, Level::Thumbnail, "s=400").unwrap(),
+            &gradient(),
+        )
+        .unwrap();
+    cache
+        .put(&Key::new(&photo, Level::Full, "f").unwrap(), &gradient())
+        .unwrap();
+    assert_eq!(cache.usage(Level::Thumbnail).unwrap(), Usage::default());
+    let copied = cache.copy_to_central(&disk.join("2026")).unwrap();
+    assert_eq!(copied.entries, 1, "la vignette, pas le 1:1");
+    assert_eq!(cache.usage(Level::Thumbnail).unwrap().entries, 1);
+    assert_eq!(cache.usage(Level::Full).unwrap(), Usage::default());
+    assert!(
+        cache.contains(&Key::new(&photo, Level::Thumbnail, "s=400").unwrap()),
+        "toujours sur le disque"
+    );
+    // Déjà copiée : rien de plus.
+    assert_eq!(cache.copy_to_central(&disk).unwrap(), Usage::default());
+    // Sans cache sur disque : rien à faire.
+    assert_eq!(cache.copy_to_central(dir.path()).unwrap(), Usage::default());
+}
