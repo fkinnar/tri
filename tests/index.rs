@@ -285,7 +285,10 @@ fn measure_one_hundred_thousand_palettes() {
 fn an_offline_folder_is_listed_from_the_index() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("index.sqlite");
-    let nas = Path::new("/Volumes/NAS-ABSENT/Photos");
+    // Un chemin absolu sur tous les systèmes (`/Volumes/…` ne l'est pas sous Windows),
+    // jamais créé : rien n'est lu sur le disque.
+    let absent = dir.path().join("nas-absent").join("Photos");
+    let nas = absent.as_path();
     let (a, b) = (nas.join("2026/a.RAF"), nas.join("2026/sous/b.JPG"));
     let mut index = Index::open(&db).unwrap();
     index
