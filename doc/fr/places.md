@@ -154,6 +154,9 @@ Triés par nom sans tenir compte de la casse ; dossiers cachés (`.xxx`) seuleme
 
 ## Arborescence (`Tree`)
 
+- **disques cloud** (`on_cloud`, 08/12/2026) : iCloud Drive, `~/Library/CloudStorage`,
+  OneDrive, Dropbox, Google Drive, montages rclone, et les dossiers de `[places] cloud` ;
+  le cache n'y est jamais gardé (voir [cache.md](cache.md)) ;
 - rien n'est parcouru d'avance : un dossier est lu quand on le **déplie** (`expand`,
   `toggle`), puis gardé ; instantané même sur un NAS ;
 - **lectures en fond** (16/11/2026 : un montage iCloud sous Linux figeait la fenêtre,

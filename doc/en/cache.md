@@ -56,6 +56,14 @@ its path **relative** to the root (written with `/` on every system). Mounted el
 `Cache::disk_of(folder)` is the switch's root (`store::holder`: the nearest `.tri/keep`
 going up, remembered per folder, forgotten at every change).
 
+**Never on a cloud drive** (feedback of 2026-12-08): iCloud Drive, Google Drive,
+OneDrive, Dropbox, rclone mounts and the folders of `[places] cloud`
+(`places::on_cloud`) sync file by file, and thousands of small cache files are their
+worst case. There, the switch keeps only the sort data in `.tri/`; `disk_of` gives `None`
+and the cache stays central (`use_disk` only sets the switch). A `.tri/cache` left on such
+a drive from before is brought back to the central cache when its folder is opened
+(`Cache::leave_cloud`).
+
 - `use_disk(root)`: sets the switch (`store::keep`: the folders' data move to their
   `.tri/`) and **moves** the entries already computed into `.tri/cache` (central cache,
   or a cache higher up): nothing is computed again;

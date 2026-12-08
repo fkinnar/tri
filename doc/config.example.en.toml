@@ -208,6 +208,14 @@ eject_retry_ms = 1000
 # Folder unfolded in the panel: wait for its list (ms); beyond it (iCloud, NAS), it is
 # read in the background, without freezing the interface.
 read_wait_ms = 150
+# Synced folders besides those tri recognises by itself (iCloud Drive, Google Drive,
+# OneDrive, Dropbox, rclone mounts): the cache is never kept there, only the sort data.
+#
+# Thousands of small files are the worst case for a file-by-file sync; the cache, which
+# can be computed again, stays in each machine's central cache. For Nextcloud,
+# Syncthing, pCloud… (~/… accepted). Example:
+# cloud = ["~/Nextcloud"]
+cloud = []
 
 [develop]
 # darktable, to see its developments in tri: found automatically, a path, or off.

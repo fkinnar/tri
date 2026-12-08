@@ -160,6 +160,9 @@ pub struct PlaceSettings {
     /// Dossier déplié dans le panneau : attente de sa liste (ms) ; au-delà (iCloud, NAS),
     /// elle est lue en fond et l'interface ne se fige pas (retour du 16/11/2026).
     pub read_wait_ms: u64,
+    /// Dossiers synchronisés en plus de ceux reconnus seuls (Nextcloud, Syncthing,
+    /// pCloud… ; `~/…` accepté) : traités comme un disque cloud ([`on_cloud`]).
+    pub cloud: Vec<String>,
 }
 
 impl Default for PlaceSettings {
@@ -173,6 +176,7 @@ impl Default for PlaceSettings {
             eject_lock_ms: 5000,
             eject_retries: 5,
             eject_retry_ms: 1000,
+            cloud: Vec::new(),
             read_wait_ms: 150,
         }
     }
@@ -380,6 +384,83 @@ fn cloud_drives(os: &str, home: &Path) -> Vec<Place> {
         path,
         kind: PlaceKind::Network,
     }]
+}
+
+/// Vrai si `path` est sur un disque cloud synchronisé fichier par fichier (iCloud Drive,
+/// Google Drive, OneDrive, Dropbox ; sous Linux, un montage rclone) : de petits fichiers
+/// nombreux y sont le pire cas (retour du 08/12/2026), le cache n'y est jamais gardé.
+pub fn on_cloud(path: &Path) -> bool {
+    if CLOUD_FOLDERS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|c| path.starts_with(c))
+    {
+        return true;
+    }
+    let os = std::env::consts::OS;
+    let mounts = if os == "linux" {
+        fs::read_to_string("/proc/mounts").unwrap_or_default()
+    } else {
+        String::new()
+    };
+    on_cloud_in(path, os, home().as_deref(), &mounts)
+}
+
+/// Dossiers synchronisés donnés par la configuration (`[places] cloud`).
+static CLOUD_FOLDERS: std::sync::RwLock<Vec<PathBuf>> = std::sync::RwLock::new(Vec::new());
+
+/// Retient les dossiers synchronisés de `[places] cloud` ([`on_cloud`]), au démarrage et
+/// quand les réglages changent.
+pub fn set_cloud_folders(settings: &PlaceSettings) {
+    *CLOUD_FOLDERS.write().unwrap_or_else(|e| e.into_inner()) = settings
+        .cloud
+        .iter()
+        .map(|c| crate::settings::expand_home(c))
+        .collect();
+}
+
+/// Ajoute un dossier synchronisé (tests : un dossier temporaire tenu pour un disque cloud).
+pub fn add_cloud_folder(dir: &Path) {
+    CLOUD_FOLDERS
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(dir.to_path_buf());
+}
+
+/// [`on_cloud`] d'après le système `os`, le dossier personnel `home` et la table des
+/// montages `mounts` (`/proc/mounts`).
+fn on_cloud_in(path: &Path, os: &str, home: Option<&Path>, mounts: &str) -> bool {
+    if let Some(home) = home {
+        let mut roots = vec![
+            // iCloud Drive et les dossiers iCloud des applications ; File Provider (Google
+            // Drive, OneDrive, Dropbox récents).
+            home.join("Library/Mobile Documents"),
+            home.join("Library/CloudStorage"),
+            home.join("iCloudDrive"),
+            home.join("Dropbox"),
+            home.join("Google Drive"),
+        ];
+        if os == "windows" || os == "macos" {
+            roots.push(home.join("OneDrive"));
+        }
+        if roots.iter().any(|r| path.starts_with(r)) {
+            return true;
+        }
+        // « OneDrive - Entreprise » (Windows).
+        if let Ok(rest) = path.strip_prefix(home)
+            && let Some(first) = rest.components().next()
+            && first.as_os_str().to_string_lossy().starts_with("OneDrive")
+        {
+            return true;
+        }
+    }
+    mounts.lines().any(|line| {
+        let mut f = line.split_whitespace();
+        let (_, point, fs_type) = (f.next(), f.next(), f.next());
+        matches!(fs_type, Some("fuse.rclone"))
+            && point.is_some_and(|p| path.starts_with(p.replace("\\040", " ")))
+    })
 }
 
 /// Types de systèmes de fichiers réseau, tels que les écrivent `mount` (macOS) et
@@ -2455,6 +2536,34 @@ impl Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cloud_drives_are_recognised() {
+        let home = Path::new("/Users/u");
+        let cloud =
+            |p: &str, os: &str, mounts: &str| on_cloud_in(Path::new(p), os, Some(home), mounts);
+        assert!(cloud(
+            "/Users/u/Library/Mobile Documents/com~apple~CloudDocs/Photos",
+            "macos",
+            ""
+        ));
+        assert!(cloud(
+            "/Users/u/Library/CloudStorage/GoogleDrive-x/Photos",
+            "macos",
+            ""
+        ));
+        assert!(cloud("/Users/u/OneDrive - Travail/Photos", "windows", ""));
+        assert!(cloud("/Users/u/Dropbox/Photos", "linux", ""));
+        assert!(!cloud("/Users/u/Pictures/2026", "macos", ""));
+        assert!(!cloud("/Volumes/NAS/Photos", "macos", ""));
+        let mounts = "icloud: /home/u/iCloud fuse.rclone rw 0 0\n\
+                      nas:/photo /mnt/nas nfs4 rw 0 0\n";
+        assert!(cloud("/home/u/iCloud/Photos", "linux", mounts));
+        assert!(
+            !cloud("/mnt/nas/2026", "linux", mounts),
+            "un NAS n'est pas un cloud"
+        );
+    }
 
     #[test]
     fn a_folder_on_a_share_is_told_from_a_local_one() {

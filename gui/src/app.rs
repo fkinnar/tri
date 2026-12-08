@@ -1015,6 +1015,14 @@ impl Prepared {
             };
         }
         let dir = folder.dir.as_path();
+        // Un cache gardé sur un disque cloud (d'avant le 08/12/2026) : rapatrié dans le
+        // cache central, une fois.
+        if let Some(cache) = cache
+            && !tri::folder::is_virtual(dir)
+            && let Err(e) = cache.leave_cloud(dir)
+        {
+            trace(|| format!("cache du disque cloud pas rapatrié : {e}"));
+        }
         let mut dirs: std::collections::BTreeSet<&Path> = folder
             .files
             .iter()
@@ -2708,6 +2716,11 @@ impl TriApp {
             new.gui.theme.apply(ctx, &new.gui.colors);
         }
         tri::log::set_settings(new.engine().log.clone());
+        // Dossiers synchronisés (`[places] cloud`), globaux au processus : pas dans les
+        // tests (chacun pose les siens).
+        if !cfg!(test) {
+            tri::places::set_cloud_folders(&new.places);
+        }
         let (keymap, warnings) = new.keymap();
         self.keymap = keymap;
         // Raccourcis ou langue changés : l'aide se prépare à nouveau.
@@ -10841,8 +10854,11 @@ impl TriApp {
                                 // met déjà.
                                 let cache_text = cache.as_ref().and_then(|cache| {
                                     use tri::cache::Location;
-                                    let here =
-                                        cache.disk_of(&row.path).as_deref() == Some(&row.path);
+                                    // L'interrupteur posé ici ; le cache y est aussi, sauf sur
+                                    // un disque cloud (les données de tri seules).
+                                    let here = tri::store::holder(&row.path).as_deref()
+                                        == Some(row.path.as_path());
+                                    let cached = here && cache.disk_of(&row.path).is_some();
                                     // Une bascule : le même libellé, cochée quand c'est le cas.
                                     let text = if here {
                                         Some(if removable {
@@ -10857,14 +10873,14 @@ impl TriApp {
                                         (location != Location::Folder)
                                             .then(|| t!("folder-menu-cache-folder"))
                                     };
-                                    text.map(|text| (text, here))
+                                    text.map(|text| (text, here, cached))
                                 });
                                 groups.group(
                                     ui,
                                     "preferences",
                                     &t!("folder-group-preferences"),
                                     |ui| {
-                                        if let Some((text, here)) = cache_text {
+                                        if let Some((text, here, cached)) = cache_text {
                                             if ui
                                                 .add(marks::checked_entry(ui, text, here))
                                                 .on_hover_text(t!("folder-menu-cache-tip"))
@@ -10875,7 +10891,7 @@ impl TriApp {
                                             }
                                             // Vider le cache gardé là (10/11/2026) : une
                                             // action (raccourci possible), une boîte confirme.
-                                            if here {
+                                            if cached {
                                                 let text = if removable {
                                                     t!("folder-menu-cache-clear-disk")
                                                 } else {
