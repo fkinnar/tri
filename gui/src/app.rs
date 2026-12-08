@@ -1267,7 +1267,7 @@ pub struct TriApp {
     /// lancement ont été vus.
     offline_return: Option<crate::offline_return::OfflineReturn>,
     offline_reading: Option<(PathBuf, mpsc::Receiver<Vec<tri::journal::Return>>)>,
-    offline_writing: Option<mpsc::Receiver<(Vec<PathBuf>, Vec<(PathBuf, String)>)>>,
+    offline_writing: Option<mpsc::Receiver<tri::journal::Written>>,
     offline_checked: bool,
     /// Dossiers revenus dont les notes posées hors ligne attendent la boîte.
     offline_queue: Vec<PathBuf>,

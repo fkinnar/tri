@@ -242,12 +242,12 @@ pub fn prepare(pending: Vec<Pending>, convention: crate::xmp::Convention) -> Vec
         .collect()
 }
 
+/// Bilan d'une écriture ([`write`]) : les photos écrites, et les échecs avec leur raison.
+pub type Written = (Vec<PathBuf>, Vec<(PathBuf, String)>);
+
 /// Écrit les notes `notes` de chaque photo dans ses sidecars, comme une note posée dans
 /// `tri` (la paire RAW+JPEG suit). Rend les photos écrites et les échecs.
-pub fn write(
-    items: &[(PathBuf, Notes)],
-    convention: crate::xmp::Convention,
-) -> (Vec<PathBuf>, Vec<(PathBuf, String)>) {
+pub fn write(items: &[(PathBuf, Notes)], convention: crate::xmp::Convention) -> Written {
     let mut book = crate::notes::NoteBook::load(items.iter().map(|(p, _)| p.as_path()), convention);
     let (mut written, mut failed) = (Vec::new(), Vec::new());
     for (path, notes) in items {
