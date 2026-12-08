@@ -631,9 +631,34 @@ impl Cache {
 
     /// Racine du cache sur disque qui garde les images de `folder` (absolu) : celle de
     /// l'interrupteur « garder les données de tri ici » ([`crate::store::holder`]) ;
-    /// `None` : cache central.
+    /// `None` : cache central. Jamais sur un disque cloud ([`crate::places::on_cloud`],
+    /// retour du 08/12/2026 : des milliers de petits fichiers, le pire cas pour iCloud) :
+    /// là, seules les données de tri vont dans `.tri/`, le cache reste central.
     pub fn disk_of(&self, folder: &Path) -> Option<PathBuf> {
-        crate::store::holder(folder)
+        crate::store::holder(folder).filter(|root| !crate::places::on_cloud(root))
+    }
+
+    /// Un cache gardé dans `.tri/cache` d'un disque cloud (d'avant [`Cache::disk_of`] qui
+    /// l'écarte), au-dessus de `folder` : ses entrées reviennent dans le cache central,
+    /// le dossier est supprimé. Renvoie ce qui a été déplacé (rien d'ordinaire).
+    pub fn leave_cloud(&self, folder: &Path) -> io::Result<Usage> {
+        let folder = std::path::absolute(folder)?;
+        let Some(root) = crate::store::holder(&folder) else {
+            return Ok(Usage::default());
+        };
+        let marker = disk_dir(&root);
+        if !crate::places::on_cloud(&root) || !marker.is_dir() {
+            return Ok(Usage::default());
+        }
+        note_removal();
+        let aside = root.join(format!(".tri-cache-{}", std::process::id()));
+        fs::rename(&marker, &aside)?;
+        let shards = self.shards_under(&aside, Some(&root), &root);
+        let moved = self.rehome(shards, Path::to_path_buf)?;
+        if aside.is_dir() {
+            fs::remove_dir_all(&aside)?;
+        }
+        Ok(moved)
     }
 
     /// Garde désormais dans `root` (racine d'un disque amovible, ou un dossier qu'on veut
@@ -643,6 +668,11 @@ impl Cache {
     /// Renvoie ce qui a été déplacé.
     pub fn use_disk(&self, root: &Path) -> io::Result<Usage> {
         let root = std::path::absolute(root)?;
+        // Disque cloud : les données de tri seules, le cache reste central.
+        if crate::places::on_cloud(&root) {
+            crate::store::keep(crate::store::data_dir().as_deref(), &root)?;
+            return Ok(Usage::default());
+        }
         let holder = self.disk_of(&root);
         if holder.as_deref() == Some(root.as_path()) {
             return Ok(Usage::default());

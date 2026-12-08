@@ -148,6 +148,9 @@ folders followed; error if `dir` is unreadable.
 
 ## Tree (`Tree`)
 
+- **cloud drives** (`on_cloud`, 2026-12-08): iCloud Drive, `~/Library/CloudStorage`,
+  OneDrive, Dropbox, Google Drive, rclone mounts, and the folders of `[places] cloud`; the
+  cache is never kept there (see [cache.md](cache.md));
 - nothing is walked ahead of time: a folder is read when it is **expanded** (`expand`,
   `toggle`), then kept; instant even on a NAS;
 - **background reads** (2026-11-16: an iCloud mount on Linux froze the window, "not

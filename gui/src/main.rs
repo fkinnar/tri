@@ -111,6 +111,7 @@ fn main() -> eframe::Result {
     // Journal des plantages, dans le dossier de données (voir `crash.rs`).
     // Repli de la mémoire des notes pour les dossiers en lecture seule (issue n° 368).
     tri::reconcile::set_data_dir(settings.engine().data_dir());
+    tri::places::set_cloud_folders(&settings.engine().places);
     tri::xmp::set_rules(settings.engine().xmp.rules());
     tri::media::set_check_threads(settings.gui.folders.sidecar_check_threads);
     // Journal de l'application (issue n° 398), avec les plantages (voir `crash.rs`).

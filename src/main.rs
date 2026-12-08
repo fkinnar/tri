@@ -2456,6 +2456,7 @@ fn run() -> AnyResult<()> {
     let settings = settings(&args);
     tri::i18n::set_language(settings.i18n.language.resolve());
     tri::reconcile::set_data_dir(settings.data_dir());
+    tri::places::set_cloud_folders(&settings.places);
     tri::xmp::set_rules(settings.xmp.rules());
 
     if args.help {

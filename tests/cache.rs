@@ -454,3 +454,61 @@ fn a_disk_cache_is_measured_and_cleared_whole() {
     // Rien à vider ailleurs.
     assert_eq!(cache.clear_disk(dir.path()).unwrap(), Usage::default());
 }
+
+#[test]
+fn a_cloud_drive_keeps_its_sort_data_but_never_the_cache() {
+    // Retour du 08/12/2026 : sur iCloud, des milliers de petits fichiers de cache sont le
+    // pire cas ; « Données de tri dans ce dossier » n'y garde que les données de tri.
+    let dir = tempfile::tempdir().unwrap();
+    let cache = Cache::open(dir.path().join("cache")).unwrap();
+    let cloud = dir.path().join("Nuage");
+    let photo = cloud.join("séance/DSCF0001.RAF");
+    fs::create_dir_all(photo.parent().unwrap()).unwrap();
+    fs::write(&photo, b"contenu RAW factice").unwrap();
+    tri::places::add_cloud_folder(&cloud);
+    cache.use_disk(&cloud).unwrap();
+    assert_eq!(
+        tri::store::holder(&cloud),
+        Some(cloud.clone()),
+        "données de tri là"
+    );
+    assert!(cache.disk_of(&cloud).is_none(), "le cache reste central");
+    assert!(!tri::cache::disk_dir(&cloud).exists());
+    let key = Key::new(&photo, Level::Thumbnail, "s=400").unwrap();
+    cache.put(&key, &gradient()).unwrap();
+    assert_eq!(cache.usage(Level::Thumbnail).unwrap().entries, 1);
+}
+
+#[test]
+fn a_cache_kept_on_a_cloud_drive_comes_back_to_the_central_one() {
+    // Gardé sur le disque avant qu'il soit reconnu comme cloud : rapatrié.
+    let dir = tempfile::tempdir().unwrap();
+    let cache = Cache::open(dir.path().join("cache")).unwrap();
+    let synced = dir.path().join("Synchronisé");
+    let photo = synced.join("séance/DSCF0001.RAF");
+    fs::create_dir_all(photo.parent().unwrap()).unwrap();
+    fs::write(&photo, b"contenu RAW factice").unwrap();
+    cache.use_disk(&synced).unwrap();
+    let key = Key::new(&photo, Level::Thumbnail, "s=400").unwrap();
+    cache.put(&key, &gradient()).unwrap();
+    assert!(tri::cache::disk_dir(&synced).is_dir());
+    tri::places::add_cloud_folder(&synced);
+    let moved = cache.leave_cloud(photo.parent().unwrap()).unwrap();
+    assert_eq!(moved.entries, 1);
+    assert!(
+        !tri::cache::disk_dir(&synced).exists(),
+        "plus de cache sur le disque"
+    );
+    assert!(cache.contains(&key), "retrouvé dans le cache central");
+    assert_eq!(cache.usage(Level::Thumbnail).unwrap().entries, 1);
+    assert_eq!(
+        tri::store::holder(&synced),
+        Some(synced.clone()),
+        "données de tri gardées"
+    );
+    assert_eq!(
+        cache.leave_cloud(&synced).unwrap(),
+        Usage::default(),
+        "une fois"
+    );
+}

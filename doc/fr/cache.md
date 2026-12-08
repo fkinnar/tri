@@ -58,6 +58,14 @@ avant, renommé à l'ouverture), avec la même organisation
 `.tri/keep` le plus proche en remontant, gardé en mémoire par dossier, oublié à chaque
 changement).
 
+**Jamais sur un disque cloud** (retour du 08/12/2026) : iCloud Drive, Google Drive,
+OneDrive, Dropbox, les montages rclone et les dossiers de `[places] cloud`
+(`places::on_cloud`) se synchronisent fichier par fichier, et des milliers de petits
+fichiers de cache sont leur pire cas. Là, l'interrupteur ne garde que les données de tri
+dans `.tri/` ; `disk_of` donne `None` et le cache reste central (`use_disk` ne fait que
+poser l'interrupteur). Un `.tri/cache` resté d'avant sur un tel disque revient dans le
+cache central à l'ouverture de son dossier (`Cache::leave_cloud`).
+
 - `use_disk(racine)` : pose l'interrupteur (`store::keep` : les données des dossiers
   passent dans leur `.tri/`) et **déplace** dans `.tri/cache` les entrées déjà calculées
   (cache central, ou cache plus haut) : rien n'est recalculé ;

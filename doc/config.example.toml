@@ -211,6 +211,15 @@ eject_retry_ms = 1000
 # Dossier déplié dans le panneau : attente de sa liste (ms) ; au-delà (iCloud, NAS), elle
 # est lue en fond, sans figer l'interface.
 read_wait_ms = 150
+# Dossiers synchronisés en plus de ceux que tri reconnaît seul (iCloud Drive, Google Drive,
+# OneDrive, Dropbox, montages rclone) : le cache n'y est jamais gardé, seulement les
+# données de tri.
+#
+# Des milliers de petits fichiers sont le pire cas pour une synchronisation fichier par
+# fichier ; le cache, qui se recalcule, reste dans le cache central de chaque machine.
+# Pour Nextcloud, Syncthing, pCloud… (~/… accepté). Exemple :
+# cloud = ["~/Nextcloud"]
+cloud = []
 
 [develop]
 # darktable, pour voir ses développements dans tri : trouvé tout seul, un chemin, ou
