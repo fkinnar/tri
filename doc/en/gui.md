@@ -201,7 +201,11 @@ system one ("cold" measurements, experiments).
     without looking for the digit, or from scratch the best rated; `f Shift+O` (or the ⤒
     after the dots), the highest colour of the colour order, only the colour changing
     ("and" / "or" kept). No stars (or no colour of the order) among them: nothing changes,
-    and it is said. **A second click** (or `f *` again; user's idea, 2026-11-28) keeps **the
+    and it is said. **A rating that changes the highest** (a photo goes above it, or the
+    only one at the top comes down; feedback of 2026-12-08) turns the button off without
+    touching the filter: nothing you are looking at disappears, and `f *` then aims at the
+    new highest instead of removing everything (`TriApp::follow_top_filters`; per folder,
+    nothing to do, each folder's highest is computed again). **A second click** (or `f *` again; user's idea, 2026-11-28) keeps **the
     best rated of each folder**, not necessarily at the same rating (`notes::TopPerFolder`,
     after the other filters; each photo's folder, useful in "All photos", the chosen
     folders, or with subfolders; a folder without any rating disappears); the button lights
