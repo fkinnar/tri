@@ -514,8 +514,8 @@ network = true
 # Dossiers en mode léger, sous-dossiers compris (clic droit > Mode léger). Exemple :
 # folders = ["~/Photos/Archives"]
 folders = []
-# Dossiers sortis du mode léger, sous-dossiers compris (clic droit > Quitter le mode
-# léger).
+# Dossiers sortis du mode léger, sous-dossiers compris (clic droit > Mode léger,
+# décoché).
 except = []
 
 [watch]

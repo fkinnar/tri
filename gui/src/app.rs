@@ -10434,7 +10434,8 @@ impl TriApp {
                         // en a.
                         let pairs_here = self.pairs_dirs.get(&self.folder.dir).copied();
                         let mut open_in = None;
-                        let offline_clicked = std::cell::Cell::new(false);
+                        // Entrée choisie (une cellule : plusieurs fermetures la posent).
+                        let picked: std::cell::Cell<Option<Action>> = std::cell::Cell::new(None);
                         // Clics à l'intérieur sans fermer : un groupe passé au premier niveau
                         // ou replié garde le menu ouvert (issue n° 406) ; chaque entrée ferme
                         // tout le menu elle-même.
@@ -10446,7 +10447,7 @@ impl TriApp {
                                 // largeur a été mesurée sans lui ; retour du 10/11/2026).
                                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                                 let allowed = self.settings.files.allow_actions;
-                                let mut entry = |ui: &mut Ui, action: Action, text: String| {
+                                let entry = |ui: &mut Ui, action: Action, text: String| {
                                     // Interdite : grisée, la bulle dit pourquoi (30/10/2026).
                                     let enabled = !action.changes_files() || allowed;
                                     if ui
@@ -10455,10 +10456,24 @@ impl TriApp {
                                         .on_disabled_hover_text(t!("files-actions-off"))
                                         .clicked()
                                     {
-                                        menu = Some((row.path.clone(), action));
+                                        picked.set(Some(action));
                                         egui::Popup::close_all(ui.ctx());
                                     }
                                 };
+                                // Bascule : le même libellé, une coche à droite quand elle
+                                // est mise (retour du 08/12/2026, plutôt que « Ajouter… » /
+                                // « Retirer… » ou une case qui décalait le texte).
+                                let toggle =
+                                    |ui: &mut Ui, action: Action, text: String, on: bool| {
+                                        if ui
+                                            .add(marks::checked_entry(ui, text, on))
+                                            .on_hover_text(self.action_tip(action))
+                                            .clicked()
+                                        {
+                                            picked.set(Some(action));
+                                            egui::Popup::close_all(ui.ctx());
+                                        }
+                                    };
                                 if device {
                                     entry(ui, Action::FolderOpen, t!("folder-menu-mount"));
                                     entry(ui, Action::FolderEject, t!("folder-menu-eject"));
@@ -10476,7 +10491,9 @@ impl TriApp {
                                     entry(ui, Action::FolderForget, t!("folder-menu-forget"));
                                     return;
                                 }
-                                // Disponible hors ligne (#640) : une case.
+                                // Disponible hors ligne (#640) : une entrée comme les autres
+                                // (texte aligné), une coche au bord droit quand elle est mise
+                                // (retour du 08/12/2026 : une case décalait le texte).
                                 let offline_box = |ui: &mut Ui| {
                                     let on = self.tree.offline_marks().contains(&row.path);
                                     let covered = !on
@@ -10486,16 +10503,16 @@ impl TriApp {
                                         )
                                         .is_some();
                                     // Couvert par un dossier au-dessus : coché, grisé.
-                                    let mut shown = on || covered;
                                     let tip = t!("folder-menu-offline-tip");
-                                    if ui
-                                        .add_enabled(
-                                            !covered,
-                                            egui::Checkbox::new(
-                                                &mut shown,
-                                                t!("folder-menu-offline"),
-                                            ),
-                                        )
+                                    let button = ui.add_enabled(
+                                        !covered,
+                                        marks::checked_entry(
+                                            ui,
+                                            t!("folder-menu-offline"),
+                                            on || covered,
+                                        ),
+                                    );
+                                    if button
                                         .on_hover_text(format!(
                                             "{tip}\n{}",
                                             self.action_tip(Action::FolderOffline)
@@ -10503,7 +10520,7 @@ impl TriApp {
                                         .on_disabled_hover_text(t!("folders-offline"))
                                         .clicked()
                                     {
-                                        offline_clicked.set(true);
+                                        picked.set(Some(Action::FolderOffline));
                                         egui::Popup::close_all(ui.ctx());
                                     }
                                 };
@@ -10561,29 +10578,19 @@ impl TriApp {
                                             egui::Popup::close_all(ui.ctx());
                                         }
                                     }
-                                    let favorite = if row.favorite {
-                                        t!("folder-menu-favorite-remove")
-                                    } else {
-                                        t!("folder-menu-favorite-add")
-                                    };
-                                    entry(ui, Action::FolderFavorite, favorite);
-                                    let watch = if self.is_watched(&row.path) {
-                                        t!("folder-menu-watch-remove")
-                                    } else {
-                                        t!("folder-menu-watch-add")
-                                    };
-                                    entry(ui, Action::FolderWatch, watch);
+                                    toggle(
+                                        ui,
+                                        Action::FolderFavorite,
+                                        t!("folder-menu-favorite"),
+                                        row.favorite,
+                                    );
+                                    toggle(
+                                        ui,
+                                        Action::FolderWatch,
+                                        t!("folder-menu-watch"),
+                                        self.is_watched(&row.path),
+                                    );
                                     offline_box(ui);
-                                    // Pas tout à fait dans « Toutes les photos » : un parcours.
-                                    if self.seen_state(&row.path, seen_rows)
-                                        != Some(tri::index::Seen::Full)
-                                    {
-                                        entry(
-                                            ui,
-                                            Action::FolderAddAllPhotos,
-                                            t!("folder-menu-add-all-photos"),
-                                        );
-                                    }
                                     if row.favorite {
                                         entry(
                                             ui,
@@ -10596,14 +10603,11 @@ impl TriApp {
                                     // Paires RAW+JPEG du dossier ouvert (#392), dont la
                                     // liste est connue.
                                     if row.path == self.folder.dir && pairs_here.is_some() {
-                                        entry(
+                                        toggle(
                                             ui,
                                             Action::PairsToggle,
-                                            if pairs_here == Some(true) {
-                                                t!("folder-menu-pairs-separate")
-                                            } else {
-                                                t!("folder-menu-pairs-group")
-                                            },
+                                            t!("folder-menu-pairs"),
+                                            pairs_here == Some(true),
                                         );
                                     }
                                     entry(ui, Action::FolderCreate, t!("folder-menu-new"));
@@ -10664,15 +10668,20 @@ impl TriApp {
                                                 (Some(true), t!("folder-embed-always"), None),
                                                 (Some(false), t!("folder-embed-never"), None),
                                             ] {
+                                                // Un choix parmi trois : la coche à droite
+                                                // comme les bascules (08/12/2026).
                                                 let checked = current == value;
-                                                let radio = match detail {
-                                                    Some(detail) => ui.radio(
-                                                        checked,
+                                                let choice = match detail {
+                                                    Some(detail) => ui.add(marks::checked_entry(
+                                                        ui,
                                                         (label, egui::RichText::new(detail).weak()),
-                                                    ),
-                                                    None => ui.radio(checked, label),
+                                                        checked,
+                                                    )),
+                                                    None => ui.add(marks::checked_entry(
+                                                        ui, label, checked,
+                                                    )),
                                                 };
-                                                if radio
+                                                if choice
                                                     .on_hover_text(t!("folder-menu-embed-tip"))
                                                     .clicked()
                                                 {
@@ -10797,13 +10806,12 @@ impl TriApp {
                                     use tri::cache::Location;
                                     let here =
                                         cache.disk_of(&row.path).as_deref() == Some(&row.path);
+                                    // Une bascule : le même libellé, cochée quand c'est le cas.
                                     let text = if here {
-                                        // Dossier ou disque, comme pour le garder (retour du
-                                        // 10/11/2026 : « ici » sonnait faux).
                                         Some(if removable {
-                                            t!("folder-menu-cache-release-disk")
+                                            t!("folder-menu-cache-disk")
                                         } else {
-                                            t!("folder-menu-cache-release-folder")
+                                            t!("folder-menu-cache-folder")
                                         })
                                     } else if removable {
                                         (location != Location::Disk)
@@ -10821,7 +10829,7 @@ impl TriApp {
                                     |ui| {
                                         if let Some((text, here)) = cache_text {
                                             if ui
-                                                .button(text)
+                                                .add(marks::checked_entry(ui, text, here))
                                                 .on_hover_text(t!("folder-menu-cache-tip"))
                                                 .clicked()
                                             {
@@ -10840,23 +10848,32 @@ impl TriApp {
                                             }
                                         }
                                         // Mode léger (#597).
-                                        let light = if self.light_root_of(&row.path).is_some() {
-                                            t!("folder-menu-light-off")
+                                        toggle(
+                                            ui,
+                                            Action::FolderLight,
+                                            t!("folder-menu-light"),
+                                            self.light_root_of(&row.path).is_some(),
+                                        );
+                                        // « Toutes les photos » : une seule bascule (retour du
+                                        // 08/12/2026 : « Ajouter à » et « Sortir de » paraissaient
+                                        // toutes deux). Cochée : dedans, entièrement vu ; un
+                                        // clic l'en sort. Sorti : un clic l'y remet ; pas
+                                        // entièrement vu : un clic le parcourt.
+                                        let excluded =
+                                            self.all_photos_filter().excluding(&row.path).is_some();
+                                        let full = self.seen_state(&row.path, seen_rows)
+                                            == Some(tri::index::Seen::Full);
+                                        let action = if !excluded && !full {
+                                            Action::FolderAddAllPhotos
                                         } else {
-                                            t!("folder-menu-light-on")
+                                            Action::FolderAllPhotos
                                         };
-                                        entry(ui, Action::FolderLight, light);
-                                        // « Toutes les photos » : sortir ou remettre.
-                                        let all = if self
-                                            .all_photos_filter()
-                                            .excluding(&row.path)
-                                            .is_some()
-                                        {
-                                            t!("folder-menu-all-photos-in")
-                                        } else {
-                                            t!("folder-menu-all-photos-out")
-                                        };
-                                        entry(ui, Action::FolderAllPhotos, all);
+                                        toggle(
+                                            ui,
+                                            action,
+                                            t!("folder-menu-all-photos"),
+                                            !excluded && full,
+                                        );
                                         // Cache, données, notes, versions au choix (#411).
                                         entry(
                                             ui,
@@ -10879,8 +10896,8 @@ impl TriApp {
                                     );
                                 }
                             });
-                        if offline_clicked.get() {
-                            menu = Some((row.path.clone(), Action::FolderOffline));
+                        if let Some(action) = picked.take() {
+                            menu = Some((row.path.clone(), action));
                         }
                         if open_in.is_some() {
                             menu = open_in;
@@ -40104,11 +40121,12 @@ mod tests {
         );
         h.get_by_label("pas-vu").click_secondary();
         h.run_steps(2);
-        assert!(
-            h.query_by_label(&t!("folder-menu-add-all-photos"))
-                .is_some()
-        );
-        h.get_by_label(&t!("folder-menu-add-all-photos")).click();
+        // Une seule bascule « Dans « Toutes les photos » », dans les préférences (retour du
+        // 08/12/2026) : pas vu, décochée, un clic le parcourt.
+        h.get_by_label(&t!("folder-group-preferences")).hover();
+        h.run_steps(3);
+        assert!(h.query_by_label(&t!("folder-menu-all-photos")).is_some());
+        h.get_by_label(&t!("folder-menu-all-photos")).click();
         h.run_steps(2);
         assert!(
             h.state()
@@ -48988,7 +49006,7 @@ mod tests {
         let marker = tri::cache::disk_dir(&seance);
         for (label, kept) in [
             (t!("folder-menu-cache-folder"), true),
-            (t!("folder-menu-cache-release-folder"), false),
+            (t!("folder-menu-cache-folder"), false),
         ] {
             h.get_by_label("séance").click_secondary();
             h.run_steps(2);
@@ -49689,7 +49707,7 @@ mod tests {
         h.run_steps(2);
         h.get_by_label("séance").click_secondary();
         h.run_steps(2);
-        h.get_by_label("Ajouter aux favoris").click();
+        h.get_by_label(&t!("folder-menu-favorite")).click();
         h.run_steps(2);
         assert!(
             h.state().file_dialog.is_none(),

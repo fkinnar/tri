@@ -2008,6 +2008,32 @@ pub fn drive(painter: &Painter, rect: Rect, color: Color32) {
     );
 }
 
+/// Entrée de menu à cocher : le texte aligné sur les autres entrées (pas de case
+/// devant), une coche au bord droit quand `on` (retour du 08/12/2026), dans la couleur du
+/// texte (grisée avec lui).
+pub fn checked_entry<'a>(ui: &Ui, text: impl egui::IntoAtoms<'a>, on: bool) -> egui::Button<'a> {
+    let size = ui.text_style_height(&egui::TextStyle::Body);
+    let check = egui::Atom::paint(vec2(size, size), move |ui, args| {
+        if on {
+            check(ui.painter(), args.rect, args.fallback_text_color);
+        }
+    });
+    egui::Button::new(text).right_text(check)
+}
+
+/// Coche (✓) dans `rect`.
+pub fn check(painter: &Painter, rect: Rect, color: Color32) {
+    let r = rect.shrink(rect.height() * 0.2);
+    painter.line(
+        vec![
+            pos2(r.left(), r.center().y),
+            pos2(r.left() + r.width() * 0.38, r.bottom() - r.height() * 0.1),
+            pos2(r.right(), r.top() + r.height() * 0.1),
+        ],
+        Stroke::new(1.6, color),
+    );
+}
+
 /// Repère du collimateur de mise au point, centré en `center`, de côté `size`.
 pub fn focus_marker(
     painter: &Painter,

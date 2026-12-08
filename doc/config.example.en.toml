@@ -512,7 +512,7 @@ network = true
 # Folders in light mode, subfolders included (right-click > Light mode). Example:
 # folders = ["~/Photos/Archives"]
 folders = []
-# Folders taken out of light mode, subfolders included (right-click > Leave light mode).
+# Folders taken out of light mode, subfolders included (right-click > Light mode, untick).
 except = []
 
 [watch]

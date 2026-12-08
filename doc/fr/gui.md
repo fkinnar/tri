@@ -1123,8 +1123,8 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
 - **Données de tri gardées avec les photos** (24/10/2026, issue n° 55 ; cache et données
   ensemble depuis le 11/11/2026, issue n° 378, [store.md](store.md)) : clic droit sur un
   dossier du panneau, « Garder les données de tri dans ce dossier » (sur un disque
-  amovible : « sur ce disque »), ou « Ne plus garder les données de tri dans ce dossier »
-  (« sur ce disque ») : un seul interrupteur pour le cache et les données des dossiers
+  amovible : « sur ce disque »), cochée quand c'est le cas ; la décocher les rend au cache
+  central : un seul interrupteur pour le cache et les données des dossiers
   (filtres et tri, curseurs, couvertures de piles, mémoire des notes) ; pas proposé là où
   `[cache] location` les met déjà. Boîte de déchargement : « Garder les données de tri
   sur ce disque » (cochée d'office quand la destination est sur un disque amovible) ou

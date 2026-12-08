@@ -1052,8 +1052,8 @@ system one ("cold" measurements, experiments).
   an egui window, already had its own.
 - **tri's data kept with the photos** (2026-10-24, issue #55; cache and data together
   since 2026-11-11, issue #378, [store.md](store.md)): right click on a folder of the
-  panel, "Keep tri's data in this folder" (on a removable drive: "on this drive"), or "No
-  longer keep tri's data in this folder" ("on this drive"): one switch for the cache and
+  panel, "Keep tri's data in this folder" (on a removable drive: "on this drive"), ticked
+  when it is the case; unticking it gives them back to the central cache: one switch for the cache and
   the folders' data (filters and sort, sliders, stack covers, ratings memory); not offered
   where `[cache] location` already puts it. Offload dialog: "Keep tri's data on this
   drive" (ticked by default when the destination is on a removable drive) or "…in the
