@@ -109,3 +109,39 @@ fn kind_filter_on_raw_plus_jpeg_card() {
     let raws = KindFilter::RawOnly.apply(all());
     assert!(raws.iter().flatten().all(|f| f.kind == MediaKind::Raw));
 }
+
+#[test]
+fn nas_system_folders_are_never_walked() {
+    // Retour du 08/12/2026 : sur un Synology, chaque dossier a son `@eaDir` (un
+    // sous-dossier par photo, rempli de miniatures JPEG) ; jamais parcouru.
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for sub in ["@eaDir/a.jpg", "#recycle", "séance"] {
+        std::fs::create_dir_all(root.join(sub)).unwrap();
+    }
+    for f in [
+        "a.jpg",
+        "@eaDir/a.jpg/SYNOPHOTO_THUMB_XL.jpg",
+        "#recycle/b.jpg",
+        "séance/c.jpg",
+    ] {
+        image::RgbImage::new(4, 4).save(root.join(f)).unwrap();
+    }
+    let names: Vec<String> = tri::media::scan(root, 8)
+        .unwrap()
+        .iter()
+        .map(|f| f.path.strip_prefix(root).unwrap().display().to_string())
+        .collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(names.iter().all(|n| !n.contains('@') && !n.contains('#')));
+    assert!(tri::media::is_hidden_name("@eaDir") && tri::media::is_hidden_name("#Recycle"));
+    assert!(!tri::media::is_hidden_name("2026-11-03_Self"));
+    assert!(tri::media::in_hidden_dir(&root.join("@eaDir/a.jpg/x.jpg")));
+    assert!(!tri::media::in_hidden_dir(&root.join("séance/c.jpg")));
+    let subfolders = tri::places::subfolders(root, false).unwrap();
+    assert_eq!(
+        subfolders,
+        [root.join("séance")],
+        "pas dans le panneau non plus"
+    );
+}

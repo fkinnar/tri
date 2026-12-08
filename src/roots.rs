@@ -86,7 +86,7 @@ pub fn walk(
             .filter_entry(|e| {
                 e.file_type().is_dir()
                     && (e.depth() == 0
-                        || (!e.file_name().to_string_lossy().starts_with('.')
+                        || (!crate::media::is_hidden_name(&e.file_name().to_string_lossy())
                             && !e.file_name().eq_ignore_ascii_case("DCIM")))
             });
         for entry in dirs.flatten() {

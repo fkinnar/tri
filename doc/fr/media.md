@@ -35,6 +35,15 @@ Classe un chemin d'après son extension, **sans tenir compte de la casse** (`.RA
   photo peut avoir un double `._DSCF0001.RAF` (fichier AppleDouble de métadonnées, quelques
   Ko) qui porte la même extension mais n'est pas une image.
 
+**Dossiers jamais parcourus** (`is_hidden_name`, 08/12/2026) : les dossiers cachés
+(`.thumbnails`, `.dtrash`…) et les dossiers système des NAS et des disques, casse ignorée :
+`@eaDir` (Synology : dans chaque dossier, un sous-dossier par photo rempli de ses propres
+miniatures JPEG), `#recycle`, `#snapshot`, `@Recycle`, `@Recently-Snapshot`, `@__thumb`
+(QNAP), `$RECYCLE.BIN`, `System Volume Information`, `lost+found`. Ni parcourus par `scan`,
+ni montrés dans le panneau des dossiers (`places::is_hidden`), ni par les recherches, les
+racines surveillées ou la préparation hors ligne ; les photos que l'index y avait notées
+sont écartées et oubliées (`in_hidden_dir`, `Index::forget_hidden`).
+
 Les listes d'extensions sont publiques : `RAW_EXTENSIONS` (formats photo gérés par LibRaw :
 `raf`, `cr2`, `cr3`, `nef`, `arw`, `dng`, `orf`, `rw2`…) et `FLAT_EXTENSIONS` (`jpg`,
 `jpeg`, `jpe`, `png`, `tif`, `tiff`, `webp`, `heic`, `heif`, `hif`). Elles sont en minuscules et disjointes (vérifié

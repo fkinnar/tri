@@ -60,6 +60,41 @@ pub fn kind_of(path: &Path) -> Option<MediaKind> {
     }
 }
 
+/// Dossiers système des NAS et des disques, jamais des dossiers de photos : miniatures
+/// et métadonnées de Synology (`@eaDir`), corbeilles et instantanés (Synology, QNAP,
+/// Windows). Retour du 08/12/2026 : sur un Synology, chaque dossier a son `@eaDir`, un
+/// sous-dossier par photo rempli de JPEG ; parcourus, ils multipliaient le travail.
+const SYSTEM_DIRS: [&str; 9] = [
+    "@eaDir",
+    "#recycle",
+    "#snapshot",
+    "@Recycle",
+    "@Recently-Snapshot",
+    "@__thumb",
+    "$RECYCLE.BIN",
+    "System Volume Information",
+    "lost+found",
+];
+
+/// Vrai pour un nom de dossier à ne jamais parcourir ni montrer comme un dossier de
+/// photos : caché (`.thumbnails`, `.dtrash`…) ou dossier système d'un NAS ou d'un disque
+/// ([`SYSTEM_DIRS`], casse ignorée).
+pub fn is_hidden_name(name: &str) -> bool {
+    name.starts_with('.') || SYSTEM_DIRS.iter().any(|d| d.eq_ignore_ascii_case(name))
+}
+
+/// Vrai si un des dossiers de `path` est un dossier système d'un NAS ou d'un disque
+/// ([`SYSTEM_DIRS`]) : une photo dans un `@eaDir` n'est pas une photo de l'utilisateur.
+/// Pas les dossiers en point : un chemin choisi peut passer par l'un d'eux.
+pub fn in_hidden_dir(path: &Path) -> bool {
+    path.parent().is_some_and(|dir| {
+        dir.components().any(|c| {
+            let name = c.as_os_str().to_string_lossy();
+            SYSTEM_DIRS.iter().any(|d| d.eq_ignore_ascii_case(&name))
+        })
+    })
+}
+
 /// Liste les images de `root`, jusqu'à `depth` niveaux (1 = le dossier seul, sans
 /// sous-dossiers ; 0 = rien ; `usize::MAX` = sans limite). Le résultat est trié par chemin ; à chemin sans extension égal
 /// (`DSCF0001.RAF` / `DSCF0001.JPG`), le RAW vient en premier.
@@ -198,7 +233,7 @@ fn walk(
         if let Some(kind) = kind_of(&path) {
             // Un dossier au nom d'image (`x.RAF`) n'en est pas une.
             if ask && file_type(&entry, &mut ask).is_some_and(|t| t.is_dir()) {
-                if depth > 1 && !entry.file_name().to_string_lossy().starts_with('.') {
+                if depth > 1 && !is_hidden_name(&entry.file_name().to_string_lossy()) {
                     subdirs.push(path);
                 }
                 continue;
@@ -240,7 +275,7 @@ fn walk(
         let companion = path
             .extension()
             .is_some_and(|e| COMPANIONS.iter().any(|c| e.eq_ignore_ascii_case(c)));
-        if name.starts_with('.') || companion {
+        if is_hidden_name(&name) || companion {
             continue;
         }
         // Liens symboliques pas suivis (comme avant).
