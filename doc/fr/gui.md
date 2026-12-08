@@ -906,7 +906,10 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   ou Échap (`loupe_toggled`, `TriApp::loupe_wanted`), posée au centre de l'image
   sélectionnée (en grille, même si le pointeur est sur une autre vignette ; les touches de
   navigation la déplacent, la souris qui bouge la reprend) ; plus de touche tenue par défaut
-  (`loupe = "none"` dans keys.toml, `loupe_key` reste possible). Le **zoom** passe sur
+  (`loupe = "none"` dans keys.toml, `loupe_key` reste possible). **Superpositions** en
+  plein écran (retour du 08/12/2026) : loupe ouverte, la carte de netteté (`p`), la photo
+  d'analyse (`w`) et les couleurs (`c v`) ne sont posées que dans la loupe, à son échelle,
+  plus sur le reste de l'image ; la loupe fermée, elles y reviennent. Le **zoom** passe sur
   `z z` (aussi depuis la grille) ; zoomé, `z z` ou Échap ramènent d'où l'on venait : la
   grille si le zoom y a été lancé, sinon le plein écran ajusté (`zoom_from_grid`,
   `TriApp::unzoom`). En **comparaison** aussi depuis le 06/11/2026 :

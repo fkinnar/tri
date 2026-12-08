@@ -862,7 +862,10 @@ system one ("cold" measurements, experiments).
   (`loupe_toggled`, `TriApp::loupe_wanted`), placed at the centre of the selected image
   (in the grid, even with the pointer over another thumbnail; the navigation keys move
   it, moving the mouse takes it back); no held key by default any more (`loupe =
-  "none"` in keys.toml, `loupe_key` still possible). **Zoom** moves to `z z` (from the
+  "none"` in keys.toml, `loupe_key` still possible). **Overlays** in full screen
+  (feedback of 2026-12-08): with the loupe open, the sharpness map (`p`), the analysis
+  photo (`w`) and the colours (`c v`) are only laid inside the loupe, at its scale, no
+  longer over the rest of the image; with the loupe closed, they come back there. **Zoom** moves to `z z` (from the
   grid too); zoomed, `z z` or Escape go back where you came from: the grid if the zoom
   started there, otherwise the fitted full screen (`zoom_from_grid`, `TriApp::unzoom`). In **comparison** too since 2026-11-06: the image
   under the pointer (`loupe_index`), drawn over the others.

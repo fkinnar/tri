@@ -2258,6 +2258,9 @@ pub struct TriApp {
     /// Loupe : touche maintenue depuis…, et loupe affichée.
     loupe_since: Option<Instant>,
     loupe_on: bool,
+    /// Plein écran : superpositions posées dans la loupe à la dernière image (netteté,
+    /// photo d'analyse, couleurs), 0 sans loupe.
+    loupe_layers_drawn: usize,
     /// Loupe allumée par `z m` (25/11/2026, idée de l'utilisateur), jusqu'à `z m` ou
     /// Échap : comme la touche de loupe tenue.
     loupe_toggled: bool,
@@ -3479,6 +3482,7 @@ impl TriApp {
             view_wheel: 0.0,
             loupe_entry_done: None,
             loupe_index: 0,
+            loupe_layers_drawn: 0,
             zoom_anchor: None,
             // En comparaison, chaque image garde son aperçu et son 1:1.
             big: Lru::new(gui.view.textures.max(gui.compare.max * 2 + 2)),
@@ -22353,8 +22357,12 @@ impl TriApp {
         }
         let painter = ui.painter_at(area);
         match loupe_target {
-            Some((index, image_rect)) => self.loupe(&ctx, &painter, index, Some(image_rect)),
-            None => self.loupe(&ctx, &painter, self.selected, None),
+            Some((index, image_rect)) => {
+                self.loupe(&ctx, &painter, index, Some(image_rect));
+            }
+            None => {
+                self.loupe(&ctx, &painter, self.selected, None);
+            }
         }
         self.view_waiting = waiting;
     }
@@ -22908,14 +22916,16 @@ impl TriApp {
     /// Loupe (décidé le 18/10/2026) : en vue ajustée, tant que la touche de
     /// `[gui.zoom] loupe_key` est maintenue (après `loupe_delay_ms`), l'image à
     /// `loupe_scale` (100 %) sous le pointeur, dans un carré ; le 1:1 est chargé pour
-    /// l'occasion, l'aperçu agrandi en attendant.
+    /// l'occasion, l'aperçu agrandi en attendant. Rend, quand elle est dessinée, son carré
+    /// et la place de l'image entière à son échelle : de quoi y poser les superpositions
+    /// (netteté, photo d'analyse, couleurs ; retour du 08/12/2026).
     fn loupe(
         &mut self,
         ctx: &egui::Context,
         painter: &egui::Painter,
         index: usize,
         image_rect: Option<Rect>,
-    ) {
+    ) -> Option<(Rect, Rect)> {
         let z = self.gui.zoom.clone();
         let held = ctx.input(|i| self.loupe_wanted(i));
         // La souris qui bouge reprend la loupe au clavier.
@@ -22942,7 +22952,7 @@ impl TriApp {
         if !held || self.zoom.is_some() || over.is_none() {
             self.loupe_since = None;
             self.loupe_on = false;
-            return;
+            return None;
         }
         // Une autre image (comparaison : le pointeur passe d'une image à l'autre) : son
         // 1:1 est demandé à son tour.
@@ -22954,14 +22964,14 @@ impl TriApp {
         let delay = Duration::from_millis(z.loupe_delay_ms);
         if since.elapsed() < delay {
             ctx.request_repaint_after(delay - since.elapsed());
-            return;
+            return None;
         }
         if !self.loupe_on {
             self.loupe_on = true;
             self.tell_shown();
             self.request_zoom();
         }
-        let Some((rect, pos)) = over else { return };
+        let (rect, pos) = over?;
         let file = &self.files[index];
         let level = view::zoom_level(
             file.kind,
@@ -22975,32 +22985,30 @@ impl TriApp {
             Some(b) => (b.texture.id(), b.original, false),
             // En attendant : un rendu développé ne se remplace pas par une autre source
             // (retour du 21/11/2026 : le JPEG boîtier, aux couleurs du boîtier).
-            None => match (!matches!(level, Level::Developed(_)))
-                .then(|| self.big.get(&(file.path.clone(), Level::Standard)).cloned())
-                .flatten()
-                .or_else(|| {
-                    (!matches!(level, Level::Developed(_)))
-                        .then(|| self.big.get(&(file.path.clone(), Level::Embedded)).cloned())
-                        .flatten()
-                })
-                // Dans la grille : la vignette, agrandie le temps du 1:1.
-                .or_else(|| {
-                    self.textures.get(&file.path).map(|t| Big {
-                        texture: t.clone(),
-                        original: t.size_vec2(),
-                        sensor_ratio: None,
+            None => {
+                let b = (!matches!(level, Level::Developed(_)))
+                    .then(|| self.big.get(&(file.path.clone(), Level::Standard)).cloned())
+                    .flatten()
+                    .or_else(|| {
+                        (!matches!(level, Level::Developed(_)))
+                            .then(|| self.big.get(&(file.path.clone(), Level::Embedded)).cloned())
+                            .flatten()
                     })
-                }) {
-                Some(b) => {
-                    let px = self
-                        .last_zoom_size
-                        .get(&level)
-                        .map(|&last| view::estimate_zoom_size(last, b.original.x / b.original.y))
-                        .unwrap_or(b.original);
-                    (b.texture.id(), px, true)
-                }
-                None => return,
-            },
+                    // Dans la grille : la vignette, agrandie le temps du 1:1.
+                    .or_else(|| {
+                        self.textures.get(&file.path).map(|t| Big {
+                            texture: t.clone(),
+                            original: t.size_vec2(),
+                            sensor_ratio: None,
+                        })
+                    })?;
+                let px = self
+                    .last_zoom_size
+                    .get(&level)
+                    .map(|&last| view::estimate_zoom_size(last, b.original.x / b.original.y))
+                    .unwrap_or(b.original);
+                (b.texture.id(), px, true)
+            }
         };
         // Un développement : sa vraie taille à 100 % (comme le plein écran), aussi pendant
         // l'attente, où la vignette agrandie tient lieu (retour du 21/11/2026 : la loupe
@@ -23060,6 +23068,7 @@ impl TriApp {
             );
             ctx.request_repaint_after(crate::app::poll_interval(ctx));
         }
+        Some((square, whole))
     }
 
     /// Plein écran : l'image sélectionnée, ajustée ou à 100 %, avec ce qui est affiché.
@@ -23124,6 +23133,9 @@ impl TriApp {
             None => None,
         };
         let mut image_rect = None;
+        // Superpositions à poser dans la loupe plutôt que sur l'image (photo d'analyse,
+        // couleurs).
+        let mut loupe_layers: Vec<egui::TextureId> = Vec::new();
         let mut sensor_ratio = None;
         let mut resampled = None;
         // Version montrée (ni zoomée ni en cours de recadrage) : son cadre.
@@ -23215,6 +23227,9 @@ impl TriApp {
                 None => uv,
             };
             painter.image(texture.id(), rect, uv, Color32::WHITE);
+            // Loupe ouverte : les superpositions vont dedans seulement (retour du
+            // 08/12/2026 : elles couvraient toute l'image).
+            let in_loupe = self.loupe_on && self.loupe_index == index;
             // L'image au cran choisi (`<leader> c v`, idée du 24/11/2026), tirée de
             // l'aperçu ajusté (aussi zoomée : étirée), par-dessus quand elle est prête.
             if self.colours_on_image
@@ -23228,7 +23243,11 @@ impl TriApp {
             {
                 let (texture, computing) = self.colours_image(&ctx, &file, level);
                 if let Some(texture) = texture {
-                    painter.image(texture.id(), rect, uv, Color32::WHITE);
+                    if in_loupe {
+                        loupe_layers.push(texture.id());
+                    } else {
+                        painter.image(texture.id(), rect, uv, Color32::WHITE);
+                    }
                 }
                 if computing {
                     computing_badge_on(
@@ -23253,7 +23272,11 @@ impl TriApp {
             {
                 let (texture, computing) = self.analysis_view(&ctx, &file, index, level);
                 if let Some(texture) = texture {
-                    painter.image(texture.id(), rect, uv, Color32::WHITE);
+                    if in_loupe {
+                        loupe_layers.push(texture.id());
+                    } else {
+                        painter.image(texture.id(), rect, uv, Color32::WHITE);
+                    }
                 }
                 if computing {
                     computing_badge_on(
@@ -23284,15 +23307,36 @@ impl TriApp {
             let id = ui.scope_id().with(("viewer", &file.path));
             self.resampled_mark(ui, &painter, view_rect, 0, id, sizes);
         }
-        self.loupe(&ctx, &painter, index, image_rect);
-        // Carte de netteté, sur l'image affichée (ajustée ou 1:1 ; une version : son cadre).
+        let loupe = self.loupe(&ctx, &painter, index, image_rect);
+        // Dans la loupe : la photo d'analyse et les couleurs, à son échelle (l'image entière).
+        let whole_uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        self.loupe_layers_drawn = 0;
+        if let Some((square, whole)) = loupe {
+            let inside = painter.with_clip_rect(square);
+            for texture in loupe_layers {
+                inside.image(texture, whole, whole_uv, Color32::WHITE);
+                self.loupe_layers_drawn += 1;
+            }
+        }
+        // Carte de netteté, sur l'image affichée (ajustée ou 1:1 ; une version : son cadre) ;
+        // loupe ouverte : dans la loupe seulement.
         let peaking_uv = match shown_crop {
             Some(c) => {
                 Rect::from_min_size(pos2(c.x as f32, c.y as f32), vec2(c.w as f32, c.h as f32))
             }
             None => uv,
         };
-        let peaking = self.peaking_overlay(&painter, &file, shown, image_rect, peaking_uv);
+        let peaking = match loupe {
+            Some((square, whole)) => {
+                let inside = painter.with_clip_rect(square);
+                let peaking = self.peaking_overlay(&inside, &file, shown, Some(whole), whole_uv);
+                if peaking == Peaking::Shown {
+                    self.loupe_layers_drawn += 1;
+                }
+                peaking
+            }
+            None => self.peaking_overlay(&painter, &file, shown, image_rect, peaking_uv),
+        };
 
         // Image montrée, pour la pipette des palettes (#492).
         self.view_image = image_rect.map(|rect| (index, rect, uv));
@@ -28804,8 +28848,12 @@ impl TriApp {
             ))
             .with_clip_rect(area);
         match target {
-            Some((index, rect)) => self.loupe(ctx, &painter, index, Some(rect)),
-            None => self.loupe(ctx, &painter, self.selected, None),
+            Some((index, rect)) => {
+                self.loupe(ctx, &painter, index, Some(rect));
+            }
+            None => {
+                self.loupe(ctx, &painter, self.selected, None);
+            }
         }
     }
 
@@ -43124,6 +43172,26 @@ mod tests {
         type_text(&mut h, "=");
         press(&mut h, Key::Enter, Modifiers::NONE);
         assert_eq!(h.state().mode, Mode::View);
+    }
+
+    #[test]
+    fn overlays_go_into_the_loupe_only() {
+        // Retour du 08/12/2026 : `z m` puis `p` (ou `w`) : la carte de netteté couvrait
+        // toute l'image ; loupe ouverte, elle n'est que dans la loupe.
+        let (mut h, _dir) = harness_with(200, 150);
+        h.run_steps(3);
+        let ctx = h.ctx.clone();
+        h.state_mut().perform(&ctx, Action::Open);
+        run_until(&mut h, |app| app.mode == Mode::View);
+        h.state_mut().perform(&ctx, Action::TogglePeaking);
+        h.state_mut().perform(&ctx, Action::ToggleClipping);
+        h.state_mut().perform(&ctx, Action::Loupe);
+        // La loupe au clavier : un déplacement la pose sur l'image.
+        h.state_mut().perform(&ctx, Action::PanRight);
+        run_until(&mut h, |app| app.loupe_layers_drawn == 2);
+        // Loupe fermée : plus rien dedans, la carte revient sur toute l'image.
+        h.state_mut().perform(&ctx, Action::Loupe);
+        run_until(&mut h, |app| !app.loupe_on && app.loupe_layers_drawn == 0);
     }
 
     #[test]
