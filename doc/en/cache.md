@@ -62,6 +62,10 @@ going up, remembered per folder, forgotten at every change).
 - `release_disk(root)`: the reverse, the entries go where their photos now expect them
   (a cache higher up, otherwise the user's), the switch is removed (`store::release`: the
   data go back to the data folder);
+- `copy_to_central(folder)` (#640): **copies** the entries kept on a disk for the photos of
+  `folder` and its subfolders into the central cache (not the 1:1, already copied ones
+  skipped), so a folder available offline can still be seen while its disk is away (see
+  [offline.md](offline.md));
 - `disk_usage(root)` / `clear_disk(root)` (2026-11-10): size of everything `.tri/cache`
   keeps, and clearing it (entries of photos gone since included); the switch remains, the
   cache stays kept there, the folders' data are untouched;

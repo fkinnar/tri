@@ -5,9 +5,8 @@ in. A folder marked **available offline** can still be **browsed**: the folder p
 grid, full screen, filters on the notes. Nothing that needs the file itself: RAW render,
 100 %, new analyses, notes, file actions.
 
-This is step 1 of #640 (read-only browsing). To come: computing the missing previews
-before leaving, then a journal of the edits made offline, written back when the drive
-returns.
+Steps 1 and 2 of #640: read-only browsing, and the folder prepared before leaving. To
+come: a journal of the edits made offline, written back when the drive returns.
 
 ## Marking a folder
 
@@ -19,6 +18,23 @@ is.
 The marks live in the `offline` file of the data folder (`[data] dir`), one path per line
 (`offline::marked`, `offline::set_marked`). Marking a folder above other marks replaces
 them; marking inside a marked folder adds nothing.
+
+## Prepared before leaving (step 2)
+
+Ticking **Available offline** prepares the folder at once, in the background (a line in
+the status bar, with its stop button; `compute_tasks::Target::Offline`):
+
+1. the folder and its subfolders (`[index] walk_depth` levels) are recorded in the index,
+   even those never opened: they can be browsed offline too;
+2. their missing thumbnails and previews are computed (`compute::Kind::Previews`: camera
+   preview for a RAW, standard preview for a flat image); what is already there is
+   skipped;
+3. when their cache is kept on the disk itself ("tri's data on this drive", #378), it is
+   copied into the central cache (`Cache::copy_to_central`, not the 1:1): otherwise it
+   would leave with the disk.
+
+When the drive of a marked folder comes back, the folder is prepared again (photos added
+elsewhere meanwhile): only what is missing is computed.
 
 ## Absent, not gone
 

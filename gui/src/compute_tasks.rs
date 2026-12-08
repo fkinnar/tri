@@ -45,6 +45,10 @@ impl ComputeTask {
         let cancel = Arc::new(AtomicBool::new(false));
         let (folder, name) = (target.folder().to_path_buf(), target.name());
         let (d, t, c) = (done.clone(), total.clone(), cancel.clone());
+        let offline = match &target {
+            Target::Offline(dir, _) => Some(dir.clone()),
+            _ => None,
+        };
         let handle = std::thread::spawn(move || {
             let files = match target {
                 Target::Folder(dir) => {
@@ -55,6 +59,13 @@ impl ComputeTask {
                     let files = tri::media::scan(&dir, 1).map_err(|e| e.to_string())?;
                     // Vues : notées dans l'index (« Toutes les photos », #561).
                     tri::index::seen(&dir, 1, &files);
+                    files
+                }
+                // Hors ligne (#640) : tout l'arbre, noté dans l'index (c'est lui qu'on lit
+                // quand le disque n'est pas là).
+                Target::Offline(dir, depth) => {
+                    let files = tri::media::scan(&dir, depth).map_err(|e| e.to_string())?;
+                    tri::index::seen(&dir, depth, &files);
                     files
                 }
                 Target::Images { files, .. } => {
@@ -75,7 +86,16 @@ impl ComputeTask {
                 t.store(of, Ordering::Relaxed);
                 repaint();
             };
-            Ok(tri::compute::run(&files, kind, &producer, &c, &step))
+            let summary = tri::compute::run(&files, kind, &producer, &c, &step);
+            // Cache gardé sur le disque (#378) : une copie dans le cache central, sinon
+            // partie avec lui.
+            if let Some(dir) = offline.filter(|_| !c.load(Ordering::Relaxed)) {
+                producer
+                    .cache
+                    .copy_to_central(&dir)
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(summary)
         });
         ComputeTask {
             id,
@@ -120,6 +140,10 @@ impl ComputeTask {
 pub enum Target {
     /// Les images d'un dossier (lues au départ de la tâche).
     Folder(PathBuf),
+    /// Un dossier rendu disponible hors ligne (#640) et ses sous-dossiers, sur tant de
+    /// niveaux : noté dans l'index, puis son cache gardé sur le disque copié dans le
+    /// cache central.
+    Offline(PathBuf, usize),
     /// Des images choisies (sélection, image courante), de ce dossier.
     Images {
         /// Dossier des images.
@@ -133,14 +157,16 @@ impl Target {
     /// Dossier des images.
     pub fn folder(&self) -> &std::path::Path {
         match self {
-            Target::Folder(dir) | Target::Images { folder: dir, .. } => dir,
+            Target::Folder(dir) | Target::Offline(dir, _) | Target::Images { folder: dir, .. } => {
+                dir
+            }
         }
     }
 
     /// Nom à l'écran : le dossier, ou « n images ».
     pub fn name(&self) -> String {
         match self {
-            Target::Folder(dir) => crate::app::folder_name(dir),
+            Target::Folder(dir) | Target::Offline(dir, _) => crate::app::folder_name(dir),
             Target::Images { files, .. } => t!("compute-images", n = files.len()),
         }
     }

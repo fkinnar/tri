@@ -1658,6 +1658,9 @@ pub struct TriApp {
     /// « Toutes les photos » : les dossiers injoignables, et s'ils sont sur un disque
     /// débranché (vrai) ou introuvables (faux, « Retrouver… », #561).
     missing_dirs: HashMap<PathBuf, bool>,
+    /// Dossiers disponibles hors ligne dont le disque n'était pas là au dernier relevé
+    /// (#640) : revenus, ils sont préparés de nouveau.
+    offline_absent: Vec<PathBuf>,
     /// « Retrouver son dossier » en cours : le dossier cherché, l'arrêt, la réponse
     /// (`None` : pas trouvé automatiquement, la boîte s'ouvre).
     locating: Option<Locating>,
@@ -2966,6 +2969,7 @@ impl TriApp {
             tree.set_offline(tri::offline::marked(data), Some(offline_dirs(data)));
         }
         trace(|| format!("arborescence : {} emplacements", tree.places().len()));
+        let offline_absent = tree.offline_absent().to_vec();
         let screenshot = std::env::var_os("TRI_GUI_SCREENSHOT").map(|p| Screenshot {
             path: p.into(),
             forced: false,
@@ -3199,6 +3203,7 @@ impl TriApp {
             all_photos_last: None,
             all_photos_signatures: None,
             missing_dirs: HashMap::new(),
+            offline_absent,
             locating: None,
             locate_dialog: None,
             iptc_dialog: None,
@@ -4365,6 +4370,11 @@ impl TriApp {
         match tri::offline::set_marked(&data, &path, on) {
             Ok(marks) => {
                 self.tree.set_offline(marks, Some(offline_dirs(&data)));
+                // Préparé tout de suite (#640, étape 2) : ce qui manque est calculé, avant
+                // de partir.
+                if on && !self.tree.is_offline(&path) {
+                    self.prepare_offline(&path);
+                }
                 let name = folder_name(&path);
                 let text = if on {
                     t!("folders-offline-on", name = name)
@@ -4375,6 +4385,23 @@ impl TriApp {
             }
             Err(e) => self.notice = Some((e.to_string(), true)),
         }
+    }
+
+    /// Prépare `dir`, disponible hors ligne (#640, étape 2), en fond : dossier et
+    /// sous-dossiers (`[index] walk_depth` niveaux) notés dans l'index, vignettes et aperçus
+    /// manquants calculés, cache gardé sur le disque copié dans le cache central. Ce qui
+    /// est déjà là est sauté : à refaire sans crainte (au retour du disque).
+    fn prepare_offline(&mut self, dir: &Path) {
+        let Some(ctx) = self.repaint.clone() else {
+            return;
+        };
+        let depth = self.settings.index.walk_depth.max(1);
+        self.start_compute(
+            &ctx,
+            crate::compute_tasks::Target::Offline(dir.to_path_buf(), depth),
+            tri::compute::Kind::Previews,
+            false,
+        );
     }
 
     /// Met `path` en mode léger ou l'en sort : `[light] folders` et `except` réécrits, le
@@ -9753,6 +9780,19 @@ impl TriApp {
     /// Le disque du dossier ouvert part ou revient (#640) : un dossier disponible hors
     /// ligne passe de l'index au disque, ou l'inverse (relu de là où il se lit).
     fn follow_offline(&mut self) {
+        // Un dossier disponible hors ligne revenu : préparé de nouveau (photos ajoutées
+        // ailleurs entre-temps), en fond.
+        let absent = self.tree.offline_absent().to_vec();
+        let back: Vec<PathBuf> = self
+            .offline_absent
+            .iter()
+            .filter(|d| !absent.contains(d))
+            .cloned()
+            .collect();
+        self.offline_absent = absent;
+        for dir in back {
+            self.prepare_offline(&dir);
+        }
         let dir = self.folder.dir.clone();
         if self.folder.is_none() || tri::folder::is_virtual(&dir) {
             return;
@@ -45839,6 +45879,43 @@ mod tests {
         h.run_steps(2);
         assert!(h.state().file_dialog.is_none());
         assert!(photos.join("img0.jpg.rrdata").exists());
+    }
+
+    #[test]
+    fn marking_a_folder_offline_prepares_it_subfolders_included() {
+        // #640, étape 2 : cocher « Disponible hors ligne » prépare le dossier avant de
+        // partir : ses sous-dossiers jamais ouverts notés dans l'index, leurs vignettes et
+        // aperçus calculés.
+        use tri::scheduler::Producer;
+        let (mut h, dir) = harness();
+        h.run_steps(3);
+        let photos = std::path::absolute(dir.path().join("photos")).unwrap();
+        let sub = photos.join("sous");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::copy(photos.join("img0.jpg"), sub.join("dessous.jpg")).unwrap();
+        let data = h.state().data_dir.clone().unwrap();
+        let ctx = h.ctx.clone();
+        h.state_mut().repaint = Some(ctx);
+        h.state_mut().toggle_offline(photos.clone());
+        assert_eq!(h.state().compute_tasks.len(), 1, "préparé tout de suite");
+        run_until(&mut h, |app| app.compute_tasks.is_empty());
+        let file = tri::media::MediaFile {
+            path: sub.join("dessous.jpg"),
+            kind: tri::media::MediaKind::Flat,
+        };
+        let engine = h.state().engine.as_ref().unwrap();
+        let producer = CachedPreviews {
+            cache: engine.cache.clone(),
+            settings: engine.preview,
+            developers: tri::develop::Developers::none().into(),
+        };
+        for level in tri::compute::Kind::Previews.levels(&file) {
+            assert!(producer.is_done(&file, level), "{level:?} calculé");
+        }
+        // Décochée : rien de plus à calculer.
+        h.state_mut().toggle_offline(photos.clone());
+        assert!(h.state().compute_tasks.is_empty());
+        assert!(tri::offline::marked(&data).is_empty());
     }
 
     #[test]

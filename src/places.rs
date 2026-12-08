@@ -1837,6 +1837,11 @@ impl Tree {
         &self.offline
     }
 
+    /// Dossiers marqués dont le disque n'est pas là (au dernier relevé).
+    pub fn offline_absent(&self) -> &[PathBuf] {
+        &self.absent
+    }
+
     /// Vrai si `path` est hors ligne : sous un dossier marqué dont le disque n'est pas là.
     pub fn is_offline(&self, path: &Path) -> bool {
         self.absent.iter().any(|a| path.starts_with(a))
