@@ -47,6 +47,13 @@ that is there is gone, not absent.
 
 `offline::is_offline(marks, dir)`: covered by a mark (`offline::covering`) and absent.
 
+The folder panel checks the marks **in the background** (`Tree::check_absent`, one check
+at a time; feedback of 2026-12-08): an NFS share mounted `hard`, network cut, makes every
+access wait forever, and the window froze on F5. A check stuck that way blocks its own
+thread only; the section follows when the answer arrives. On Linux, mounting such a share
+with `soft,timeo=50,retrans=2` (and `x-systemd.mount-timeout=10` with an automount) makes
+the accesses fail after a few seconds instead.
+
 ## Where things come from
 
 | What | From |

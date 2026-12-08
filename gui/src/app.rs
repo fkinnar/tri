@@ -32510,6 +32510,11 @@ impl eframe::App for TriApp {
         self.watch_volumes(&ctx);
         self.watch_neighbourhood(&ctx);
         self.tree.poll();
+        // Absence des dossiers marqués relevée en fond (#640) : arrivée, le dossier ouvert
+        // suit (et un dossier revenu est préparé).
+        if self.tree.offline_absent() != self.offline_absent.as_slice() {
+            self.follow_offline();
+        }
         self.adjust_jobs_poll();
         self.poll_opening();
         self.poll_loading(&ctx);
