@@ -164,7 +164,9 @@ folders followed; error if `dir` is unreadable.
   carries its error;
 - **sections** (requested on 2026-10-20: sorted, and going through the root as little as
   possible): `Section::Devices` (removable media, mounted or not, #113), `Drives` (fixed
-  drives, `[places] fixed`; `PlaceSettings::section`), `Network` (network shares), `Personal`
+  drives, `[places] fixed`; `PlaceSettings::section`), `Network` (network shares), `Offline`
+  (folders available offline whose drive is away, `PlaceKind::Offline`, #640: see
+  [offline.md](offline.md)), `Personal`
   (home folder and its usual folders), `Favorites`, and only then `System` (the root,
   collapsed until opened); `PlaceKind::section`, and `Row::section` on each row
   (subfolders take the one of their place): the interface draws a title and a line at

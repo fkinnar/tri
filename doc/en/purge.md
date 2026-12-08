@@ -7,7 +7,7 @@ losing anything that could still be useful.
 | What | `[purge]` setting | Default | What goes |
 |---|---|---|---|
 | Offload history (`offload-history.tsv`) | `offload_history` | `"1y"` | the entries of older photos (shooting date) |
-| Cache | `cache_unused` | `"never"` | the previews of folders not opened for that long |
+| Cache | `cache_unused` | `"never"` | the previews of folders not opened for that long (never those of a folder available offline, [offline.md](offline.md)) |
 | Cache | `cache_gone` | `true` | the previews of folders that no longer exist |
 | Sorting data (`folders/<hash>/`) | `folder_data_gone` | `true` | that of folders that no longer exist |
 

@@ -134,7 +134,7 @@ system one ("cold" measurements, experiments).
   network (with the remembered shares; "server" icon of the header or `c`: connect to a
   share by its address, `\\nas\photo` or `smb://nas/photo`, Shift+C or right click
   forgets it, 2026-10-28; a second click on the icon or the cross at the end of the field
-  closes the search, 2026-11-05; see [servers.md](servers.md)), personal folders (with Desktop, Documents, Downloads, Pictures), favourites,
+  closes the search, 2026-11-05; see [servers.md](servers.md)), offline (folders marked "Available offline" on right-click whose drive is away, name dimmed, browsed from the index and the cache, #640: see [offline.md](offline.md)), personal folders (with Desktop, Documents, Downloads, Pictures), favourites,
   then only the system (root, collapsed); **Subfolders** icon next to the title (2026-10-20,
   kept per folder since 2026-11-11; a checkbox until 2026-10-28, Refresh moved to the right edge): images of subfolders are shown too (`[gui.folders] subfolders_depth`
   levels), read on demand by the engine (`places::Tree`, see [places.md](places.md)). The
@@ -1056,8 +1056,8 @@ system one ("cold" measurements, experiments).
   an egui window, already had its own.
 - **tri's data kept with the photos** (2026-10-24, issue #55; cache and data together
   since 2026-11-11, issue #378, [store.md](store.md)): right click on a folder of the
-  panel, "Keep tri's data in this folder" (on a removable drive: "on this drive"), or "No
-  longer keep tri's data in this folder" ("on this drive"): one switch for the cache and
+  panel, Preferences, "tri's data in this folder" (on a removable drive: "on this drive"), ticked
+  when it is the case; unticking it gives them back to the central cache: one switch for the cache and
   the folders' data (filters and sort, sliders, stack covers, ratings memory); not offered
   where `[cache] location` already puts it. Offload dialog: "Keep tri's data on this
   drive" (ticked by default when the destination is on a removable drive) or "…in the
@@ -1067,7 +1067,7 @@ system one ("cold" measurements, experiments).
   where it will go (2026-11-19): into this computer's cache (other computers do not see
   it), into the one kept with the destination's photos, or, when it was kept with the
   photos and the destination does not keep its own (stick to iCloud), kept with the moved
-  folder ("Keep tri's data in this folder" turned on, `Cache::use_disk`) so that it
+  folder ("tri's data in this folder" ticked, `Cache::use_disk`) so that it
   follows it on other computers; renaming: the cache always follows. The work is done in the background (`TriApp::cache_job`), message
   in the status bar. Where it is kept, "Clear the cache of this folder…" ("of this drive"; Preferences
   group, 2026-11-10), an action (`core.folders.cache_clear`, no default key, on the

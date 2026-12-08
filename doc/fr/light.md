@@ -34,7 +34,7 @@ Section `[light]` :
 La règle **la plus profonde** l'emporte (`LightSettings::root_of`) : un dossier ajouté
 vaut pour ses sous-dossiers, une exception aussi ; à profondeur égale, un choix de
 l'utilisateur l'emporte sur l'emplacement réseau. Le clic droit d'un dossier du panneau
-(**Mode léger** / **Quitter le mode léger**, action `core.folders.light`, sans touche par
+(**Mode léger**, coché quand il l'est, action `core.folders.light`, sans touche par
 défaut) réécrit ces listes au plus court (`LightSettings::toggled`) : revenir sur un choix
 retire l'entrée au lieu d'en ajouter une contraire.
 

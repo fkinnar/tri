@@ -32,8 +32,8 @@ Section `[light]`:
 
 The **deepest** rule wins (`LightSettings::root_of`): an added folder covers its
 subfolders, and so does an exception; at equal depth, the user's choice wins over the
-network place. The right-click menu of a folder in the panel (**Light mode** / **Leave
-light mode**, action `core.folders.light`, no default key) rewrites these lists as short
+network place. The right-click menu of a folder in the panel (**Light mode**, ticked
+when it is on, action `core.folders.light`, no default key) rewrites these lists as short
 as possible (`LightSettings::toggled`): going back on a choice removes the entry instead
 of adding an opposite one.
 

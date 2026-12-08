@@ -218,7 +218,10 @@ pub fn run(
         let unused = settings.cache_unused.cutoff(now);
         if settings.cache_gone || unused.is_some() {
             let gone_too = settings.cache_gone;
-            match cache.purge(unused, |f| gone_too && gone(f), dry_run) {
+            // Les dossiers disponibles hors ligne gardent leurs aperçus (#640).
+            let marks = data.map(crate::offline::marked).unwrap_or_default();
+            let kept = |f: &Path| crate::offline::covering(&marks, f).is_some();
+            match cache.purge(unused, |f| gone_too && gone(f), kept, dry_run) {
                 Ok(usage) => report.cache = usage,
                 Err(e) => report.errors.push(format!("cache: {e}")),
             }

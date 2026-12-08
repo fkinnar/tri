@@ -53,6 +53,7 @@ exists.
 | [update.md](update.md) | Module `tri::update`: checking for a new version, on demand |
 | [purge.md](purge.md) | Module `tri::purge`: clean-up (offload history, cache and sorting data of gone folders) |
 | [light.md](light.md) | Module `tri::light`: light mode (NAS, iCloud: only thumbnails in the background, the rest on demand) |
+| [offline.md](offline.md) | Module `tri::offline`: folders available offline (browsed from the index and the cache while their drive is away) |
 | [watch.md](watch.md) | Module `tri::watch`: watching the open folder (images added, XMP modified elsewhere) |
 | [servers.md](servers.md) | Module `tri::servers`: network servers joined by their address (`\\nas\photo`, `smb://`, `ftp://`, `sftp://`, WebDAV, NFS) |
 | [neighbourhood.md](neighbourhood.md) | Module `tri::neighbourhood`: network neighbourhood, servers announced by Bonjour / mDNS |

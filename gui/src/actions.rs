@@ -401,6 +401,8 @@ pub enum Action {
     FolderWatch,
     /// Mettre le dossier pointé en mode léger, ou l'en sortir (#597).
     FolderLight,
+    /// Rendre le dossier pointé disponible hors ligne, ou plus (#640).
+    FolderOffline,
     /// Parcourir une fois le dossier pointé (et ses sous-dossiers) pour « Toutes les
     /// photos », sans le surveiller ensuite.
     FolderAddAllPhotos,
@@ -705,7 +707,7 @@ pub enum Action {
 
 impl Action {
     /// Toutes les actions, pour les listes (aide, fichier de raccourcis).
-    pub const ALL: [Action; 339] = [
+    pub const ALL: [Action; 340] = [
         Action::NavPrev,
         Action::NavNext,
         Action::NavUp,
@@ -903,6 +905,7 @@ impl Action {
         Action::FolderFavoriteName,
         Action::FolderWatch,
         Action::FolderLight,
+        Action::FolderOffline,
         Action::FolderAddAllPhotos,
         Action::FolderAllPhotos,
         Action::OffloadCut,
@@ -1115,6 +1118,45 @@ impl Action {
         )
     }
 
+    /// Vrai pour les actions qui demandent les fichiers eux-mêmes (les lire ou y écrire) :
+    /// refusées sur une photo hors ligne (#640), dont seuls l'index et le cache sont là.
+    pub fn needs_files(self) -> bool {
+        use Action::*;
+        self.group() == Group::Crop
+            || matches!(
+                self,
+                Stars(_)
+                    | StarsStep(_)
+                    | Color(_)
+                    | ColorStep(_)
+                    | Flag(_)
+                    | FileRename
+                    | FileDelete
+                    | FileReveal
+                    | FileEdit
+                    | FileIptc
+                    | FileCopy
+                    | FileMove
+                    | Sidecars
+                    | SidecarsRemove
+                    | EmbedNotes
+                    | ImportNotes
+                    | FileDeleteStack
+                    | FileDeletePhoto
+                    | FileCopyStack
+                    | FileExport
+                    | Send(_)
+                    | Compute(_)
+                    | ComputeAll
+                    | ComputeMissing
+                    | RecreateAll
+                    | DevelopWith(_)
+                    | Redevelop(_)
+                    | DevelopFolder
+                    | RedevelopFolder
+            )
+    }
+
     /// Faux pour l'action d'un plugin indisponible sur cette machine (AirDrop hors
     /// macOS), ou d'un outil retiré dans les réglages (`[analysis]`, #564) : ni dans
     /// l'aide, ni dans les réglages, ni en bouton, ni au clavier.
@@ -1299,8 +1341,8 @@ impl Action {
             | FolderUp | FolderDown | FolderExpand | FolderCollapse | FolderOpen
             | FolderOpenInManager | FolderFirst | FolderLast | FolderOffload | FolderEject
             | FolderCreate | FolderRename | FolderDelete | FolderFavorite | FolderFavoriteName
-            | FolderWatch | FolderLight | FolderAllPhotos | FolderAddAllPhotos | FolderConnect
-            | FolderForget | FolderCacheClear | FolderReset | FolderOpenIn(_)
+            | FolderWatch | FolderLight | FolderOffline | FolderAllPhotos | FolderAddAllPhotos
+            | FolderConnect | FolderForget | FolderCacheClear | FolderReset | FolderOpenIn(_)
             | FolderCompute(_) | FolderComputeAll | FolderRecreateAll | FolderCopy | FolderMove
             | MetaUp | MetaDown | MetaCopy | MetaOpen | MetaSelectUp | MetaSelectDown
             | MetaCopyAll | PanelSectionNext | PanelSectionPrev | PanelActivate | PanelLeft
@@ -1568,6 +1610,7 @@ impl Action {
             Action::FolderFavoriteName => "core.folders.favorite_name",
             Action::FolderWatch => "core.folders.watch",
             Action::FolderLight => "core.folders.light",
+            Action::FolderOffline => "core.folders.offline",
             Action::FolderAddAllPhotos => "core.folders.add_all_photos",
             Action::FolderAllPhotos => "core.folders.all_photos",
             Action::OffloadCut => "core.offload.cut",
@@ -1869,8 +1912,8 @@ impl Action {
             FolderUp | FolderDown | FolderExpand | FolderCollapse | FolderOpen
             | FolderOpenInManager | FolderFirst | FolderLast | FolderOffload | FolderEject
             | FolderCreate | FolderRename | FolderDelete | FolderFavorite | FolderFavoriteName
-            | FolderWatch | FolderLight | FolderAllPhotos | FolderAddAllPhotos | FolderConnect
-            | FolderForget | FolderCacheClear | FolderReset | FolderOpenIn(_)
+            | FolderWatch | FolderLight | FolderOffline | FolderAllPhotos | FolderAddAllPhotos
+            | FolderConnect | FolderForget | FolderCacheClear | FolderReset | FolderOpenIn(_)
             | FolderCompute(_) | FolderComputeAll | FolderRecreateAll | FolderCopy | FolderMove
             | FolderSectionNext | FolderSectionPrev => Some(Scope::Folders),
             MetaUp | MetaDown | MetaCopy | MetaOpen | MetaSelectUp | MetaSelectDown
