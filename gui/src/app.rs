@@ -13662,10 +13662,63 @@ impl TriApp {
         {
             self.own_writes_done();
         }
+        self.follow_top_filters();
         if self.order.key.by_notes() {
             self.apply_sort();
             self.refilter(Reveal::Minimal);
         } else if !self.notes_rule.is_empty() {
+            self.refilter(Reveal::Minimal);
+        }
+    }
+
+    /// Filtres « les mieux notées » sur tout l'ensemble (`f *`, `f Maj+O`) après un
+    /// changement de notes (retour du 08/12/2026) : la meilleure note n'est plus celle du
+    /// filtre (une photo est passée au-dessus, ou la seule au sommet est redescendue) ;
+    /// l'interrupteur s'éteint, le filtre posé reste, et `f *` vise alors la nouvelle
+    /// meilleure au lieu de tout éteindre. Par dossier, rien à faire : la meilleure de
+    /// chaque dossier se recalcule à chaque fois.
+    fn follow_top_filters(&mut self) {
+        let mut measured = false;
+        if self.stars_top == TopMode::All {
+            measured = true;
+            let current = self.notes_rule.stars.map(|r| r.parts().1);
+            // La plus haute note sans le filtre d'étoiles, comme quand on l'a posé.
+            let kept = self.notes_rule.stars.take();
+            self.refilter(Reveal::Minimal);
+            let top = self
+                .files
+                .iter()
+                .map(|f| self.folder.notes.notes(&f.path).stars)
+                .max()
+                .unwrap_or(0);
+            self.notes_rule.stars = kept;
+            if current != Some(top) {
+                self.stars_top = TopMode::Off;
+            }
+        }
+        if self.colors_top == TopMode::All {
+            measured = true;
+            let order = self.settings.sort.color_order.clone();
+            let rank = |c: &tri::xmp::Color| order.iter().position(|k| k == c);
+            let current = self
+                .notes_rule
+                .colors
+                .as_ref()
+                .and_then(|r| r.any_of.iter().filter_map(rank).max());
+            let kept = self.notes_rule.colors.take();
+            self.refilter(Reveal::Minimal);
+            let top = self
+                .files
+                .iter()
+                .filter_map(|f| self.folder.notes.notes(&f.path).color_rank(&order))
+                .max();
+            self.notes_rule.colors = kept;
+            if current != top {
+                self.colors_top = TopMode::Off;
+            }
+        }
+        // La liste d'avant, avec les filtres remis.
+        if measured {
             self.refilter(Reveal::Minimal);
         }
     }
@@ -52296,6 +52349,73 @@ mod tests {
         h.run_steps(2);
         assert_eq!(h.state().stars_op, tri::notes::StarsOp::AtLeast);
         assert_eq!(count(&h), 2, "au moins 4, de nouveau");
+    }
+
+    #[test]
+    fn the_best_rated_button_follows_new_ratings() {
+        // Retour du 08/12/2026 : on note, `f *` (les mieux notées), on note encore plus
+        // haut, `f *` : la nouvelle meilleure, pas plus rien. Au sommet, `f *` éteint.
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        let total = h.state().files.len();
+        let rate = |h: &mut Harness<'_, TriApp>, name: &str, action: Action| {
+            let i = h
+                .state()
+                .files
+                .iter()
+                .position(|f| f.path.ends_with(name))
+                .unwrap();
+            h.state_mut().select(i);
+            act(h, action);
+        };
+        rate(&mut h, "img0.jpg", Action::Stars(3));
+        rate(&mut h, "img1.jpg", Action::Stars(3));
+        act(&mut h, Action::FilterStarsTop);
+        assert_eq!(h.state().stars_top, TopMode::All);
+        assert_eq!(h.state().files.len(), 2);
+        // Une des deux passe à 4 : l'interrupteur s'éteint, le filtre posé reste.
+        rate(&mut h, "img0.jpg", Action::Stars(4));
+        assert_eq!(h.state().stars_top, TopMode::Off);
+        assert_eq!(
+            h.state().notes_rule.stars,
+            Some(tri::notes::StarsRule::AtLeast(3))
+        );
+        assert_eq!(h.state().files.len(), 2, "rien ne disparaît");
+        // `f *` : la nouvelle meilleure.
+        act(&mut h, Action::FilterStarsTop);
+        assert_eq!(h.state().stars_top, TopMode::All);
+        assert_eq!(
+            h.state().notes_rule.stars,
+            Some(tri::notes::StarsRule::AtLeast(4))
+        );
+        assert_eq!(h.state().files.len(), 1);
+        // Au sommet : `f *` éteint (un seul dossier).
+        act(&mut h, Action::FilterStarsTop);
+        assert_eq!(h.state().stars_top, TopMode::Off);
+        assert_eq!(h.state().files.len(), total);
+        // Une note qui ne change pas la meilleure (une couleur) : l'interrupteur reste.
+        act(&mut h, Action::FilterStarsTop);
+        rate(&mut h, "img0.jpg", Action::Flag(tri::xmp::Flag::Accepted));
+        assert_eq!(h.state().stars_top, TopMode::All);
+        act(&mut h, Action::FilterClear);
+        // Couleurs : de même, dans l'ordre des couleurs.
+        let order = h.state().settings.sort.color_order.clone();
+        let (low, high) = (order[0], order[1]);
+        rate(&mut h, "img0.jpg", Action::Color(low));
+        act(&mut h, Action::FilterColorTop);
+        assert_eq!(h.state().colors_top, TopMode::All);
+        rate(&mut h, "img0.jpg", Action::Color(high));
+        assert_eq!(h.state().colors_top, TopMode::Off);
+        act(&mut h, Action::FilterColorTop);
+        assert_eq!(h.state().colors_top, TopMode::All);
+        assert_eq!(
+            h.state()
+                .notes_rule
+                .colors
+                .as_ref()
+                .map(|r| r.any_of.clone()),
+            Some(vec![high])
+        );
     }
 
     #[test]

@@ -212,7 +212,11 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
     chiffre, ou à froid les mieux notées ; `f Maj+O` (ou le ⤒ après les pastilles), la
     couleur la plus haute de l'ordre des couleurs, seule la couleur changeant (« et » /
     « ou » gardés). Sans étoile (ou sans couleur de l'ordre) parmi elles : rien ne change,
-    et c'est dit. **Un deuxième clic** (ou `f *` de nouveau ; idée de l'utilisateur,
+    et c'est dit. **Une note qui change la plus haute** (une photo passe au-dessus, ou la
+    seule au sommet redescend ; retour du 08/12/2026) éteint le bouton sans toucher au
+    filtre : rien ne disparaît de ce qu'on regarde, et `f *` vise ensuite la nouvelle plus
+    haute au lieu de tout enlever (`TriApp::follow_top_filters` ; par dossier, rien à
+    faire, la plus haute de chaque dossier se recalcule). **Un deuxième clic** (ou `f *` de nouveau ; idée de l'utilisateur,
     28/11/2026) garde **les mieux notées de chaque dossier**, pas forcément à la même note
     (`notes::TopPerFolder`, après les autres filtres ; le dossier de chaque photo, utile
     dans « Toutes les photos », les dossiers choisis, ou avec les sous-dossiers ; un
