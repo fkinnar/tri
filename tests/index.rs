@@ -278,3 +278,42 @@ fn measure_one_hundred_thousand_palettes() {
     println!("palettes proches : {similar:.2?} ({close} trouvées)");
     println!("contient cette couleur : {colour_search:.2?} ({with_colour} trouvées)");
 }
+
+/// #640 : un dossier vu, puis absent (disque débranché) : sa liste, ses sous-dossiers et
+/// ses notes viennent de l'index, sans toucher au disque.
+#[test]
+fn an_offline_folder_is_listed_from_the_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("index.sqlite");
+    let nas = Path::new("/Volumes/NAS-ABSENT/Photos");
+    let (a, b) = (nas.join("2026/a.RAF"), nas.join("2026/sous/b.JPG"));
+    let mut index = Index::open(&db).unwrap();
+    index
+        .seen(
+            &nas.join("2026"),
+            2,
+            &[(a.clone(), 10, 1), (b.clone(), 20, 2)],
+        )
+        .unwrap();
+    let rated = tri::xmp::Notes {
+        stars: 4,
+        ..Default::default()
+    };
+    index.record_notes(&[(a.clone(), rated.clone())]).unwrap();
+    assert_eq!(index.subdirs(nas).unwrap(), [nas.join("2026")]);
+    assert_eq!(
+        index.subdirs(&nas.join("2026")).unwrap(),
+        [nas.join("2026/sous")]
+    );
+    drop(index);
+    let convention = tri::xmp::Convention::Darktable;
+    let folder = tri::folder::Folder::offline(&db, &nas.join("2026"), 1, convention).unwrap();
+    let paths: Vec<_> = folder.files.iter().map(|f| f.path.clone()).collect();
+    assert_eq!(paths, std::slice::from_ref(&a), "un niveau");
+    assert_eq!(folder.notes.notes(&a).stars, 4, "notes de l'index");
+    assert!(!folder.notes.is_pending(), "rien à lire sur le disque");
+    // Leurs relevés connus : les clés du cache se calculent sans le fichier.
+    assert_eq!(tri::cache::known_stamp(&a), Some(Some((10, 1))));
+    let deep = tri::folder::Folder::offline(&db, &nas.join("2026"), 2, convention).unwrap();
+    assert_eq!(deep.files.len(), 2, "sous-dossiers compris");
+}

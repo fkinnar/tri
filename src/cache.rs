@@ -1008,13 +1008,14 @@ impl Cache {
 
     /// Ménage du cache central (#604) : supprime les entrées des dossiers pour lesquels
     /// `gone` est vrai (disparus), et celles des dossiers pas ouverts depuis `unused`
-    /// (date du repère, [`Cache::note_use`]). Les caches gardés sur un disque (`.tri/`)
-    /// ne sont pas touchés. `dry_run` : rien n'est supprimé, le compte dit ce qui
-    /// partirait.
+    /// (date du repère, [`Cache::note_use`]). Les dossiers pour lesquels `kept` est vrai
+    /// (disponibles hors ligne, #640) ne sont jamais touchés, ni les caches gardés sur un
+    /// disque (`.tri/`). `dry_run` : rien n'est supprimé, le compte dit ce qui partirait.
     pub fn purge(
         &self,
         unused: Option<SystemTime>,
         gone: impl Fn(&Path) -> bool,
+        kept: impl Fn(&Path) -> bool,
         dry_run: bool,
     ) -> io::Result<Usage> {
         note_removal();
@@ -1030,6 +1031,9 @@ impl Cache {
                     continue;
                 };
                 let folder = PathBuf::from(source.trim_end());
+                if kept(&folder) {
+                    continue;
+                }
                 let stale = unused.is_some_and(|before| {
                     fs::metadata(&marker)
                         .and_then(|m| m.modified())
@@ -1554,12 +1558,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cache = Cache::open(dir.path()).unwrap();
         let key = |p: &str| Key::from_parts(p.as_ref(), 1, 1, Level::Thumbnail, "p");
-        for p in ["/a/x.RAF", "/b/x.RAF", "/c/x.RAF"] {
+        for p in ["/a/x.RAF", "/b/x.RAF", "/c/x.RAF", "/d/x.RAF"] {
             cache.put_bytes(&key(p), b"12345").unwrap();
         }
         let marker = |p: &str| cache.entry_path(&key(p)).parent().unwrap().join(SOURCE);
         let long_ago = SystemTime::now() - std::time::Duration::from_secs(400 * 86400);
-        for p in ["/b/x.RAF", "/c/x.RAF"] {
+        for p in ["/b/x.RAF", "/c/x.RAF", "/d/x.RAF"] {
             File::options()
                 .write(true)
                 .open(marker(p))
@@ -1570,7 +1574,9 @@ mod tests {
         cache.note_use(Path::new("/c"));
         let gone = |f: &Path| f == Path::new("/a");
         let before = Some(SystemTime::now() - std::time::Duration::from_secs(365 * 86400));
-        let dry = cache.purge(before, gone, true).unwrap();
+        // `/d` : disponible hors ligne (#640), jamais touché.
+        let kept = |f: &Path| f == Path::new("/d");
+        let dry = cache.purge(before, gone, kept, true).unwrap();
         assert_eq!(
             dry,
             Usage {
@@ -1579,13 +1585,14 @@ mod tests {
             }
         );
         assert!(cache.contains(&key("/a/x.RAF")), "rien touché à l'essai");
-        assert_eq!(cache.purge(before, gone, false).unwrap(), dry);
+        assert_eq!(cache.purge(before, gone, kept, false).unwrap(), dry);
+        assert!(cache.contains(&key("/d/x.RAF")), "disponible hors ligne");
         assert!(!cache.contains(&key("/a/x.RAF")), "disparu");
         assert!(!cache.contains(&key("/b/x.RAF")), "pas ouvert depuis un an");
         assert!(cache.contains(&key("/c/x.RAF")), "ouvert à l'instant");
         // Sans date limite : seulement les disparus.
         assert_eq!(
-            cache.purge(None, |_| false, false).unwrap(),
+            cache.purge(None, |_| false, |_| false, false).unwrap(),
             Usage::default()
         );
     }

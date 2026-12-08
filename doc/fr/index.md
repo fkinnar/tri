@@ -111,6 +111,13 @@ d'écriture, est noté quand le moteur démarre.
 **Cartes d'appareil jamais indexées** (retour du 22/11/2026 : des fichiers bruts, avant
 leur copie ailleurs) : rien sous un dossier `DCIM` (`locate::is_camera_card`).
 
+## Dossiers disponibles hors ligne (#640)
+
+`Index::subdirs(dir)` donne les sous-dossiers connus d'un dossier (ceux de ses photos et
+les dossiers vus), et `Folder::offline` liste un dossier d'après l'index seul, notes
+comprises : voir [offline.md](offline.md). Un dossier dont aucune photo n'a pu être lue
+(point de montage vide) n'est pas noté vu vide.
+
 ## Retrouver un dossier déplacé (`tri::locate`)
 
 Dans « Toutes les photos », la complétion depuis le disque (`folder::complete_from_disk`)

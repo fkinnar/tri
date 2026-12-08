@@ -107,6 +107,13 @@ recorded when the engine starts.
 **Camera cards are never indexed** (feedback of 2026-11-22: raw files, before they are
 copied elsewhere): nothing under a `DCIM` folder (`locate::is_camera_card`).
 
+## Folders available offline (#640)
+
+`Index::subdirs(dir)` gives the known subfolders of a folder (those of its photos and the
+folders seen), and `Folder::offline` lists a folder from the index alone, notes included:
+see [offline.md](offline.md). A folder where no photo could be read (empty mount point) is
+not recorded as seen empty.
+
 ## Finding a moved folder (`tri::locate`)
 
 In "All photos", the completion from disk (`folder::complete_from_disk`) also returns the

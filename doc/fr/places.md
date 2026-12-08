@@ -171,7 +171,8 @@ Triés par nom sans tenir compte de la casse ; dossiers cachés (`.xxx`) seuleme
 - **sections** (demandé le 20/10/2026 : trié, et passer le moins possible par la
   racine) : `Section::Devices` (supports amovibles, montés ou non, #113), `Drives`
   (disques fixés, `[places] fixed` ; `PlaceSettings::section`), `Network` (partages réseau),
-  `Personal` (dossier personnel et ses dossiers habituels), `Favorites`, puis seulement
+  `Offline` (dossiers disponibles hors ligne dont le disque n'est pas là,
+  `PlaceKind::Offline`, #640 : voir [offline.md](offline.md)), `Personal` (dossier personnel et ses dossiers habituels), `Favorites`, puis seulement
   `System` (la racine, repliée tant qu'on ne l'ouvre pas) ; `PlaceKind::section`, et `Row::section` sur chaque ligne (les
   sous-dossiers prennent celle de leur emplacement) : l'interface dessine un titre et un
   trait à chaque changement de section ;

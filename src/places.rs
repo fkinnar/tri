@@ -38,6 +38,9 @@ pub enum PlaceKind {
     /// son adresse (`smb://nas.local/`), ouverte dans la recherche des dossiers pour
     /// choisir un partage.
     Neighbour,
+    /// Dossier disponible hors ligne ([`crate::offline`]) dont le disque n'est pas là : ses
+    /// sous-dossiers et ses photos viennent de l'index (#640).
+    Offline,
 }
 
 /// Section du panneau des dossiers, dans l'ordre d'affichage (demandé le 20/10/2026) :
@@ -51,6 +54,8 @@ pub enum Section {
     Drives,
     /// Partages réseau montés, et ceux mémorisés ([`crate::servers`]).
     Network,
+    /// Dossiers disponibles hors ligne dont le disque n'est pas là (#640).
+    Offline,
     /// Dossier personnel et ses dossiers habituels.
     Personal,
     /// Favoris de l'utilisateur.
@@ -61,10 +66,11 @@ pub enum Section {
 
 impl Section {
     /// Toutes les sections, dans l'ordre d'affichage.
-    pub const ALL: [Section; 6] = [
+    pub const ALL: [Section; 7] = [
         Section::Devices,
         Section::Drives,
         Section::Network,
+        Section::Offline,
         Section::Personal,
         Section::Favorites,
         Section::System,
@@ -76,6 +82,7 @@ impl Section {
             Section::Devices => "devices",
             Section::Drives => "drives",
             Section::Network => "network",
+            Section::Offline => "offline",
             Section::Personal => "personal",
             Section::Favorites => "favorites",
             Section::System => "system",
@@ -92,6 +99,7 @@ impl PlaceKind {
             PlaceKind::Home => Section::Personal,
             PlaceKind::Favorite => Section::Favorites,
             PlaceKind::Root => Section::System,
+            PlaceKind::Offline => Section::Offline,
         }
     }
 }
@@ -1523,6 +1531,8 @@ pub struct Row {
     pub favorite: bool,
     /// Section du panneau où est la ligne (celle de son emplacement).
     pub section: Section,
+    /// Dossier hors ligne (#640) : son disque n'est pas là, il se lit dans l'index.
+    pub offline: bool,
 }
 
 /// Lecteur des sous-dossiers d'un dossier : [`subfolders`], ou un faux disque lent
@@ -1547,6 +1557,8 @@ struct Reads {
     reader: Reader,
     /// Appelé à l'arrivée d'un résultat (redessiner l'interface).
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Sous-dossiers connus d'un dossier hors ligne (l'index, #640).
+    known: Option<KnownDirs>,
 }
 
 impl Default for Reads {
@@ -1555,6 +1567,7 @@ impl Default for Reads {
             done: Arc::default(),
             reader: Arc::new(subfolders),
             wake: None,
+            known: None,
         }
     }
 }
@@ -1614,7 +1627,14 @@ pub struct Tree {
     present_pending: Option<u64>,
     /// Dernier numéro de lecture donné.
     serial: u64,
+    /// Dossiers marqués disponibles hors ligne ([`crate::offline::marked`]).
+    offline: Vec<PathBuf>,
+    /// Ceux dont le disque n'est pas là (relevé à chaque mise à jour des emplacements).
+    absent: Vec<PathBuf>,
 }
+
+/// Sous-dossiers connus d'un dossier hors ligne (l'index, [`crate::index::Index::subdirs`]).
+pub type KnownDirs = Arc<dyn Fn(&Path) -> Vec<PathBuf> + Send + Sync>;
 
 impl Tree {
     /// Arborescence des emplacements de cette machine, sauf ceux que `filter` masque ;
@@ -1722,6 +1742,12 @@ impl Tree {
 
     /// Lit les sous-dossiers de `path` : sur place, ou en fond (sans attendre).
     fn read_children(&mut self, path: &Path) {
+        // Hors ligne (#640) : ce que l'index en connaît, sans toucher au disque.
+        if let Some(known) = self.reads.known.clone().filter(|_| self.is_offline(path)) {
+            self.pending.remove(path);
+            self.children.insert(path.to_path_buf(), Ok(known(path)));
+            return;
+        }
         if self.wait.is_none() {
             let read = (self.reads.reader)(path, self.hidden).map_err(|e| e.to_string());
             self.children.insert(path.to_path_buf(), read);
@@ -1760,6 +1786,8 @@ impl Tree {
             pending: HashMap::new(),
             present_pending: None,
             serial: 0,
+            offline: Vec::new(),
+            absent: Vec::new(),
         }
     }
 
@@ -1791,6 +1819,67 @@ impl Tree {
         for place in &self.neighbours {
             if !self.places.iter().any(|p| p.path == place.path) && !self.filter.hides(place) {
                 self.places.push(place.clone());
+            }
+        }
+    }
+
+    /// Remplace les dossiers disponibles hors ligne (#640) et la façon de connaître les
+    /// sous-dossiers d'un dossier absent (l'index) ; ceux dont le disque n'est pas là
+    /// paraissent dans leur section.
+    pub fn set_offline(&mut self, marks: Vec<PathBuf>, known: Option<KnownDirs>) {
+        self.offline = marks;
+        self.reads.known = known;
+        self.add_offline();
+    }
+
+    /// Dossiers marqués disponibles hors ligne.
+    pub fn offline_marks(&self) -> &[PathBuf] {
+        &self.offline
+    }
+
+    /// Vrai si `path` est hors ligne : sous un dossier marqué dont le disque n'est pas là.
+    pub fn is_offline(&self, path: &Path) -> bool {
+        self.absent.iter().any(|a| path.starts_with(a))
+    }
+
+    /// Relève les dossiers marqués absents et les ajoute aux emplacements (section « Hors
+    /// ligne ») ; ceux revenus en sortent, et ce qu'on avait lu d'eux dans l'index est
+    /// relu sur le disque.
+    fn add_offline(&mut self) {
+        let before = std::mem::take(&mut self.absent);
+        self.places.retain(|p| p.kind != PlaceKind::Offline);
+        self.absent = self
+            .offline
+            .iter()
+            .filter(|m| crate::offline::is_absent(m))
+            .cloned()
+            .collect();
+        for mark in &self.absent {
+            if !self.places.iter().any(|p| p.path == *mark) {
+                self.places.push(Place {
+                    name: folder_name(mark),
+                    path: mark.clone(),
+                    kind: PlaceKind::Offline,
+                });
+            }
+        }
+        // Revenus ou partis : leurs sous-dossiers déjà lus ne valent plus.
+        let changed: Vec<PathBuf> = before
+            .iter()
+            .filter(|b| !self.absent.contains(b))
+            .chain(self.absent.iter().filter(|a| !before.contains(a)))
+            .cloned()
+            .collect();
+        for root in changed {
+            self.children.retain(|p, _| !p.starts_with(&root));
+            let unfolded: Vec<PathBuf> = self
+                .expanded
+                .iter()
+                .map(|(_, p)| p.clone())
+                .filter(|p| p.starts_with(&root))
+                .collect();
+            for path in unfolded {
+                self.read_children(&path);
             }
         }
     }
@@ -1981,6 +2070,7 @@ impl Tree {
         self.places = places;
         self.add_servers();
         self.add_neighbours();
+        self.add_offline();
         self.check_favorites();
         // Un volume revenu (carte remise) : ce qu'on en avait lu est relu. Déplié quand il
         // a été éjecté, il gardait l'échec de sa lecture d'alors, « illisible » (retour du
@@ -2010,6 +2100,7 @@ impl Tree {
         self.places = places_filtered(&self.filter);
         self.add_servers();
         self.add_neighbours();
+        self.add_offline();
         self.check_favorites();
         self.reload();
     }
@@ -2346,6 +2437,7 @@ impl Tree {
             ejectable: false,
             favorite: self.is_favorite(path),
             section,
+            offline: self.is_offline(path),
         });
         if let Some(Ok(children)) = children {
             for child in children {
@@ -2423,6 +2515,32 @@ mod tests {
             std::thread::sleep(delay);
             subfolders(dir, hidden)
         })
+    }
+
+    #[test]
+    fn an_offline_folder_shows_while_its_drive_is_away() {
+        // #640 : un dossier marqué dont le disque manque a sa section ; ses sous-dossiers
+        // viennent de l'index ; revenu, il en sort et se relit sur le disque.
+        let dir = tempfile::tempdir().unwrap();
+        let mount = dir.path().join("nas");
+        std::fs::create_dir(&mount).unwrap(); // point de montage vide
+        let mut tree = Tree::with_places(Vec::new(), false);
+        let known: KnownDirs = Arc::new(|d: &Path| vec![d.join("2026")]);
+        tree.set_offline(vec![mount.clone()], Some(known));
+        let rows = tree.rows();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].section, Section::Offline);
+        assert_eq!(rows[0].kind, Some(PlaceKind::Offline));
+        assert!(rows[0].offline);
+        tree.expand(&mount);
+        let rows = tree.rows();
+        assert_eq!(rows[1].path, mount.join("2026"), "connu de l'index");
+        assert!(rows[1].offline);
+        // Le disque revient : plus hors ligne, relu sur le disque.
+        std::fs::create_dir(mount.join("vrai")).unwrap();
+        tree.set_places(Vec::new());
+        assert!(tree.rows().is_empty(), "plus dans la section hors ligne");
+        assert!(!tree.is_offline(&mount));
     }
 
     #[test]
@@ -2738,7 +2856,7 @@ mod tests {
         assert_eq!(tree.cursor(), Some(0), "le curseur suit sa ligne");
         tree.set_folded(Section::Personal, false);
         assert_eq!(tree.rows().len(), 2);
-        assert_eq!(Section::ALL.map(Section::key)[4], "favorites");
+        assert_eq!(Section::ALL.map(Section::key)[5], "favorites");
     }
 
     #[test]

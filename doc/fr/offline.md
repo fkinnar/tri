@@ -1,0 +1,67 @@
+# Disponible hors ligne (`tri::offline`, #640)
+
+Loin de chez soi avec le portable, le NAS n'est pas monté, le disque externe pas branché.
+Un dossier marqué **disponible hors ligne** se **parcourt** quand même : panneau des
+dossiers, grille, plein écran, filtres sur les notes. Rien de ce qui demande le fichier
+lui-même : rendu RAW, 100 %, analyses nouvelles, notes, actions sur les fichiers.
+
+C'est l'étape 1 de #640 (parcours en lecture seule). À venir : calculer les aperçus
+manquants avant de partir, puis un journal des modifications faites hors ligne, écrites au
+retour du disque.
+
+## Marquer un dossier
+
+Clic droit sur un dossier ou un emplacement du panneau : **Disponible hors ligne** (une
+case ; action `core.folders.offline`, sans touche par défaut). Ses sous-dossiers suivent :
+un sous-dossier d'un dossier marqué montre la case cochée et grisée. Un petit disque à côté
+du nom montre où est la marque.
+
+Les marques sont dans le fichier `offline` du dossier de données (`[data] dir`), un chemin
+par ligne (`offline::marked`, `offline::set_marked`). Marquer un dossier au-dessus d'autres
+marques les remplace ; marquer dans un dossier marqué n'ajoute rien.
+
+## Absent, pas disparu
+
+`offline::is_absent(dir)` : le dossier n'existe pas et son volume non plus
+(`purge::gone` faux : disque débranché, partage pas monté), ou c'est un **point de montage
+vide** (un partage NFS pas monté laisse son dossier vide). Un dossier supprimé d'un disque
+présent a disparu, il n'est pas absent.
+
+`offline::is_offline(marks, dir)` : couvert par une marque (`offline::covering`) et absent.
+
+## D'où viennent les choses
+
+| Quoi | D'où |
+|---|---|
+| Sous-dossiers (panneau) | l'index : dossiers des photos connues et dossiers vus (`Index::subdirs`) |
+| Photos d'un dossier | l'index (`Folder::offline`), sur la profondeur de la case « Sous-dossiers » |
+| Notes (étoiles, drapeau, couleurs) | l'index (`Index::notes_in`, notées quand le dossier était là) |
+| Vignettes, aperçus, analyses | le cache : leurs clés prennent la taille et la date connues de l'index (`cache::seed_stamps`), le fichier n'est jamais lu |
+
+L'index note chaque dossier ouvert (voir [index.md](index.md)) : un dossier doit avoir été
+ouvert une fois, disque présent, pour se parcourir hors ligne. Un dossier ouvert pendant
+que son disque est absent n'est jamais écrit dans l'index (rien n'est oublié) :
+`index::seen` passe un dossier dont aucune photo n'a pu être lue.
+
+## Dans l'interface
+
+- **Panneau des dossiers** : une section « Hors ligne » liste les dossiers marqués dont le
+  disque n'est pas là, le nom estompé (il suit le thème), la raison au survol. Leurs
+  sous-dossiers viennent de l'index.
+- **Grille** : la vignette n'est **jamais estompée** (elle se juge comme les autres) ; un
+  fin cadre la distingue, son survol dit pourquoi. De même dans « Toutes les photos » pour
+  les photos d'un dossier marqué.
+- **Plein écran** : l'aperçu que le cache a gardé, « hors ligne » dans la barre d'état.
+- **Panneau EXIF** : « Hors ligne : son disque n'est pas là… » au lieu d'une erreur de
+  lecture.
+- **Refusé** (`Action::needs_files`) : notes, versions, actions sur les fichiers
+  (renommer, déplacer, copier, supprimer, montrer, éditeur externe), export, envoi,
+  développements, calculs. Leurs boutons sont grisés, la raison au survol ; au clavier, la
+  barre d'état dit pourquoi.
+- **Retour du disque** (surveillance des volumes, ou F5) : le dossier ouvert se relit sur
+  le disque (`TriApp::follow_offline`) ; le départ du disque fait l'inverse.
+
+## Ménage du cache
+
+Le ménage automatique (`purge::run`, [purge.md](purge.md)) ne touche jamais aux entrées du
+cache d'un dossier marqué, même pas ouvert depuis longtemps. Vider le cache à la main, si.

@@ -236,6 +236,7 @@ pub fn navigate(
         | Action::FolderFavoriteName
         | Action::FolderWatch
         | Action::FolderLight
+        | Action::FolderOffline
         | Action::FolderAddAllPhotos
         | Action::FolderAllPhotos
         | Action::OffloadCut

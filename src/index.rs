@@ -702,6 +702,37 @@ impl Index {
         Ok(out)
     }
 
+    /// Les sous-dossiers connus de `dir` (un niveau), triés : ceux des photos connues et
+    /// ceux vus ([`Index::seen`]). Pour l'arborescence d'un dossier hors ligne (#640).
+    pub fn subdirs(&self, dir: &Path) -> rusqlite::Result<Vec<PathBuf>> {
+        let low = path_bytes(dir);
+        let mut high = low.clone();
+        if let Some(last) = high.last_mut() {
+            *last += 1;
+        }
+        let mut out = std::collections::BTreeSet::new();
+        for (table, below) in [("paths", true), ("dirs", false)] {
+            let mut stmt = self.db.prepare(&format!(
+                "SELECT path FROM {table} WHERE path >= ?1 AND path < ?2"
+            ))?;
+            let rows = stmt.query_map(params![low, high], |r| r.get::<_, Vec<u8>>(0))?;
+            for bytes in rows {
+                let path = bytes_path(&bytes?);
+                let Ok(rest) = path.strip_prefix(dir) else {
+                    continue;
+                };
+                // Une photo : son dossier ; un dossier vu : lui-même.
+                let levels = rest.components().count();
+                if levels > usize::from(below)
+                    && let Some(first) = rest.components().next()
+                {
+                    out.insert(dir.join(first));
+                }
+            }
+        }
+        Ok(out.into_iter().collect())
+    }
+
     /// Vrai si l'index a la palette de `source` de ce contenu, à ces paramètres.
     pub fn has(&self, fingerprint: &[u8; 16], source: Source, stamp: &str) -> bool {
         self.db
@@ -1074,8 +1105,16 @@ fn write_loop(
                             Some((path, size, modified))
                         })
                         .collect();
+                    // Aucune photo relevée sur des images données : le disque n'est pas
+                    // lisible (point de montage vide, #640), rien n'est oublié.
+                    let originals = files
+                        .iter()
+                        .filter(|f| !crate::media::is_development(&f.path))
+                        .count();
                     let dir = std::path::absolute(&dir).unwrap_or(dir);
-                    if let Err(e) = index.seen(&dir, depth, &photos) {
+                    if (!photos.is_empty() || originals == 0)
+                        && let Err(e) = index.seen(&dir, depth, &photos)
+                    {
                         crate::log::warning("index", &format!("folder not recorded: {e}"), "");
                     }
                 }

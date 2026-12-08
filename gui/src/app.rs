@@ -2963,6 +2963,7 @@ impl TriApp {
             tree.set_favorites(tri::places::favorites(data));
             tree.set_favorite_names(tri::places::favorite_names(data));
             tree.set_servers(tri::servers::remembered(data));
+            tree.set_offline(tri::offline::marked(data), Some(offline_dirs(data)));
         }
         trace(|| format!("arborescence : {} emplacements", tree.places().len()));
         let screenshot = std::env::var_os("TRI_GUI_SCREENSHOT").map(|p| Screenshot {
@@ -3953,7 +3954,10 @@ impl TriApp {
         let deadline = Instant::now() + wait.saturating_sub(wait / 5);
         let all_photos = tri::folder::is_all_photos(dir);
         let union = tri::folder::is_chosen(dir).then(|| self.union_dirs.clone());
+        // Hors ligne (#640) : la liste de l'index, sans toucher au disque.
+        let offline = self.tree.is_offline(dir);
         let watching = self.settings.watch.interval_ms > 0
+            && !offline
             && !tri::folder::is_virtual(dir)
             && !self.watch.as_ref().is_some_and(|(w, _, _)| w.dir() == dir);
         let chunk = self.settings.index.fingerprint_kb as usize * 1024;
@@ -3977,6 +3981,13 @@ impl TriApp {
                     }
                     None => Err(std::io::ErrorKind::NotFound.into()),
                 }
+            } else if offline {
+                match data.as_deref() {
+                    Some(data) => {
+                        Folder::offline(&data.join("index.sqlite"), &target, depth, convention)
+                    }
+                    None => Err(std::io::ErrorKind::NotFound.into()),
+                }
             } else if let Some(dirs) = &union {
                 // Les dossiers choisis ensemble : leur union (28/11/2026).
                 Folder::union(dirs, depth, convention, slow, &stop_scan, &found_scan)
@@ -3987,7 +3998,7 @@ impl TriApp {
                 // Un dossier connu, renommé ou déplacé hors de `tri`, reconnu à ses photos :
                 // ses données le suivent, sa vue aussi (#561).
                 let recognised = match data.as_deref() {
-                    Some(data) if index_on && !all_photos && union.is_none() => {
+                    Some(data) if index_on && !all_photos && !offline && union.is_none() => {
                         tri::locate::recognise(
                             data,
                             cache.as_ref(),
@@ -4167,6 +4178,28 @@ impl TriApp {
         self.unreadable.contains(path) && self.missing_dir(path).is_none()
     }
 
+    /// Vrai si l'action sur les images viserait une photo hors ligne (#640) : le dossier
+    /// ouvert est hors ligne, ou une des images visées l'est (« Toutes les photos »).
+    fn targets_offline(&self) -> bool {
+        if self.missing_dirs.is_empty() {
+            return false;
+        }
+        if !self.folder.is_none() && self.tree.is_offline(&self.folder.dir) {
+            return true;
+        }
+        self.selection
+            .targets(&self.files, self.selected)
+            .iter()
+            .any(|p| self.is_offline_photo(p))
+    }
+
+    /// Vrai si `path` est hors ligne (#640) : injoignable, dans un dossier disponible hors
+    /// ligne (ses aperçus sont gardés, il se parcourt comme les autres).
+    fn is_offline_photo(&self, path: &Path) -> bool {
+        self.missing_dir(path).is_some()
+            && tri::offline::covering(self.tree.offline_marks(), path).is_some()
+    }
+
     /// « Toutes les photos » : le dossier de `path` s'il est injoignable, et vrai si c'est
     /// son disque qui est débranché (faux : introuvable, « Retrouver son dossier »).
     fn missing_dir(&self, path: &Path) -> Option<(PathBuf, bool)> {
@@ -4319,6 +4352,28 @@ impl TriApp {
             tri::light::lighten(analyses)
         } else {
             analyses
+        }
+    }
+
+    /// Rend `path` disponible hors ligne ou plus (#640) : la marque est retenue dans le
+    /// dossier de données, l'arborescence suit.
+    fn toggle_offline(&mut self, path: PathBuf) {
+        let Some(data) = self.data_dir.clone() else {
+            return;
+        };
+        let on = !self.tree.offline_marks().contains(&path);
+        match tri::offline::set_marked(&data, &path, on) {
+            Ok(marks) => {
+                self.tree.set_offline(marks, Some(offline_dirs(&data)));
+                let name = folder_name(&path);
+                let text = if on {
+                    t!("folders-offline-on", name = name)
+                } else {
+                    t!("folders-offline-off", name = name)
+                };
+                self.notice = Some((text, false));
+            }
+            Err(e) => self.notice = Some((e.to_string(), true)),
         }
     }
 
@@ -5172,6 +5227,15 @@ impl TriApp {
                     self.union_from = None;
                 }
                 self.missing_dirs.clear();
+                // Hors ligne (#640) : chacun de ses dossiers est injoignable, disque débranché.
+                if self.tree.is_offline(&folder.dir) {
+                    self.missing_dirs = folder
+                        .files
+                        .iter()
+                        .filter_map(|f| f.path.parent())
+                        .map(|d| (d.to_path_buf(), true))
+                        .collect();
+                }
                 // Mémorisé pour le prochain lancement (sans conséquence en cas d'échec) :
                 // le dernier vrai dossier, et si l'on est dans « Toutes les photos »
                 // (retour du 23/11/2026 : on n'y revenait pas).
@@ -5244,8 +5308,10 @@ impl TriApp {
                 } else {
                     // Vu : noté dans l'index (« Toutes les photos », #561) ; ici plutôt
                     // que pendant la lecture, où le fil d'écriture n'est pas encore là au
-                    // lancement.
-                    tri::index::seen(&self.folder.dir, self.folder_depth(), &self.folder.files);
+                    // lancement. Pas un dossier hors ligne : sa liste vient de l'index.
+                    if !self.tree.is_offline(&self.folder.dir) {
+                        tri::index::seen(&self.folder.dir, self.folder_depth(), &self.folder.files);
+                    }
                     self.index_notes();
                 }
             }
@@ -5690,6 +5756,10 @@ impl TriApp {
         // 22/11/2026 : un filtre allumé trop tôt triait sur des données incomplètes) ; les
         // éteindre reste possible.
         // Outil retiré dans les réglages (#564) : rien (il n'est pas non plus montré).
+        // Hors ligne (#640) : grisée, la bulle dit pourquoi.
+        if action.needs_files() && self.targets_offline() {
+            return Some(t!("offline-refused"));
+        }
         if action.tool().is_some_and(crate::actions::removed) {
             return Some(t!("analysis-removed"));
         }
@@ -9398,6 +9468,11 @@ impl TriApp {
         };
         // La ligne pointée n'est montrée que si le curseur est dans les EXIF.
         let focused = self.focus == crate::actions::Scope::Metadata && self.side_cursor.is_none();
+        // Hors ligne (#640) : le fichier n'est pas là, ses métadonnées non plus.
+        if self.is_offline_photo(&file.path) {
+            ui.weak(t!("folders-offline-away"));
+            return;
+        }
         let read = self
             .meta
             .get_or_insert_with(|| MetaLoader::new(ui.ctx().clone()))
@@ -9675,6 +9750,21 @@ impl TriApp {
         self.poll_card_probes(ctx);
     }
 
+    /// Le disque du dossier ouvert part ou revient (#640) : un dossier disponible hors
+    /// ligne passe de l'index au disque, ou l'inverse (relu de là où il se lit).
+    fn follow_offline(&mut self) {
+        let dir = self.folder.dir.clone();
+        if self.folder.is_none() || tri::folder::is_virtual(&dir) {
+            return;
+        }
+        let offline = self.tree.is_offline(&dir);
+        let shown_offline = !self.missing_dirs.is_empty();
+        if offline != shown_offline {
+            trace(|| format!("hors ligne : {offline}, {}", dir.display()));
+            self.open_folder(&dir);
+        }
+    }
+
     /// Nouvelle liste des volumes (disque branché ou débranché) : panneau, carte suivante
     /// du déchargement (issue n° 37), dernier dossier rouvert (issue n° 66).
     fn set_volumes(&mut self, ctx: &egui::Context, places: Vec<Place>) {
@@ -9683,6 +9773,7 @@ impl TriApp {
         // précédente : elle repart sur la nouvelle (issue n° 37).
         let before: Vec<PathBuf> = self.tree.places().iter().map(|p| p.path.clone()).collect();
         self.tree.set_places(places);
+        self.follow_offline();
         // Les supports éjectables seulement (pas un disque fixé, `[places] fixed`).
         let arrived: Vec<PathBuf> = self
             .tree
@@ -10239,6 +10330,11 @@ impl TriApp {
                                 ui.selectable_label(true, &row.name)
                             })
                             .inner
+                        } else if row.offline && !chosen {
+                            // Hors ligne (#640) : le nom estompé, qui suit le thème.
+                            let color = ui.visuals().text_color().gamma_multiply(0.45);
+                            ui.selectable_label(false, egui::RichText::new(&row.name).color(color))
+                                .on_hover_text(t!("folders-offline-away"))
                         } else {
                             // Pas encore vu : le nom en gris (26/11/2026).
                             let unseen = !chosen
@@ -10338,6 +10434,7 @@ impl TriApp {
                         // en a.
                         let pairs_here = self.pairs_dirs.get(&self.folder.dir).copied();
                         let mut open_in = None;
+                        let offline_clicked = std::cell::Cell::new(false);
                         // Clics à l'intérieur sans fermer : un groupe passé au premier niveau
                         // ou replié garde le menu ouvert (issue n° 406) ; chaque entrée ferme
                         // tout le menu elle-même.
@@ -10377,6 +10474,42 @@ impl TriApp {
                                 if server {
                                     entry(ui, Action::FolderOpen, t!("folder-menu-connect"));
                                     entry(ui, Action::FolderForget, t!("folder-menu-forget"));
+                                    return;
+                                }
+                                // Disponible hors ligne (#640) : une case.
+                                let offline_box = |ui: &mut Ui| {
+                                    let on = self.tree.offline_marks().contains(&row.path);
+                                    let covered = !on
+                                        && tri::offline::covering(
+                                            self.tree.offline_marks(),
+                                            &row.path,
+                                        )
+                                        .is_some();
+                                    // Couvert par un dossier au-dessus : coché, grisé.
+                                    let mut shown = on || covered;
+                                    let tip = t!("folder-menu-offline-tip");
+                                    if ui
+                                        .add_enabled(
+                                            !covered,
+                                            egui::Checkbox::new(
+                                                &mut shown,
+                                                t!("folder-menu-offline"),
+                                            ),
+                                        )
+                                        .on_hover_text(format!(
+                                            "{tip}\n{}",
+                                            self.action_tip(Action::FolderOffline)
+                                        ))
+                                        .on_disabled_hover_text(t!("folders-offline"))
+                                        .clicked()
+                                    {
+                                        offline_clicked.set(true);
+                                        egui::Popup::close_all(ui.ctx());
+                                    }
+                                };
+                                // Hors ligne : rien qui demande le disque.
+                                if row.offline {
+                                    offline_box(ui);
                                     return;
                                 }
                                 if remembered {
@@ -10440,6 +10573,7 @@ impl TriApp {
                                         t!("folder-menu-watch-add")
                                     };
                                     entry(ui, Action::FolderWatch, watch);
+                                    offline_box(ui);
                                     // Pas tout à fait dans « Toutes les photos » : un parcours.
                                     if self.seen_state(&row.path, seen_rows)
                                         != Some(tri::index::Seen::Full)
@@ -10745,6 +10879,9 @@ impl TriApp {
                                     );
                                 }
                             });
+                        if offline_clicked.get() {
+                            menu = Some((row.path.clone(), Action::FolderOffline));
+                        }
                         if open_in.is_some() {
                             menu = open_in;
                         }
@@ -10816,6 +10953,21 @@ impl TriApp {
                             response.on_hover_text(format!(
                                 "{text}\n{}",
                                 self.action_tip(Action::FolderLight)
+                            ));
+                        }
+                        // Disponible hors ligne (#640) : un disque, là où la marque est posée.
+                        if self.tree.offline_marks().contains(&row.path) {
+                            ui.add_space(3.0);
+                            let (rect, response) =
+                                ui.allocate_exact_size(vec2(size, size), Sense::hover());
+                            marks::drive(ui.painter(), rect, ui.visuals().weak_text_color());
+                            let text = t!("folders-offline");
+                            response.widget_info(|| {
+                                egui::WidgetInfo::labeled(egui::Role::Image, true, &text)
+                            });
+                            response.on_hover_text(format!(
+                                "{text}\n{}",
+                                self.action_tip(Action::FolderOffline)
                             ));
                         }
                         // Sorti de « Toutes les photos » (26/11/2026) : un ∅, là où
@@ -11077,6 +11229,7 @@ impl TriApp {
                 Action::FolderAddAllPhotos => self.add_to_all_photos(path),
                 Action::FolderAllPhotos => self.toggle_all_photos_folder(path),
                 Action::FolderLight => self.toggle_light(path),
+                Action::FolderOffline => self.toggle_offline(path),
                 Action::PairsToggle => self.toggle_pairs(),
                 Action::FolderFavoriteName => self.name_favorite(&ctx),
                 Action::FolderForget => self.forget_server(&path),
@@ -15557,7 +15710,10 @@ impl TriApp {
         }
         // Le dossier ouvert au lancement a été lu avant le fil d'écriture : noté
         // maintenant (sinon jamais dans « Toutes les photos »).
-        if !tri::folder::is_virtual(&self.folder.dir) && !self.folder.files.is_empty() {
+        if !tri::folder::is_virtual(&self.folder.dir)
+            && !self.folder.files.is_empty()
+            && !self.tree.is_offline(&self.folder.dir)
+        {
             tri::index::seen(&self.folder.dir, self.folder_depth(), &self.folder.files);
         }
         let (tx, rx) = mpsc::channel();
@@ -16409,6 +16565,11 @@ impl TriApp {
     /// Fait l'action `action` (voir [`TriApp::perform`]).
     fn perform_action(&mut self, ctx: &egui::Context, action: Action) {
         self.hint = None;
+        // Hors ligne (#640) : rien qui demande les fichiers.
+        if action.needs_files() && self.targets_offline() {
+            self.notice = Some((t!("offline-refused"), true));
+            return;
+        }
         // Filtre d'une analyse encore en calcul : refusé, le message dit où on en est.
         if matches!(
             action,
@@ -16734,6 +16895,11 @@ impl TriApp {
             Action::FolderLight => {
                 if let Some(path) = self.tree.cursor_path() {
                     self.toggle_light(path);
+                }
+            }
+            Action::FolderOffline => {
+                if let Some(path) = self.tree.cursor_path() {
+                    self.toggle_offline(path);
                 }
             }
             Action::FolderAddAllPhotos => {
@@ -17854,7 +18020,10 @@ impl TriApp {
                     next_background(self.background, theme, &self.gui.colors.backgrounds);
             }
             Action::ToggleGridInfo => self.grid_info = !self.grid_info,
-            Action::RefreshFolders => self.tree.refresh(),
+            Action::RefreshFolders => {
+                self.tree.refresh();
+                self.follow_offline();
+            }
             Action::ToggleHistogram => self.histogram = !self.histogram,
             Action::HistogramScale => self.histogram_scale = self.histogram_scale.toggled(),
             Action::HistogramLarge => self.histogram_large = !self.histogram_large,
@@ -18138,6 +18307,11 @@ impl TriApp {
     /// (ajoutée si elle ne l'a pas, retirée sinon), au lieu d'une bascule image par image
     /// qui mélangerait.
     fn rate_many(&mut self, targets: &[PathBuf], action: Action) {
+        // Hors ligne (#640) : les notes s'écrivent dans les sidecars, absents.
+        if targets.iter().any(|p| self.is_offline_photo(p)) {
+            self.notice = Some((t!("offline-refused"), true));
+            return;
+        }
         let before = tri::history::snapshot(&self.folder.notes, targets);
         let multiple = self.settings.xmp.multiple_colors;
         let order = self.settings.sort.color_order.clone();
@@ -18186,6 +18360,10 @@ impl TriApp {
     /// Note l'image `path` et écrit son sidecar. En cas d'échec, l'erreur est affichée
     /// dans la barre d'état et la note affichée reste celle du disque.
     fn rate_path(&mut self, path: PathBuf, action: Action) {
+        if self.is_offline_photo(&path) {
+            self.notice = Some((t!("offline-refused"), true));
+            return;
+        }
         // Sources en désaccord : d'abord trancher (noter écraserait l'une d'elles).
         if self.folder.notes.conflict(&path).is_some() {
             let at = CENTRED;
@@ -23237,7 +23415,10 @@ impl TriApp {
         // Développé : en cours, ou pas de développement pour cette image (raison au
         // survol de la barre d'état, ici en clair).
         let developed = &self.status[index].developed;
-        if (self.source == Source::Developed || self.development_pending(index))
+        if self.is_offline_photo(&file.path) {
+            // Hors ligne (#640) : ce que le cache a gardé, rien de plus ne viendra.
+            info.push_str(&format!(" · {}", t!("offline-label")));
+        } else if (self.source == Source::Developed || self.development_pending(index))
             && !matches!(shown, Some(Level::Developed(_)))
         {
             let asked = self
@@ -26827,6 +27008,17 @@ impl TriApp {
                 ),
                 None => Err(std::io::ErrorKind::NotFound.into()),
             }
+        } else if self.tree.is_offline(&self.folder.dir) {
+            // Hors ligne (#640) : l'index.
+            match self.settings.data_dir() {
+                Some(data) => Folder::offline(
+                    &data.join("index.sqlite"),
+                    &self.folder.dir,
+                    self.folder_depth(),
+                    self.settings.xmp.sidecar,
+                ),
+                None => Err(std::io::ErrorKind::NotFound.into()),
+            }
         } else if tri::folder::is_chosen(&self.folder.dir) {
             Folder::union(
                 &self.union_dirs,
@@ -26845,7 +27037,7 @@ impl TriApp {
         };
         match read {
             Ok(folder) => {
-                if !tri::folder::is_virtual(&folder.dir) {
+                if !tri::folder::is_virtual(&folder.dir) && !self.tree.is_offline(&folder.dir) {
                     tri::index::seen(&folder.dir, self.folder_depth(), &folder.files);
                 }
                 self.replace_folder(folder, select);
@@ -27230,9 +27422,17 @@ impl TriApp {
         };
         // Fenêtre étroite (issue n° 71 : les boutons de droite recouvraient les couleurs) :
         // passage à la ligne avant eux ; leur largeur est mesurée à l'image précédente.
+        // Hors ligne (#640) : les notes se voient, grisées (elles s'écrivent sur le disque).
+        let offline = self.targets_offline();
         ui.horizontal_wrapped(|ui| {
             bar_label(ui, &t!("rating-bar-title"), self.gui.grid.bar_label_scale);
-            clicked = marks::controls(ui, &notes, &colors, size, &|a| self.action_tip(a));
+            let controls = ui.add_enabled_ui(!offline, |ui| {
+                marks::controls(ui, &notes, &colors, size, &|a| self.action_tip(a))
+            });
+            controls
+                .response
+                .on_disabled_hover_text(t!("offline-refused"));
+            clicked = controls.inner;
 
             // Brûlée, bouchée (clic : grand histogramme), floue (clic : carte de netteté).
             let mut badges: Vec<(String, Option<bool>, Action)> = Vec::new();
@@ -28759,6 +28959,13 @@ impl TriApp {
         // Infos masquées (Maj+T) : la vignette prend aussi la place du texte.
         let file = self.files[index].clone();
         let missing = self.missing_dir(&file.path);
+        // Hors ligne (#640) : la vignette jamais estompée (elle se juge comme les autres),
+        // un cadre la distingue.
+        let offline = missing.is_some() && self.is_offline_photo(&file.path);
+        let missing = missing.filter(|_| !offline);
+        if offline {
+            response.clone().on_hover_text(t!("folders-offline-away"));
+        }
         if let Some((_, unplugged)) = &missing {
             response.clone().on_hover_text(if *unplugged {
                 t!("folder-unplugged")
@@ -28804,6 +29011,14 @@ impl TriApp {
                 }
                 ui.painter()
                     .set(image_slot, egui::Shape::image(texture.id(), dest, uv, tint));
+                if offline {
+                    ui.painter().rect_stroke(
+                        dest.expand(2.0),
+                        2.0,
+                        egui::Stroke::new(1.5, ui.visuals().weak_text_color()),
+                        egui::StrokeKind::Outside,
+                    );
+                }
                 self.grid_images.push((index, dest));
             }
             (None, Avail::Failed(error)) => {
@@ -33367,6 +33582,17 @@ pub(crate) fn bar_label(ui: &mut Ui, text: &str, scale: f32) {
     );
 }
 
+/// Sous-dossiers connus d'un dossier hors ligne (#640) : ceux de l'index du dossier de
+/// données `data`.
+fn offline_dirs(data: &Path) -> tri::places::KnownDirs {
+    let db = data.join("index.sqlite");
+    Arc::new(move |dir: &Path| {
+        tri::index::Index::open(&db)
+            .and_then(|index| index.subdirs(dir))
+            .unwrap_or_default()
+    })
+}
+
 /// Nom traduit d'une section du panneau des dossiers.
 fn folder_section_name(section: tri::places::Section) -> String {
     use tri::places::Section;
@@ -33374,6 +33600,7 @@ fn folder_section_name(section: tri::places::Section) -> String {
         Section::Devices => t!("folders-section-devices"),
         Section::Drives => t!("folders-section-drives"),
         Section::Network => t!("folders-section-network"),
+        Section::Offline => t!("folders-section-offline"),
         Section::Personal => t!("folders-section-personal"),
         Section::Favorites => t!("folders-section-favorites"),
         Section::System => t!("folders-section-system"),
@@ -45539,6 +45766,83 @@ mod tests {
         h.run_steps(2);
         assert!(h.state().file_dialog.is_none());
         assert!(photos.join("img0.jpg.rrdata").exists());
+    }
+
+    #[test]
+    fn an_offline_folder_is_browsed_from_the_index_and_the_cache() {
+        // #640 : un dossier disponible hors ligne dont le disque part (ici : vidé, comme un
+        // point de montage sans son partage) se lit dans l'index ; ses vignettes restent,
+        // ses notes aussi, rien ne s'y écrit ; le disque revenu, il se relit sur le disque.
+        let (mut h, dir) = harness();
+        let ready = |app: &TriApp| {
+            app.files.len() == 3 && app.status.iter().all(|s| s.thumbnail == Avail::Ready)
+        };
+        run_until(&mut h, ready);
+        let photos = std::path::absolute(dir.path().join("photos")).unwrap();
+        let data = h.state().data_dir.clone().unwrap();
+        let names = ["img0.jpg", "img1.jpg", "img2.jpg"];
+        {
+            let mut index = tri::index::Index::open(&data.join("index.sqlite")).unwrap();
+            let seen: Vec<(PathBuf, u64, u128)> = names
+                .iter()
+                .map(|n| {
+                    let p = photos.join(n);
+                    let (size, modified) = tri::cache::stamp(&p).unwrap();
+                    (p, size, modified)
+                })
+                .collect();
+            index.seen(&photos, 1, &seen).unwrap();
+            let rated = tri::xmp::Notes {
+                stars: 3,
+                ..Default::default()
+            };
+            index
+                .record_notes(&[(photos.join("img0.jpg"), rated)])
+                .unwrap();
+        }
+        h.state_mut().toggle_offline(photos.clone());
+        assert_eq!(tri::offline::marked(&data), std::slice::from_ref(&photos));
+        assert!(!h.state().tree.is_offline(&photos), "son disque est là");
+        // Le disque part.
+        let away = dir.path().join("ailleurs");
+        std::fs::create_dir(&away).unwrap();
+        for n in names {
+            std::fs::rename(photos.join(n), away.join(n)).unwrap();
+        }
+        let ctx = h.ctx.clone();
+        h.state_mut().perform(&ctx, Action::RefreshFolders);
+        assert!(h.state().tree.is_offline(&photos));
+        run_until(&mut h, |app| !app.missing_dirs.is_empty() && ready(app));
+        let row = h
+            .state()
+            .tree
+            .rows()
+            .into_iter()
+            .find(|r| r.path == photos)
+            .expect("dans la section hors ligne");
+        assert!(row.offline);
+        assert_eq!(row.section, tri::places::Section::Offline);
+        let img0 = photos.join("img0.jpg");
+        assert_eq!(h.state().folder.notes.notes(&img0).stars, 3, "de l'index");
+        assert!(h.state().is_offline_photo(&img0));
+        // Noter : refusé, rien ne change.
+        let at = h.state().files.iter().position(|f| f.path == img0).unwrap();
+        h.state_mut().select(at);
+        h.state_mut().perform(&ctx, Action::Stars(5));
+        assert_eq!(
+            h.state().notice.as_ref().map(|n| n.0.clone()),
+            Some(t!("offline-refused"))
+        );
+        assert_eq!(h.state().folder.notes.notes(&img0).stars, 3);
+        assert!(h.state().action_unusable(Action::FileDelete).is_some());
+        // Le disque revient : relu sur le disque.
+        for n in names {
+            std::fs::rename(away.join(n), photos.join(n)).unwrap();
+        }
+        h.state_mut().perform(&ctx, Action::RefreshFolders);
+        assert!(!h.state().tree.is_offline(&photos));
+        run_until(&mut h, |app| app.missing_dirs.is_empty() && ready(app));
+        assert!(!h.state().is_offline_photo(&img0));
     }
 
     #[test]

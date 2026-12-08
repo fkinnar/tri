@@ -7,7 +7,7 @@ raisonnable, sans jamais rien perdre qui puisse encore servir.
 | Quoi | Réglage `[purge]` | Défaut | Ce qui part |
 |---|---|---|---|
 | Historique des déchargements (`offload-history.tsv`) | `offload_history` | `"1y"` | les entrées des photos plus anciennes (date de prise de vue) |
-| Cache | `cache_unused` | `"never"` | les aperçus des dossiers pas ouverts depuis ce temps |
+| Cache | `cache_unused` | `"never"` | les aperçus des dossiers pas ouverts depuis ce temps (jamais ceux d'un dossier disponible hors ligne, [offline.md](offline.md)) |
 | Cache | `cache_gone` | `true` | les aperçus des dossiers qui n'existent plus |
 | Données de tri (`folders/<empreinte>/`) | `folder_data_gone` | `true` | celles des dossiers qui n'existent plus |
 

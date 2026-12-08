@@ -41,6 +41,47 @@ impl Folder {
         Ok(Folder { dir, files, notes })
     }
 
+    /// Un dossier hors ligne (#640, [`crate::offline`]) : ses photos sur `depth` niveaux et
+    /// leurs notes tirées de l'index `db`, sans toucher au disque. Leurs tailles et dates
+    /// connues servent aux clés du cache (vignettes et aperçus déjà calculés).
+    pub fn offline(
+        db: &Path,
+        dir: &Path,
+        depth: usize,
+        convention: Convention,
+    ) -> io::Result<Folder> {
+        let dir = std::path::absolute(dir)?;
+        let index = crate::index::Index::open(db).map_err(io::Error::other)?;
+        let mut photos = index.photos(Some(&dir)).map_err(io::Error::other)?;
+        photos.retain(|(path, _, _)| {
+            path.strip_prefix(&dir)
+                .is_ok_and(|rest| (1..=depth).contains(&rest.components().count()))
+        });
+        crate::cache::seed_stamps(
+            photos
+                .iter()
+                .map(|(p, size, modified)| (p.as_path(), *size, *modified)),
+        );
+        let mut files: Vec<MediaFile> = photos
+            .into_iter()
+            .filter_map(|(path, _, _)| {
+                let kind = media::kind_of(&path)?;
+                Some(MediaFile { path, kind })
+            })
+            .collect();
+        files.sort_by(media::compare);
+        let mut dirs: Vec<&Path> = files.iter().filter_map(|f| f.path.parent()).collect();
+        dirs.sort();
+        dirs.dedup();
+        let known: Vec<_> = dirs
+            .iter()
+            .flat_map(|d| index.notes_in(d).unwrap_or_default())
+            .collect();
+        let mut notes = NoteBook::load_files(&[], convention);
+        notes.set_known(known);
+        Ok(Folder { dir, files, notes })
+    }
+
     /// Comme [`Folder::open`], sans lire les notes : la liste des images seulement, rapide
     /// même sur un disque lent ou un NAS ; les notes se lisent ensuite en fond
     /// ([`Loading`]) et restent vides en attendant ([`NoteBook::pending`]). Issue n° 15 :

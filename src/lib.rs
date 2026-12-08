@@ -19,6 +19,7 @@
 //! - [`metadata`] : métadonnées de prise de vue (LibRaw, EXIF), lignes à afficher ;
 //! - [`notes`] : notes d'un dossier en mémoire, modification, filtres sur les notes ;
 //! - [`offload`] : déchargement d'une carte vers un dossier local (copie vérifiée) ;
+//! - [`offline`] : dossiers disponibles hors ligne (lus dans l'index quand leur disque manque) ;
 //! - [`log`] : journal de l'application (`tri.log`), erreurs avec leur détail ;
 //! - [`places`] : emplacements (volumes montés, dossier personnel, racine) et sous-dossiers.
 //!
@@ -61,6 +62,7 @@ pub mod metadata;
 pub mod naming;
 pub mod neighbourhood;
 pub mod notes;
+pub mod offline;
 pub mod offload;
 pub mod overlay;
 pub mod pairs;

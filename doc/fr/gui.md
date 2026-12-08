@@ -141,7 +141,9 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   « serveur » de l'en-tête ou `c` : se connecter à un partage par son adresse,
   `\\nas\photo` ou `smb://nas/photo`, Maj+C ou clic droit l'oublie, 28/10/2026 ; un
   second clic sur l'icône ou la croix au bout du champ referme la recherche, 05/11/2026 ; voir
-  [servers.md](servers.md)), dossiers personnels (avec Bureau, Documents,
+  [servers.md](servers.md)), hors ligne (dossiers marqués « Disponible hors ligne » au
+  clic droit dont le disque n'est pas là, nom estompé, parcourus d'après l'index et le
+  cache, #640 : voir [offline.md](offline.md)), dossiers personnels (avec Bureau, Documents,
   Téléchargements, Images), favoris, puis seulement le système (racine, repliée) ; icône
   **Sous-dossiers** à côté du titre (20/10/2026, gardée par dossier depuis le 11/11/2026 ; une case jusqu'au 28/10/2026,
   Actualiser passé au bord droit) : les images des sous-dossiers s'affichent aussi
