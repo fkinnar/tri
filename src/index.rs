@@ -870,8 +870,24 @@ impl Index {
     /// chemin, taille, date. Pour « Toutes les photos » (#561), sans parcourir les
     /// dossiers.
     pub fn photos(&self, under: Option<&Path>) -> rusqlite::Result<Vec<(PathBuf, u64, u128)>> {
-        let mut stmt = self.db.prepare("SELECT path, size, modified FROM paths")?;
-        let rows = stmt.query_map([], |r| {
+        // Sous un dossier : les chemins qui commencent par ses octets seulement (la liste
+        // d'un dossier à l'ouverture, #640, sans relire tout l'index).
+        let (low, high) = match under {
+            Some(dir) => {
+                let low = path_bytes(dir);
+                let mut high = low.clone();
+                if let Some(last) = high.last_mut() {
+                    *last += 1;
+                }
+                (Some(low), Some(high))
+            }
+            None => (None, None),
+        };
+        let mut stmt = self.db.prepare(
+            "SELECT path, size, modified FROM paths
+             WHERE (?1 IS NULL OR path >= ?1) AND (?2 IS NULL OR path < ?2)",
+        )?;
+        let rows = stmt.query_map(params![low, high], |r| {
             Ok((
                 r.get::<_, Vec<u8>>(0)?,
                 r.get::<_, i64>(1)?,

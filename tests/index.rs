@@ -319,6 +319,12 @@ fn an_offline_folder_is_listed_from_the_index() {
     assert_eq!(tri::cache::known_stamp(&a), Some(Some((10, 1))));
     let deep = tri::folder::Folder::offline(&db, &nas.join("2026"), 2, convention).unwrap();
     assert_eq!(deep.files.len(), 2, "sous-dossiers compris");
+    // Disque monté mais lent : la même liste, en attendant celle du disque.
+    let known = tri::folder::Folder::known(&db, &nas.join("2026"), 2, convention).unwrap();
+    assert_eq!(known.files.len(), 2);
+    assert_eq!(known.notes.notes(&a).stars, 4);
+    let unknown = tri::folder::Folder::known(&db, &nas.join("autre"), 1, convention).unwrap();
+    assert!(unknown.files.is_empty(), "un dossier jamais vu : rien");
 }
 
 /// Retour du 08/12/2026 : les photos notées dans un `@eaDir` (avant qu'il soit écarté)
