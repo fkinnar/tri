@@ -1613,6 +1613,28 @@ folders-offline-off = "{ $name }" is no longer available offline
 folders-offline-away = Offline: its drive is away. Photos, notes and previews from the last visit
 offline-refused = Offline: not possible while its drive is away
 offline-label = offline
+offline-return-title = Ratings set offline
+offline-return-text = { $n ->
+    [one] One photo of "{ $name }" was rated offline.
+   *[other] { $n } photos of "{ $name }" were rated offline.
+}
+offline-return-conflicts = { $n ->
+    [one] One was also rated elsewhere: click the value to keep (otherwise, the disk's stays).
+   *[other] { $n } were also rated elsewhere: click the value to keep (otherwise, the disk's stays).
+}
+offline-return-col-offline = Offline
+offline-return-col-disk = On the disk
+offline-return-col-result = Written
+offline-return-apply = Apply
+offline-return-drop = Drop
+offline-return-drop-confirm = Drop these ratings
+offline-return-later = Later
+offline-return-written = { $n ->
+    [one] One rating set offline written
+   *[other] { $n } ratings set offline written
+}
+offline-return-failed = Ratings set offline: { $n } not written ({ $error })
+offline-notes-saved = Offline: rated, written when the drive comes back
 roots-walking = Watching: { $name } ({ $n } folders)
 roots-found = Watched folders: { $folders } folders recognised, { $photos } photos found again
 folder-menu-favorite-name = Name the favourite…

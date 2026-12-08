@@ -1125,12 +1125,7 @@ impl Action {
         self.group() == Group::Crop
             || matches!(
                 self,
-                Stars(_)
-                    | StarsStep(_)
-                    | Color(_)
-                    | ColorStep(_)
-                    | Flag(_)
-                    | FileRename
+                FileRename
                     | FileDelete
                     | FileReveal
                     | FileEdit

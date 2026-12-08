@@ -79,6 +79,15 @@ impl Folder {
             .collect();
         let mut notes = NoteBook::load_files(&[], convention);
         notes.set_known(known);
+        // Notées hors ligne depuis (#640, étape 3) : celles du journal, par-dessus.
+        if let Some(data) = db.parent() {
+            let journal = crate::journal::Journal::open(data);
+            notes.set_known(
+                files
+                    .iter()
+                    .filter_map(|f| Some((f.path.clone(), journal.after(&f.path)?))),
+            );
+        }
         Ok(Folder { dir, files, notes })
     }
 

@@ -20,6 +20,7 @@
 //! - [`notes`] : notes d'un dossier en mémoire, modification, filtres sur les notes ;
 //! - [`offload`] : déchargement d'une carte vers un dossier local (copie vérifiée) ;
 //! - [`offline`] : dossiers disponibles hors ligne (lus dans l'index quand leur disque manque) ;
+//! - [`journal`] : notes posées hors ligne, rejouées au retour du disque ;
 //! - [`log`] : journal de l'application (`tri.log`), erreurs avec leur détail ;
 //! - [`places`] : emplacements (volumes montés, dossier personnel, racine) et sous-dossiers.
 //!
@@ -51,6 +52,7 @@ pub mod i18n;
 pub mod index;
 pub mod io_watch;
 pub mod iptc;
+pub mod journal;
 pub mod jpeg;
 #[cfg(target_os = "linux")]
 mod keyring;

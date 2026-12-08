@@ -1262,6 +1262,15 @@ pub struct TriApp {
     camera_raw: HashMap<PathBuf, PathBuf>,
     /// Boîte « Regrouper RAW et JPEG ? » ouverte.
     pairs_dialog: Option<crate::pairs_dialog::PairsDialog>,
+    /// Notes posées hors ligne, au retour du disque (#640) : la boîte, la lecture du disque
+    /// en cours (dossier revenu), l'écriture en cours, et si les dossiers déjà là au
+    /// lancement ont été vus.
+    offline_return: Option<crate::offline_return::OfflineReturn>,
+    offline_reading: Option<(PathBuf, mpsc::Receiver<Vec<tri::journal::Return>>)>,
+    offline_writing: Option<mpsc::Receiver<tri::journal::Written>>,
+    offline_checked: bool,
+    /// Dossiers revenus dont les notes posées hors ligne attendent la boîte.
+    offline_queue: Vec<PathBuf>,
     /// « Trier par date de prise de vue ? » en mode léger ([`crate::dates_dialog`]).
     dates_dialog: Option<crate::dates_dialog::DatesDialog>,
     /// Cases RAW / RAW+JPEG / JPEG d'un dossier regroupé (#392).
@@ -3049,6 +3058,11 @@ impl TriApp {
             pairs_dirs: HashMap::new(),
             camera_raw: HashMap::new(),
             pairs_dialog: None,
+            offline_return: None,
+            offline_reading: None,
+            offline_writing: None,
+            offline_checked: false,
+            offline_queue: Vec::new(),
             dates_dialog: None,
             pair_kinds: tri::pairs::PairKinds::default(),
             pairs_marks: HashMap::new(),
@@ -4421,6 +4435,126 @@ impl TriApp {
         );
     }
 
+    /// Un dossier disponible hors ligne est revenu (#640, étape 3) : ses photos notées hors
+    /// ligne, s'il y en a, attendent la boîte « Notes posées hors ligne ».
+    fn check_offline_return(&mut self, dir: &Path) {
+        let Some(data) = &self.data_dir else { return };
+        if !tri::journal::Journal::open(data).under(dir).is_empty()
+            && !self.offline_queue.iter().any(|d| d == dir)
+        {
+            self.offline_queue.push(dir.to_path_buf());
+        }
+    }
+
+    /// Notes posées hors ligne au retour du disque (#640, étape 3) : au lancement, les
+    /// dossiers marqués déjà là ; puis, un dossier revenu à la fois, ses notes lues sur le
+    /// disque en fond et fusionnées ([`tri::journal::prepare`]), la boîte, puis l'écriture
+    /// en fond ([`tri::journal::write`]) et le journal mis à jour.
+    fn offline_return(&mut self, ctx: &egui::Context) {
+        if !self.offline_checked && self.engine.is_some() {
+            self.offline_checked = true;
+            let present: Vec<PathBuf> = self
+                .tree
+                .offline_marks()
+                .iter()
+                .filter(|m| !self.tree.is_offline(m))
+                .cloned()
+                .collect();
+            for dir in present {
+                self.check_offline_return(&dir);
+            }
+        }
+        // Écriture finie : le bilan, le journal, et le dossier ouvert relu.
+        if let Some(rx) = &self.offline_writing
+            && let Ok((written, failed)) = rx.try_recv()
+        {
+            self.offline_writing = None;
+            if let Some(data) = &self.data_dir {
+                let mut journal = tri::journal::Journal::open(data);
+                journal.remove(written.iter().map(PathBuf::as_path));
+                let _ = journal.save();
+            }
+            self.notice = Some(match failed.first() {
+                Some((_, error)) => (
+                    t!(
+                        "offline-return-failed",
+                        n = failed.len(),
+                        error = error.as_str()
+                    ),
+                    true,
+                ),
+                None => (t!("offline-return-written", n = written.len()), false),
+            });
+            if !self.folder.is_none() && written.iter().any(|p| p.starts_with(&self.folder.dir)) {
+                self.reload_folder(None);
+            }
+        }
+        // Lecture du disque finie : la boîte.
+        if let Some((dir, rx)) = &self.offline_reading
+            && let Ok(returns) = rx.try_recv()
+        {
+            let dir = dir.clone();
+            self.offline_reading = None;
+            if !returns.is_empty() {
+                self.offline_return = Some(crate::offline_return::OfflineReturn::new(dir, returns));
+            }
+        }
+        let busy = self.offline_return.is_some()
+            || self.offline_reading.is_some()
+            || self.offline_writing.is_some();
+        if !busy
+            && !self.offline_queue.is_empty()
+            && let Some(data) = self.data_dir.clone()
+        {
+            let dir = self.offline_queue.remove(0);
+            let pending = tri::journal::Journal::open(&data).under(&dir);
+            let convention = self.settings.xmp.sidecar;
+            let (tx, rx) = mpsc::channel();
+            let repaint = ctx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(tri::journal::prepare(pending, convention));
+                repaint.request_repaint();
+            });
+            self.offline_reading = Some((dir, rx));
+        }
+        let Some(dialog) = &mut self.offline_return else {
+            return;
+        };
+        let Some(request) = dialog.show(ctx) else {
+            return;
+        };
+        self.offline_return = None;
+        use crate::offline_return::Request;
+        match request {
+            Request::Apply { write, dropped } => {
+                if let Some(data) = &self.data_dir {
+                    let mut journal = tri::journal::Journal::open(data);
+                    journal.remove(dropped.iter().map(PathBuf::as_path));
+                    let _ = journal.save();
+                }
+                let convention = self.settings.xmp.sidecar;
+                let (tx, rx) = mpsc::channel();
+                let repaint = ctx.clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send(tri::journal::write(&write, convention));
+                    repaint.request_repaint();
+                });
+                self.offline_writing = Some(rx);
+            }
+            Request::Drop(paths) => {
+                if let Some(data) = &self.data_dir {
+                    let mut journal = tri::journal::Journal::open(data);
+                    journal.remove(paths.iter().map(PathBuf::as_path));
+                    let _ = journal.save();
+                }
+                if !self.folder.is_none() {
+                    self.reload_folder(None);
+                }
+            }
+            Request::Later => {}
+        }
+    }
+
     /// Met `path` en mode léger ou l'en sort : `[light] folders` et `except` réécrits, le
     /// dossier ouvert relu s'il est concerné.
     fn toggle_light(&mut self, path: PathBuf) {
@@ -4698,10 +4832,30 @@ impl TriApp {
         else {
             return Vec::new();
         };
-        self.missing_dirs
+        let mut known: Vec<(PathBuf, tri::xmp::Notes)> = self
+            .missing_dirs
             .keys()
             .flat_map(|d| index.notes_in(d).unwrap_or_default())
-            .collect()
+            .collect();
+        // Notées hors ligne depuis (#640) : celles-là.
+        if let Some(data) = &self.data_dir {
+            let journal = tri::journal::Journal::open(data);
+            for (path, notes) in &mut known {
+                if let Some(after) = journal.after(path) {
+                    *notes = after;
+                }
+            }
+            for dir in self.missing_dirs.keys() {
+                for p in journal.under(dir) {
+                    if p.path.parent() == Some(dir.as_path())
+                        && !known.iter().any(|(k, _)| *k == p.path)
+                    {
+                        known.push((p.path, p.after));
+                    }
+                }
+            }
+        }
+        known
     }
 
     /// Pourquoi « Retrouver son dossier » ne s'applique pas à `path` (`None` : il
@@ -9809,6 +9963,7 @@ impl TriApp {
         self.offline_absent = absent;
         for dir in back {
             self.prepare_offline(&dir);
+            self.check_offline_return(&dir);
         }
         let dir = self.folder.dir.clone();
         if self.folder.is_none() || tri::folder::is_virtual(&dir) {
@@ -18439,9 +18594,9 @@ impl TriApp {
     /// (ajoutée si elle ne l'a pas, retirée sinon), au lieu d'une bascule image par image
     /// qui mélangerait.
     fn rate_many(&mut self, targets: &[PathBuf], action: Action) {
-        // Hors ligne (#640) : les notes s'écrivent dans les sidecars, absents.
+        // Hors ligne (#640) : dans le journal, écrites au retour du disque.
         if targets.iter().any(|p| self.is_offline_photo(p)) {
-            self.notice = Some((t!("offline-refused"), true));
+            self.rate_offline(targets, action);
             return;
         }
         let before = tri::history::snapshot(&self.folder.notes, targets);
@@ -18489,11 +18644,68 @@ impl TriApp {
         self.notes_changed();
     }
 
+    /// Note des photos hors ligne (#640, étape 3) : les notes s'affichent tout de suite et
+    /// vont dans le journal ([`tri::journal`]), écrites au retour du disque (la boîte
+    /// « Notes posées hors ligne »). La paire RAW+JPEG suit, comme sur le disque. Pas dans
+    /// l'historique : rien n'est écrit, abandonner se fait au retour.
+    fn rate_offline(&mut self, targets: &[PathBuf], action: Action) {
+        let Some(data) = self.data_dir.clone() else {
+            return;
+        };
+        let mut journal = tri::journal::Journal::open(&data);
+        let multiple = self.settings.xmp.multiple_colors;
+        let order = self.settings.sort.color_order.clone();
+        let add = match action {
+            Action::Color(c) => targets
+                .first()
+                .is_some_and(|p| !self.folder.notes.notes(p).has_color(c)),
+            _ => true,
+        };
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let mut done: HashSet<PathBuf> = HashSet::new();
+        let mut known = Vec::new();
+        for path in targets {
+            let mut all = vec![path.clone()];
+            all.extend(self.folder.notes.shared(path));
+            let before = self.folder.notes.notes(path).clone();
+            let mut after = before.clone();
+            match action {
+                Action::Stars(stars) => after.set_stars(stars),
+                Action::Color(color) if after.has_color(color) != add => {
+                    after.toggle_color(color, multiple)
+                }
+                Action::StarsStep(up) => after.step_stars(up),
+                Action::ColorStep(up) => after.step_color(&order, up, multiple),
+                Action::Flag(flag) => after.flag = flag,
+                _ => {}
+            }
+            for p in all {
+                if done.insert(p.clone()) {
+                    let was = self.folder.notes.notes(&p).clone();
+                    journal.record(&p, &was, &after, at);
+                    known.push((p, after.clone()));
+                }
+            }
+        }
+        self.folder.notes.set_known(known);
+        self.note_error = match journal.save() {
+            Ok(()) => {
+                self.notice = Some((t!("offline-notes-saved"), false));
+                None
+            }
+            Err(e) => Some(t!("rating-not-saved", error = e.to_string())),
+        };
+        self.stacks_dirty = true;
+        self.notes_changed();
+    }
+
     /// Note l'image `path` et écrit son sidecar. En cas d'échec, l'erreur est affichée
     /// dans la barre d'état et la note affichée reste celle du disque.
     fn rate_path(&mut self, path: PathBuf, action: Action) {
         if self.is_offline_photo(&path) {
-            self.notice = Some((t!("offline-refused"), true));
+            self.rate_offline(std::slice::from_ref(&path), action);
             return;
         }
         // Sources en désaccord : d'abord trancher (noter écraserait l'une d'elles).
@@ -27605,17 +27817,9 @@ impl TriApp {
         };
         // Fenêtre étroite (issue n° 71 : les boutons de droite recouvraient les couleurs) :
         // passage à la ligne avant eux ; leur largeur est mesurée à l'image précédente.
-        // Hors ligne (#640) : les notes se voient, grisées (elles s'écrivent sur le disque).
-        let offline = self.targets_offline();
         ui.horizontal_wrapped(|ui| {
             bar_label(ui, &t!("rating-bar-title"), self.gui.grid.bar_label_scale);
-            let controls = ui.add_enabled_ui(!offline, |ui| {
-                marks::controls(ui, &notes, &colors, size, &|a| self.action_tip(a))
-            });
-            controls
-                .response
-                .on_disabled_hover_text(t!("offline-refused"));
-            clicked = controls.inner;
+            clicked = marks::controls(ui, &notes, &colors, size, &|a| self.action_tip(a));
 
             // Brûlée, bouchée (clic : grand histogramme), floue (clic : carte de netteté).
             let mut badges: Vec<(String, Option<bool>, Action)> = Vec::new();
@@ -32907,6 +33111,7 @@ impl eframe::App for TriApp {
         self.version_delete_dialog(&ctx);
         self.reset_dialog(&ctx);
         self.pairs_dialog(&ctx);
+        self.offline_return(&ctx);
         self.send_dialog(&ctx);
         // Après la boîte : elle se montre dès l'image de la demande.
         if let Some(order) = self.send_pending.take() {
@@ -33680,7 +33885,7 @@ fn field_title(field: tri::reconcile::Field) -> String {
 }
 
 /// Valeur d'un champ, en texte.
-fn field_text(field: tri::reconcile::Field, notes: &tri::xmp::Notes) -> String {
+pub(crate) fn field_text(field: tri::reconcile::Field, notes: &tri::xmp::Notes) -> String {
     match field {
         tri::reconcile::Field::Stars => t!("conflict-stars", n = notes.stars),
         tri::reconcile::Field::Flag => match notes.flag {
@@ -46042,8 +46247,13 @@ mod tests {
                 ..Default::default()
             };
             index
-                .record_notes(&[(photos.join("img0.jpg"), rated)])
+                .record_notes(&[(photos.join("img0.jpg"), rated.clone())])
                 .unwrap();
+            // Les mêmes sur le disque, comme l'index les a lues.
+            tri::journal::write(
+                &[(photos.join("img0.jpg"), rated)],
+                tri::xmp::Convention::Darktable,
+            );
         }
         h.state_mut().toggle_offline(photos.clone());
         assert_eq!(tri::offline::marked(&data), std::slice::from_ref(&photos));
@@ -46051,9 +46261,13 @@ mod tests {
         // Le disque part.
         let away = dir.path().join("ailleurs");
         std::fs::create_dir(&away).unwrap();
-        for n in names {
-            std::fs::rename(photos.join(n), away.join(n)).unwrap();
-        }
+        // Tout le dossier part (images et sidecars) : un point de montage vide.
+        let all = |from: &Path, to: &Path| {
+            for entry in std::fs::read_dir(from).unwrap().flatten() {
+                std::fs::rename(entry.path(), to.join(entry.file_name())).unwrap();
+            }
+        };
+        all(&photos, &away);
         let ctx = h.ctx.clone();
         h.state_mut().perform(&ctx, Action::RefreshFolders);
         assert!(h.state().tree.is_offline(&photos));
@@ -46070,24 +46284,46 @@ mod tests {
         let img0 = photos.join("img0.jpg");
         assert_eq!(h.state().folder.notes.notes(&img0).stars, 3, "de l'index");
         assert!(h.state().is_offline_photo(&img0));
-        // Noter : refusé, rien ne change.
+        // Noter (#640, étape 3) : affiché tout de suite, dans le journal ; les actions sur
+        // les fichiers restent refusées.
         let at = h.state().files.iter().position(|f| f.path == img0).unwrap();
         h.state_mut().select(at);
         h.state_mut().perform(&ctx, Action::Stars(5));
         assert_eq!(
             h.state().notice.as_ref().map(|n| n.0.clone()),
-            Some(t!("offline-refused"))
+            Some(t!("offline-notes-saved"))
         );
-        assert_eq!(h.state().folder.notes.notes(&img0).stars, 3);
+        assert_eq!(h.state().folder.notes.notes(&img0).stars, 5);
+        assert_eq!(
+            tri::journal::Journal::open(&data)
+                .after(&img0)
+                .map(|n| n.stars),
+            Some(5)
+        );
         assert!(h.state().action_unusable(Action::FileDelete).is_some());
-        // Le disque revient : relu sur le disque.
-        for n in names {
-            std::fs::rename(away.join(n), photos.join(n)).unwrap();
-        }
+        // Rouvert hors ligne : la note du journal.
+        h.state_mut().reload_folder(None);
+        assert_eq!(h.state().folder.notes.notes(&img0).stars, 5);
+        // Le disque revient : relu sur le disque, et la boîte des notes posées hors ligne.
+        all(&away, &photos);
         h.state_mut().perform(&ctx, Action::RefreshFolders);
         assert!(!h.state().tree.is_offline(&photos));
         run_until(&mut h, |app| app.missing_dirs.is_empty() && ready(app));
+        run_until(&mut h, |app| app.offline_return.is_some());
         assert!(!h.state().is_offline_photo(&img0));
+        h.run_steps(2);
+        click_settled(&mut h, &t!("offline-return-apply"));
+        run_until(&mut h, |app| {
+            app.offline_return.is_none()
+                && app.offline_writing.is_none()
+                && app.folder.notes.notes(&img0).stars == 5
+        });
+        assert!(
+            tri::journal::Journal::open(&data).is_empty(),
+            "écrite, sortie du journal"
+        );
+        let disk = tri::notes::NoteBook::load([img0.as_path()], tri::xmp::Convention::Darktable);
+        assert_eq!(disk.notes(&img0).stars, 5, "dans le sidecar");
     }
 
     #[test]
