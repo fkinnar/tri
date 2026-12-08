@@ -50,6 +50,14 @@ présent a disparu, il n'est pas absent.
 
 `offline::is_offline(marks, dir)` : couvert par une marque (`offline::covering`) et absent.
 
+Le panneau des dossiers vérifie les marques **en fond** (`Tree::check_absent`, une
+vérification à la fois ; retour du 08/12/2026) : un partage NFS monté en `hard`, réseau
+coupé, fait attendre indéfiniment tout accès, et la fenêtre se figeait sur F5. Une
+vérification ainsi bloquée ne bloque que son fil ; la section suit à l'arrivée de la
+réponse. Sous Linux, monter un tel partage avec `soft,timeo=50,retrans=2` (et
+`x-systemd.mount-timeout=10` avec un automontage) fait plutôt échouer les accès au bout de
+quelques secondes.
+
 ## D'où viennent les choses
 
 | Quoi | D'où |

@@ -1626,6 +1626,8 @@ enum Read {
     Children(PathBuf, u64, Result<Vec<PathBuf>, String>),
     /// Favoris présents, pour la vérification numéro `u64`.
     Present(u64, Vec<PathBuf>),
+    /// Dossiers disponibles hors ligne absents, pour la vérification numéro `u64`.
+    Absent(u64, Vec<PathBuf>),
 }
 
 /// Lectures du disque de l'arborescence faites dans des fils : un montage lent (iCloud,
@@ -1710,6 +1712,10 @@ pub struct Tree {
     serial: u64,
     /// Dossiers marqués disponibles hors ligne ([`crate::offline::marked`]).
     offline: Vec<PathBuf>,
+    /// Vérification de leur absence en cours (son numéro), et s'il faut la refaire à
+    /// son retour (demandée entre-temps).
+    absent_pending: Option<u64>,
+    absent_again: bool,
     /// Ceux dont le disque n'est pas là (relevé à chaque mise à jour des emplacements).
     absent: Vec<PathBuf>,
 }
@@ -1764,6 +1770,16 @@ impl Tree {
                         self.present_pending = None;
                         self.present = present;
                         changed = true;
+                    }
+                }
+                Read::Absent(serial, absent) => {
+                    if self.absent_pending == Some(serial) {
+                        self.absent_pending = None;
+                        self.apply_absent(absent);
+                        changed = true;
+                        if std::mem::take(&mut self.absent_again) {
+                            self.check_absent();
+                        }
                     }
                 }
             }
@@ -1869,6 +1885,8 @@ impl Tree {
             serial: 0,
             offline: Vec::new(),
             absent: Vec::new(),
+            absent_pending: None,
+            absent_again: false,
         }
     }
 
@@ -1932,14 +1950,65 @@ impl Tree {
     /// ligne ») ; ceux revenus en sortent, et ce qu'on avait lu d'eux dans l'index est
     /// relu sur le disque.
     fn add_offline(&mut self) {
-        let before = std::mem::take(&mut self.absent);
         self.places.retain(|p| p.kind != PlaceKind::Offline);
-        self.absent = self
-            .offline
-            .iter()
-            .filter(|m| crate::offline::is_absent(m))
-            .cloned()
-            .collect();
+        self.push_offline_places();
+        self.check_absent();
+    }
+
+    /// Relève en fond les dossiers marqués absents (retour du 08/12/2026 : un partage NFS
+    /// monté en `hard`, réseau coupé, figeait la fenêtre au premier accès). Une seule
+    /// vérification à la fois : sur un montage figé, son fil attend, la fenêtre non ; une
+    /// demande entre-temps est refaite à son retour.
+    fn check_absent(&mut self) {
+        let marks = self.offline.clone();
+        let absent = move || -> Vec<PathBuf> {
+            marks
+                .into_iter()
+                .filter(|m| crate::offline::is_absent(m))
+                .collect()
+        };
+        if self.wait.is_none() {
+            let found = absent();
+            self.apply_absent(found);
+            return;
+        }
+        if self.absent_pending.is_some() {
+            self.absent_again = true;
+            return;
+        }
+        let serial = self.serial + 1;
+        self.absent_pending = Some(serial);
+        self.spawn(move || Read::Absent(serial, absent()));
+        // Un disque local répond tout de suite : attendu un instant, comme sur place ; un
+        // montage figé, jamais plus (pas dans `is_loading` : les autres lectures ne
+        // l'attendent pas).
+        if let Some(wait) = self.wait {
+            let deadline = Instant::now() + wait;
+            while self.absent_pending.is_some() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(2));
+                self.poll();
+            }
+        }
+    }
+
+    /// Les dossiers marqués dans leur section, d'après le dernier relevé.
+    fn push_offline_places(&mut self) {
+        for mark in &self.absent {
+            if !self.places.iter().any(|p| p.path == *mark) {
+                self.places.push(Place {
+                    name: folder_name(mark),
+                    path: mark.clone(),
+                    kind: PlaceKind::Offline,
+                });
+            }
+        }
+    }
+
+    /// Nouveau relevé des dossiers marqués absents : leur section suit, et les
+    /// sous-dossiers de ceux partis ou revenus sont relus.
+    fn apply_absent(&mut self, absent: Vec<PathBuf>) {
+        let before = std::mem::replace(&mut self.absent, absent);
+        self.places.retain(|p| p.kind != PlaceKind::Offline);
         for mark in &self.absent {
             if !self.places.iter().any(|p| p.path == *mark) {
                 self.places.push(Place {
@@ -2654,6 +2723,34 @@ mod tests {
         std::fs::create_dir(mount.join("vrai")).unwrap();
         tree.set_places(Vec::new());
         assert!(tree.rows().is_empty(), "plus dans la section hors ligne");
+        assert!(!tree.is_offline(&mount));
+    }
+
+    #[test]
+    fn the_absence_of_offline_folders_is_checked_in_the_background() {
+        // Retour du 08/12/2026 : un partage NFS en `hard`, réseau coupé, figeait la
+        // fenêtre ; le relevé se fait dans un fil, repris par `poll`.
+        let dir = tempfile::tempdir().unwrap();
+        let mount = dir.path().join("nas");
+        std::fs::create_dir(&mount).unwrap();
+        let mut tree = Tree::with_places(Vec::new(), false);
+        tree.set_filter(PlaceSettings::default());
+        tree.set_offline(vec![mount.clone()], None);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !tree.is_offline(&mount) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+            tree.poll();
+        }
+        assert!(tree.is_offline(&mount), "relevé en fond, repris");
+        assert!(!tree.is_loading(), "les autres lectures ne l'attendent pas");
+        // Revenu : de même.
+        std::fs::create_dir(mount.join("2026")).unwrap();
+        tree.set_places(Vec::new());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while tree.is_offline(&mount) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+            tree.poll();
+        }
         assert!(!tree.is_offline(&mount));
     }
 
