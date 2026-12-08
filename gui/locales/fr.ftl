@@ -1613,6 +1613,28 @@ folders-offline-off = « { $name } » n'est plus disponible hors ligne
 folders-offline-away = Hors ligne : son disque n'est pas là. Photos, notes et aperçus de la dernière visite
 offline-refused = Hors ligne : impossible tant que son disque n'est pas là
 offline-label = hors ligne
+offline-return-title = Notes posées hors ligne
+offline-return-text = { $n ->
+    [one] Une photo de « { $name } » a été notée hors ligne.
+   *[other] { $n } photos de « { $name } » ont été notées hors ligne.
+}
+offline-return-conflicts = { $n ->
+    [one] Une a aussi été notée ailleurs : cliquez la valeur à garder (sinon, celle du disque reste).
+   *[other] { $n } ont aussi été notées ailleurs : cliquez la valeur à garder (sinon, celle du disque reste).
+}
+offline-return-col-offline = Hors ligne
+offline-return-col-disk = Sur le disque
+offline-return-col-result = Écrit
+offline-return-apply = Appliquer
+offline-return-drop = Abandonner
+offline-return-drop-confirm = Abandonner ces notes
+offline-return-later = Plus tard
+offline-return-written = { $n ->
+    [one] Une note posée hors ligne écrite
+   *[other] { $n } notes posées hors ligne écrites
+}
+offline-return-failed = Notes posées hors ligne : { $n } pas écrites ({ $error })
+offline-notes-saved = Hors ligne : notée, écrite au retour du disque
 roots-walking = Surveillance : { $name } ({ $n } dossiers)
 roots-found = Surveillance : { $folders } dossiers reconnus, { $photos } photos retrouvées
 folder-menu-favorite-name = Nommer le favori…

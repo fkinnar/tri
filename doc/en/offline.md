@@ -2,11 +2,12 @@
 
 Away from home with the laptop, the NAS is not mounted, the external disk is not plugged
 in. A folder marked **available offline** can still be **browsed**: the folder panel, the
-grid, full screen, filters on the notes. Nothing that needs the file itself: RAW render,
-100 %, new analyses, notes, file actions.
+grid, full screen, filters on the notes, and **rating** (written when the drive comes
+back). Nothing else that needs the file itself: RAW render, 100 %, new analyses,
+versions, file actions.
 
-Steps 1 and 2 of #640: read-only browsing, and the folder prepared before leaving. To
-come: a journal of the edits made offline, written back when the drive returns.
+Steps 1 to 3 of #640: browsing, the folder prepared before leaving, ratings set offline.
+To come: versions edited offline.
 
 ## Marking a folder
 
@@ -71,12 +72,32 @@ where no photo could be read.
   photos of a marked folder.
 - **Full screen**: the preview the cache kept, with "offline" in the status bar.
 - **EXIF panel**: "Offline: its drive is away…" instead of a read error.
-- **Refused** (`Action::needs_files`): notes, versions, file actions (rename, move, copy,
+- **Ratings** (stars, flag, colours; the RAW+JPEG pair follows): shown at once, kept in
+  a journal until the drive comes back (see below), not in the undo history.
+- **Refused** (`Action::needs_files`): versions, file actions (rename, move, copy,
   delete, reveal, external editor), export, send, developments, computations. Their
   buttons are greyed, with the reason on hover; from the keyboard, the status bar says
   why.
 - **Drive back** (volume monitor, or F5): the open folder is read again from the disk
   (`TriApp::follow_offline`); the drive leaving does the reverse.
+
+## Ratings set offline (step 3, `tri::journal`)
+
+A rating on an offline photo goes into a journal of the data folder
+(`offline-notes.json`): for each photo, its ratings **before** (those known at the first
+offline rating) and **after** (the last one set). They are shown over the index's (the
+grid, "All photos") and survive a restart.
+
+When the drive of a marked folder comes back (or at launch, the drive already there), a
+**Ratings set offline** dialog lists its photos: the ratings set offline, those on the
+disk now, and what will be written. Each photo is merged **field by field**
+(`journal::merge`, as in [reconcile](notes.md)): a field changed on one side only is
+taken; changed on both sides differently (rated elsewhere meanwhile, in darktable…), it
+is a conflict, the disk's value kept unless the offline one is clicked. A box per photo
+(unticked: dropped); **Apply** writes in the background (`journal::write`, like a rating
+set in tri), **Drop** (confirmed by a second click) empties the journal of these photos,
+**Later** keeps everything for next time. A photo that cannot be read, or whose own
+sources disagree, stays in the journal.
 
 ## Cache purge
 

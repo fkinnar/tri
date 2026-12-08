@@ -2,11 +2,12 @@
 
 Loin de chez soi avec le portable, le NAS n'est pas monté, le disque externe pas branché.
 Un dossier marqué **disponible hors ligne** se **parcourt** quand même : panneau des
-dossiers, grille, plein écran, filtres sur les notes. Rien de ce qui demande le fichier
-lui-même : rendu RAW, 100 %, analyses nouvelles, notes, actions sur les fichiers.
+dossiers, grille, plein écran, filtres sur les notes, et **noter** (écrit au retour du
+disque). Rien d'autre de ce qui demande le fichier lui-même : rendu RAW, 100 %, analyses
+nouvelles, versions, actions sur les fichiers.
 
-Étapes 1 et 2 de #640 : parcours en lecture seule, et dossier préparé avant de partir. À
-venir : un journal des modifications faites hors ligne, écrites au retour du disque.
+Étapes 1 à 3 de #640 : parcours, dossier préparé avant de partir, notes posées hors
+ligne. À venir : les versions modifiées hors ligne.
 
 ## Marquer un dossier
 
@@ -72,12 +73,33 @@ que son disque est absent n'est jamais écrit dans l'index (rien n'est oublié) 
 - **Plein écran** : l'aperçu que le cache a gardé, « hors ligne » dans la barre d'état.
 - **Panneau EXIF** : « Hors ligne : son disque n'est pas là… » au lieu d'une erreur de
   lecture.
-- **Refusé** (`Action::needs_files`) : notes, versions, actions sur les fichiers
+- **Notes** (étoiles, drapeau, couleurs ; la paire RAW+JPEG suit) : affichées tout de
+  suite, gardées dans un journal jusqu'au retour du disque (voir plus bas), pas dans
+  l'historique d'annulation.
+- **Refusé** (`Action::needs_files`) : versions, actions sur les fichiers
   (renommer, déplacer, copier, supprimer, montrer, éditeur externe), export, envoi,
   développements, calculs. Leurs boutons sont grisés, la raison au survol ; au clavier, la
   barre d'état dit pourquoi.
 - **Retour du disque** (surveillance des volumes, ou F5) : le dossier ouvert se relit sur
   le disque (`TriApp::follow_offline`) ; le départ du disque fait l'inverse.
+
+## Notes posées hors ligne (étape 3, `tri::journal`)
+
+Une note sur une photo hors ligne va dans un journal du dossier de données
+(`offline-notes.json`) : pour chaque photo, ses notes **d'avant** (celles connues à la
+première note hors ligne) et **d'après** (la dernière posée). Elles s'affichent par-dessus
+celles de l'index (grille, « Toutes les photos ») et survivent à un redémarrage.
+
+Quand le disque d'un dossier marqué revient (ou au lancement, le disque déjà là), une
+boîte **Notes posées hors ligne** liste ses photos : les notes posées hors ligne, celles
+sur le disque maintenant, et ce qui sera écrit. Chaque photo est fusionnée **champ par
+champ** (`journal::merge`, comme pour [les sources des notes](notes.md)) : un champ changé
+d'un seul côté est adopté ; changé des deux côtés différemment (noté ailleurs entre-temps,
+dans darktable…), c'est un conflit, la valeur du disque gardée sauf si l'on clique celle
+d'hors ligne. Une case par photo (décochée : abandonnée) ; **Appliquer** écrit en fond
+(`journal::write`, comme une note posée dans tri), **Abandonner** (confirmé par un second
+clic) vide le journal de ces photos, **Plus tard** garde tout pour la prochaine fois. Une
+photo illisible, ou dont les propres sources se contredisent, reste dans le journal.
 
 ## Ménage du cache
 
