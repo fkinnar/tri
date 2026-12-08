@@ -202,7 +202,7 @@ pub fn scan(
             let mut path = relative.clone();
             path.push(line.name.clone());
             if line.dir {
-                if level < depth && !line.name.starts_with('.') {
+                if level < depth && !crate::media::is_hidden_name(&line.name) {
                     pending.push((path, level + 1));
                 }
             } else if wanted(&line.name) {

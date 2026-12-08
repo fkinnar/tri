@@ -35,6 +35,15 @@ Returns `None` for:
   have a `._DSCF0001.RAF` double (an AppleDouble metadata file, a few KB) that has the
   same extension but is not an image.
 
+**Folders never walked** (`is_hidden_name`, 2026-12-08): hidden ones (`.thumbnails`,
+`.dtrash`…) and the system folders of NAS and disks, case-insensitively: `@eaDir`
+(Synology: in every folder, one subfolder per photo full of its own JPEG thumbnails),
+`#recycle`, `#snapshot`, `@Recycle`, `@Recently-Snapshot`, `@__thumb` (QNAP),
+`$RECYCLE.BIN`, `System Volume Information`, `lost+found`. Not walked by `scan`, not shown
+in the folder panel (`places::is_hidden`), nor by the searches, the watched roots or the
+offline preparation; photos the index had recorded in them are left out and forgotten
+(`in_hidden_dir`, `Index::forget_hidden`).
+
 The extension lists are public: `RAW_EXTENSIONS` (photo formats supported by LibRaw:
 `raf`, `cr2`, `cr3`, `nef`, `arw`, `dng`, `orf`, `rw2`…) and `FLAT_EXTENSIONS` (`jpg`,
 `jpeg`, `jpe`, `png`, `tif`, `tiff`, `webp`, `heic`, `heif`, `hif`). They are lowercase and disjoint (checked

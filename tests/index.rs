@@ -320,3 +320,36 @@ fn an_offline_folder_is_listed_from_the_index() {
     let deep = tri::folder::Folder::offline(&db, &nas.join("2026"), 2, convention).unwrap();
     assert_eq!(deep.files.len(), 2, "sous-dossiers compris");
 }
+
+/// Retour du 08/12/2026 : les photos notées dans un `@eaDir` (avant qu'il soit écarté)
+/// ne comptent pas, et sont oubliées.
+#[test]
+fn photos_in_nas_system_folders_are_left_out_and_forgotten() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("index.sqlite");
+    let nas = dir.path().join("nas");
+    let mut index = Index::open(&db).unwrap();
+    index
+        .seen(
+            &nas,
+            3,
+            &[
+                (nas.join("a.jpg"), 1, 1),
+                (nas.join("@eaDir/a.jpg/SYNOPHOTO_THUMB_XL.jpg"), 1, 1),
+            ],
+        )
+        .unwrap();
+    index.seen(&nas.join("@eaDir"), 1, &[]).unwrap();
+    assert_eq!(
+        index.photos(Some(&nas)).unwrap().len(),
+        1,
+        "écartée à la lecture"
+    );
+    assert!(index.subdirs(&nas).unwrap().is_empty());
+    assert_eq!(
+        index.forget_hidden().unwrap(),
+        2,
+        "la photo et le dossier vu"
+    );
+    assert_eq!(index.forget_hidden().unwrap(), 0);
+}

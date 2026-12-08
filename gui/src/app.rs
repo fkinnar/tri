@@ -11941,6 +11941,10 @@ impl TriApp {
             developers: self.developers.clone().into(),
         };
         let repaint = ctx.clone();
+        // Préparation hors ligne (#640) : longue (tout un arbre, sur le réseau), elle ne
+        // fait pas attendre le dossier ouvert (retour du 08/12/2026 : la grille restait
+        // sans vignettes tout le temps de la préparation).
+        let pause = !matches!(target, crate::compute_tasks::Target::Offline(..));
         self.compute_next += 1;
         self.compute_tasks
             .push(crate::compute_tasks::ComputeTask::start(
@@ -11952,7 +11956,9 @@ impl TriApp {
                 move || repaint.request_repaint(),
             ));
         // L'action demandée passe d'abord : le fond du dossier ouvert attend (#555).
-        engine.scheduler.set_background_paused(true);
+        if pause {
+            engine.scheduler.set_background_paused(true);
+        }
     }
 
     /// Calculs finis (#555) : leur bilan dans la barre d'état ; plus aucun, le travail

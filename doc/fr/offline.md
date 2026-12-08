@@ -28,7 +28,9 @@ la barre d'état, avec son bouton d'arrêt ; `compute_tasks::Target::Offline`) :
 1. le dossier et ses sous-dossiers (`[index] walk_depth` niveaux) sont notés dans l'index,
    même ceux jamais ouverts : ils se parcourent aussi hors ligne. Chaque dossier est noté
    dès qu'il est lu (un disque parti au milieu garde ce qui a été lu), et la barre d'état
-   compte les dossiers lus jusqu'au début des aperçus ;
+   compte les dossiers lus jusqu'au début des aperçus. Les dossiers système des NAS
+   (`@eaDir`…) sont écartés. Le dossier ouvert continue ses calculs pendant ce temps (pas
+   de pause, au contraire des autres calculs choisis) ;
 2. leurs vignettes et aperçus manquants sont calculés (`compute::Kind::Previews` : aperçu
    boîtier d'un RAW, aperçu standard d'une image plate) ; ce qui est déjà là est sauté ;
 3. quand leur cache est gardé sur le disque lui-même (« Données de tri sur ce disque »,

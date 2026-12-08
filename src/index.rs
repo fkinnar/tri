@@ -695,11 +695,38 @@ impl Index {
         for row in rows {
             let (bytes, size, modified) = row?;
             let path = bytes_path(&bytes);
-            if under.is_none_or(|d| path.starts_with(d)) {
+            if under.is_none_or(|d| path.starts_with(d)) && !crate::media::in_hidden_dir(&path) {
                 out.push((path, size as u64, modified.max(0) as u128));
             }
         }
         Ok(out)
+    }
+
+    /// Oublie les photos et dossiers notés dans un dossier caché ou système
+    /// ([`crate::media::in_hidden_dir`] : `@eaDir` d'un Synology…). Rend leur nombre.
+    pub fn forget_hidden(&mut self) -> rusqlite::Result<usize> {
+        let tx = self.db.transaction()?;
+        let mut forgotten = 0;
+        for table in ["paths", "dirs"] {
+            let hidden: Vec<Vec<u8>> = {
+                let mut stmt = tx.prepare(&format!("SELECT path FROM {table}"))?;
+                stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))?
+                    .filter_map(Result::ok)
+                    .filter(|b| {
+                        let path = bytes_path(b);
+                        // Un dossier vu : lui-même compte aussi.
+                        crate::media::in_hidden_dir(&path)
+                            || (table == "dirs" && crate::media::in_hidden_dir(&path.join("_")))
+                    })
+                    .collect()
+            };
+            let mut forget = tx.prepare(&format!("DELETE FROM {table} WHERE path = ?1"))?;
+            for bytes in hidden {
+                forgotten += forget.execute(params![bytes])?;
+            }
+        }
+        tx.commit()?;
+        Ok(forgotten)
     }
 
     /// Les sous-dossiers connus de `dir` (un niveau), triés : ceux des photos connues et
@@ -725,6 +752,7 @@ impl Index {
                 let levels = rest.components().count();
                 if levels > usize::from(below)
                     && let Some(first) = rest.components().next()
+                    && !crate::media::is_hidden_name(&first.as_os_str().to_string_lossy())
                 {
                     out.insert(dir.join(first));
                 }
@@ -966,7 +994,15 @@ pub fn start(
     let shared = Arc::new((cache, preview, settings));
     std::thread::Builder::new()
         .name("tri-index".into())
-        .spawn(move || write_loop(index, &rx, &shared))
+        .spawn(move || {
+            let mut index = index;
+            // Photos notées dans des dossiers système (`@eaDir` d'un Synology, avant le
+            // 08/12/2026) : oubliées, une fois par lancement, en fond.
+            if let Err(e) = index.forget_hidden() {
+                crate::log::warning("index", &format!("hidden folders not forgotten: {e}"), "");
+            }
+            write_loop(index, &rx, &shared)
+        })
         .map(|_| ())
         .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
 }

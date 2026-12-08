@@ -798,7 +798,7 @@ pub fn rename_favorites(data: &Path, from: &Path, to: &Path) -> io::Result<Vec<P
 /// Vrai si le nom de `path` commence par un point (dossier caché sous Unix).
 pub fn is_hidden(path: &Path) -> bool {
     path.file_name()
-        .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+        .is_some_and(|n| crate::media::is_hidden_name(&n.to_string_lossy()))
 }
 
 /// Sous-dossiers de `dir`, triés par nom sans tenir compte de la casse ; les dossiers
