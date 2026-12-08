@@ -25,7 +25,9 @@ Ticking **Available offline** prepares the folder at once, in the background (a 
 the status bar, with its stop button; `compute_tasks::Target::Offline`):
 
 1. the folder and its subfolders (`[index] walk_depth` levels) are recorded in the index,
-   even those never opened: they can be browsed offline too;
+   even those never opened: they can be browsed offline too. Each folder is recorded as
+   soon as it is read (a drive leaving in the middle keeps what was read), and the status
+   bar counts the folders read until the previews start;
 2. their missing thumbnails and previews are computed (`compute::Kind::Previews`: camera
    preview for a RAW, standard preview for a flat image); what is already there is
    skipped;

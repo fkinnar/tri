@@ -24281,14 +24281,25 @@ impl TriApp {
         // Calculs choisis sur des dossiers (#555) : une ligne chacun.
         for task in &self.compute_tasks {
             let (done, total) = task.progress();
-            tasks.push(Task {
-                text: t!(
+            let what = crate::compute_tasks::kind_label(task.kind);
+            // Préparation hors ligne (#640) : d'abord le parcours de l'arbre, compté.
+            let text = match task.scanning() {
+                Some(n) => t!(
+                    "compute-task-scanning",
+                    what = what,
+                    name = task.name.as_str(),
+                    n = n
+                ),
+                None => t!(
                     "compute-task-progress",
-                    what = crate::compute_tasks::kind_label(task.kind),
+                    what = what,
                     name = task.name.as_str(),
                     done = done,
                     total = total
                 ),
+            };
+            tasks.push(Task {
+                text,
                 fraction: done as f32 / total.max(1) as f32,
                 tip: None,
                 click: None,

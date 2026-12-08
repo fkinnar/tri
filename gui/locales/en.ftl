@@ -1724,6 +1724,10 @@ compute-colours-raw = Colours  raw data
 compute-palette-developed = Colours  { $engine } renders
 compute-task-progress = { $what } · { $name }: { $done }/{ $total }
 compute-task-cancel = Stop this computation
+compute-task-scanning = { $what } · { $name }: { $n } { $n ->
+    [one] folder read
+   *[other] folders read
+}
 compute-task-done = { $what } · { $name }: { $computed } computed, { $cached } already cached{ $failed ->
     [0] {""}
    *[other] , { $failed } failed
