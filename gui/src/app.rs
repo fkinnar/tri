@@ -949,6 +949,18 @@ struct Opening {
     /// Début de l'ouverture : le temps écoulé défile dans la boîte, signe qu'elle vit
     /// (retour du 19/11/2026 : sur iCloud, elle restait longtemps immobile).
     started: Instant,
+    /// La liste de la dernière visite, tirée de l'index ([`Folder::known`]) : montrée en
+    /// attendant celle du disque.
+    early: Option<Receiver<Opened>>,
+}
+
+/// Un dossier montré d'après l'index ([`Folder::known`], #640) pendant que son disque
+/// (lent : NAS, iCloud) se lit : la lecture continue, sa liste remplacera celle-ci sur
+/// place. Rien ne s'écrit d'ici là.
+struct Provisional {
+    dir: PathBuf,
+    result: Receiver<std::io::Result<Opened>>,
+    stop: Arc<AtomicBool>,
 }
 
 /// Ouverture d'un dossier, étape : sa liste d'images.
@@ -1725,6 +1737,13 @@ pub struct TriApp {
     /// open_wait_ms`, sauf si remplacée (tests : longue, pour ne pas dépendre de la
     /// vitesse de la machine ; un test la met à zéro).
     open_wait_override: Option<Duration>,
+    /// Dossier montré d'après l'index pendant la lecture de son disque ([`Provisional`]).
+    provisional: Option<Provisional>,
+    /// Installation d'une liste tirée de l'index en cours ([`TriApp::install_folder`] :
+    /// rien n'est lu ni écrit sur le disque).
+    installing_known: bool,
+    /// Tests : la lecture du disque attend tant que c'est vrai (un disque lent).
+    scan_gate: Option<Arc<AtomicBool>>,
     /// De quoi redessiner depuis un fil (connu dès la première image).
     repaint: Option<egui::Context>,
     error: Option<String>,
@@ -3257,6 +3276,9 @@ impl TriApp {
             similar_wanted: false,
             visible_sent: None,
             open_wait_override: cfg!(test).then(|| Duration::from_secs(60)),
+            provisional: None,
+            installing_known: false,
+            scan_gate: None,
             repaint: None,
             error,
             keymap,
@@ -3970,9 +3992,13 @@ impl TriApp {
         if let Ok(absolute) = std::path::absolute(dir) {
             tri::cache::forget_stamps_under(&absolute);
         }
-        // Une ouverture en cours (dossier lent) cède la place.
+        // Une ouverture en cours (dossier lent) cède la place, et la lecture d'un dossier
+        // montré d'après l'index aussi.
         if let Some(opening) = self.opening.take() {
             opening.stop.store(true, Ordering::Relaxed);
+        }
+        if let Some(provisional) = self.provisional.take() {
+            provisional.stop.store(true, Ordering::Relaxed);
         }
         // Liste lue dans un fil : attendue un instant (disque local : comme avant), puis
         // en fond, avec la progression et l'annulation (retour du 29/10/2026 : sur un
@@ -3999,6 +4025,8 @@ impl TriApp {
         let chunk = self.settings.index.fingerprint_kb as usize * 1024;
         let index_on = self.settings.index.enabled && !cfg!(test) || self.index_in_tests;
         let all_filter = self.all_photos_filter();
+        let (early_tx, early_rx) = mpsc::channel();
+        let gate = self.scan_gate.clone();
         std::thread::spawn(move || {
             writes.flush(Duration::from_secs(30));
             let mut view = remember
@@ -4008,6 +4036,35 @@ impl TriApp {
                 .and_then(|v| v.subfolders)
                 .unwrap_or(default_subfolders);
             let depth = if subfolders { depths.1 } else { depths.0 };
+            // Un dossier déjà vu (#640) : sa liste de la dernière visite, d'après l'index,
+            // montrée si le disque tarde (NAS, iCloud) ; le parcours confirme ou corrige.
+            if index_on
+                && !all_photos
+                && !offline
+                && union.is_none()
+                && let Some(data) = data.as_deref()
+                && let Ok(known) =
+                    Folder::known(&data.join("index.sqlite"), &target, depth, convention)
+                && !known.files.is_empty()
+            {
+                let prepared =
+                    Prepared::read(Some(data), &known, cache.as_ref(), view.clone(), subfolders);
+                let _ = early_tx.send(Opened {
+                    folder: known,
+                    loading: None,
+                    snapshot: None,
+                    prepared,
+                    recognised: None,
+                });
+                if let Some(ctx) = &repaint {
+                    ctx.request_repaint();
+                }
+            }
+            while gate.as_ref().is_some_and(|g| g.load(Ordering::Relaxed))
+                && !stop_scan.load(Ordering::Relaxed)
+            {
+                std::thread::sleep(Duration::from_millis(5));
+            }
             // « Toutes les photos » (#561) : la liste de l'index, sans parcours ; complétée
             // ensuite dossier par dossier (`start_all_photos_completion`).
             let listed = if all_photos {
@@ -4087,6 +4144,7 @@ impl TriApp {
                     found,
                     stage,
                     started: Instant::now(),
+                    early: Some(early_rx),
                 });
             }
         }
@@ -5190,6 +5248,29 @@ impl TriApp {
 
     /// Liste d'un dossier lent arrivée : il s'ouvre.
     fn poll_opening(&mut self) {
+        self.poll_provisional();
+        // La liste de la dernière visite arrivée avant celle du disque : montrée en
+        // attendant (#640).
+        let early = self
+            .opening
+            .as_ref()
+            .and_then(|o| o.early.as_ref())
+            .and_then(|rx| rx.try_recv().ok());
+        if let Some(known) = early
+            && let Some(opening) = self.opening.take()
+        {
+            let dir = opening.dir.clone();
+            self.provisional = Some(Provisional {
+                dir: dir.clone(),
+                result: opening.result,
+                stop: opening.stop,
+            });
+            self.installing_known = true;
+            self.install_folder(&dir, Ok(known));
+            self.installing_known = false;
+            self.notice = Some((t!("folder-from-index", name = folder_name(&dir)), false));
+            return;
+        }
         let Some(opening) = &self.opening else {
             return;
         };
@@ -5208,6 +5289,57 @@ impl TriApp {
                 self.release_held_folder();
             }
         }
+    }
+
+    /// La liste du disque d'un dossier montré d'après l'index ([`Provisional`]) : elle
+    /// remplace celle de l'index sur place (sélection, vue et mode gardés), le dossier est
+    /// alors noté dans l'index comme d'habitude.
+    fn poll_provisional(&mut self) {
+        let Some(provisional) = &self.provisional else {
+            return;
+        };
+        let result = match provisional.result.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.provisional = None;
+                self.release_held_folder();
+                return;
+            }
+        };
+        let dir = provisional.dir.clone();
+        self.provisional = None;
+        match result {
+            Ok(opened) if opened.folder.dir == self.folder.dir => {
+                // Les relevés de l'index ont servi aux clés du cache : ceux du disque.
+                tri::cache::forget_stamps_under(&self.folder.dir);
+                let select = self.files.get(self.selected).map(|f| f.path.clone());
+                let Opened {
+                    folder,
+                    loading,
+                    snapshot,
+                    ..
+                } = opened;
+                self.replace_folder(folder, select);
+                match loading {
+                    Some(loading) => self.loading = Some(loading),
+                    None => {
+                        if snapshot.is_some() {
+                            self.watch_snapshot = snapshot;
+                        }
+                    }
+                }
+                tri::index::seen(&self.folder.dir, self.folder_depth(), &self.folder.files);
+                self.index_notes();
+                let said = t!("folder-from-index", name = folder_name(&dir));
+                if self.notice.as_ref().is_some_and(|n| n.0 == said) {
+                    self.notice = None;
+                }
+            }
+            Ok(_) => {}
+            Err(e) => self.install_folder(&dir, Err(e)),
+        }
+        self.release_held_folder();
     }
 
     /// Arrête la surveillance du dossier sans attendre la fin d'un relevé en cours (retour
@@ -5487,6 +5619,11 @@ impl TriApp {
                 self.refresh_any_developed();
                 self.apply_sidecar_policy();
                 match loading {
+                    // Liste de l'index (#640) : rien à lire sur le disque, qui se lit déjà.
+                    None if self.installing_known => {
+                        self.loading = None;
+                        self.watch_snapshot = None;
+                    }
                     // Notes encore en lecture (au-delà du délai) : elle continue en fond.
                     Some(loading) => {
                         self.watch_snapshot = None;
@@ -5512,10 +5649,12 @@ impl TriApp {
                     // Vu : noté dans l'index (« Toutes les photos », #561) ; ici plutôt
                     // que pendant la lecture, où le fil d'écriture n'est pas encore là au
                     // lancement. Pas un dossier hors ligne : sa liste vient de l'index.
-                    if !self.tree.is_offline(&self.folder.dir) {
+                    if !self.tree.is_offline(&self.folder.dir) && !self.installing_known {
                         tri::index::seen(&self.folder.dir, self.folder_depth(), &self.folder.files);
                     }
-                    self.index_notes();
+                    if !self.installing_known {
+                        self.index_notes();
+                    }
                 }
             }
             Err(e) => {
@@ -5962,6 +6101,9 @@ impl TriApp {
         // Hors ligne (#640) : grisée, la bulle dit pourquoi.
         if action.needs_files() && self.targets_offline() {
             return Some(t!("offline-refused"));
+        }
+        if self.provisional.is_some() && writes_files(action) {
+            return Some(t!("folder-from-index-refused"));
         }
         if action.tool().is_some_and(crate::actions::removed) {
             return Some(t!("analysis-removed"));
@@ -16868,6 +17010,11 @@ impl TriApp {
             self.notice = Some((t!("offline-refused"), true));
             return;
         }
+        // Liste de la dernière visite (#640) : rien ne s'écrit avant celle du disque.
+        if self.provisional.is_some() && writes_files(action) {
+            self.notice = Some((t!("folder-from-index-refused"), true));
+            return;
+        }
         // Filtre d'une analyse encore en calcul : refusé, le message dit où on en est.
         if matches!(
             action,
@@ -18715,6 +18862,10 @@ impl TriApp {
     /// Note l'image `path` et écrit son sidecar. En cas d'échec, l'erreur est affichée
     /// dans la barre d'état et la note affichée reste celle du disque.
     fn rate_path(&mut self, path: PathBuf, action: Action) {
+        if self.provisional.is_some() {
+            self.notice = Some((t!("folder-from-index-refused"), true));
+            return;
+        }
         if self.is_offline_photo(&path) {
             self.rate_offline(std::slice::from_ref(&path), action);
             return;
@@ -29859,6 +30010,7 @@ impl TriApp {
                         })),
                         stage: Arc::new(AtomicUsize::new(stage)),
                         started: Instant::now() - Duration::from_secs(18),
+                        early: None,
                     });
                 }
                 Step::RatingDialog => {
@@ -33988,6 +34140,15 @@ pub(crate) fn bar_label(ui: &mut Ui, text: &str, scale: f32) {
             .size(size)
             .color(marks::accent_mark(ui.ctx())),
     );
+}
+
+/// Vrai pour une action qui écrit (notes, versions, fichiers, annulation) : refusée tant
+/// qu'un dossier est montré d'après l'index ([`Provisional`]).
+fn writes_files(action: Action) -> bool {
+    use crate::actions::Group;
+    action.needs_files()
+        || matches!(action, Action::Undo | Action::Redo)
+        || matches!(action.group(), Group::Rating | Group::Crop | Group::Files)
 }
 
 /// Sous-dossiers connus d'un dossier hors ligne (#640) : ceux de l'index du dossier de
@@ -46243,6 +46404,69 @@ mod tests {
     }
 
     #[test]
+    fn a_slow_folder_shows_its_last_list_from_the_index_then_the_disk_one() {
+        // #640 : un dossier déjà vu dont le disque tarde (NAS) montre tout de suite la
+        // liste de la dernière visite ; rien ne s'y écrit ; la liste du disque la remplace
+        // sur place (photo ajoutée depuis), la sélection gardée.
+        let (mut h, dir) = harness();
+        run_until(&mut h, |app| app.files.len() == 3);
+        let photos = std::path::absolute(dir.path().join("photos")).unwrap();
+        let data = h.state().data_dir.clone().unwrap();
+        {
+            let mut index = tri::index::Index::open(&data.join("index.sqlite")).unwrap();
+            let seen: Vec<(PathBuf, u64, u128)> = ["img0.jpg", "img1.jpg", "img2.jpg"]
+                .iter()
+                .map(|n| {
+                    let p = photos.join(n);
+                    let (size, modified) = tri::cache::stamp(&p).unwrap();
+                    (p, size, modified)
+                })
+                .collect();
+            index.seen(&photos, 1, &seen).unwrap();
+        }
+        // Ajoutée depuis la dernière visite : seul le disque la connaît.
+        std::fs::copy(photos.join("img0.jpg"), photos.join("img3.jpg")).unwrap();
+        let gate = Arc::new(AtomicBool::new(true));
+        {
+            let app = h.state_mut();
+            app.index_in_tests = true;
+            app.open_wait_override = Some(Duration::ZERO);
+            app.scan_gate = Some(gate.clone());
+            app.open_folder(&photos);
+        }
+        run_until(&mut h, |app| {
+            app.provisional.is_some() && app.files.len() == 3
+        });
+        let img2 = photos.join("img2.jpg");
+        let at = h.state().files.iter().position(|f| f.path == img2).unwrap();
+        h.state_mut().select(at);
+        let ctx = h.ctx.clone();
+        h.state_mut().perform(&ctx, Action::Stars(4));
+        assert_eq!(
+            h.state().notice.as_ref().map(|n| n.0.clone()),
+            Some(t!("folder-from-index-refused"))
+        );
+        assert!(h.state().action_unusable(Action::FileDelete).is_some());
+        assert_eq!(h.state().folder.notes.notes(&img2).stars, 0, "rien d'écrit");
+        // Le disque répond.
+        gate.store(false, Ordering::Relaxed);
+        run_until(&mut h, |app| {
+            app.provisional.is_none() && app.files.len() == 4
+        });
+        assert_eq!(
+            h.state()
+                .files
+                .get(h.state().selected)
+                .map(|f| f.path.clone()),
+            Some(img2.clone()),
+            "la sélection gardée"
+        );
+        assert!(h.state().action_unusable(Action::FileDelete).is_none());
+        h.state_mut().perform(&ctx, Action::Stars(4));
+        run_until(&mut h, |app| app.folder.notes.notes(&img2).stars == 4);
+    }
+
+    #[test]
     fn an_offline_folder_is_browsed_from_the_index_and_the_cache() {
         // #640 : un dossier disponible hors ligne dont le disque part (ici : vidé, comme un
         // point de montage sans son partage) se lit dans l'index ; ses vignettes restent,
@@ -51780,6 +52004,7 @@ mod tests {
             found: Arc::new(AtomicUsize::new(12)),
             stage: Arc::new(AtomicUsize::new(OPEN_LIST)),
             started: Instant::now() - Duration::from_secs(7),
+            early: None,
         });
         h.run_steps(2);
         wait_for_label(&mut h, "photos");

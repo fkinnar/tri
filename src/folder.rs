@@ -50,6 +50,29 @@ impl Folder {
         depth: usize,
         convention: Convention,
     ) -> io::Result<Folder> {
+        Folder::from_index(db, dir, depth, convention, true)
+    }
+
+    /// La liste de `dir` telle que l'index l'a vue la dernière fois, son disque monté
+    /// (#640 : un NAS lent montre tout de suite la grille, le parcours du disque confirme
+    /// ou corrige ensuite). Comme [`Folder::offline`], sans le journal hors ligne : rien ne
+    /// s'écrit sur la foi de cette liste. Vide si l'index ne connaît pas le dossier.
+    pub fn known(
+        db: &Path,
+        dir: &Path,
+        depth: usize,
+        convention: Convention,
+    ) -> io::Result<Folder> {
+        Folder::from_index(db, dir, depth, convention, false)
+    }
+
+    fn from_index(
+        db: &Path,
+        dir: &Path,
+        depth: usize,
+        convention: Convention,
+        offline: bool,
+    ) -> io::Result<Folder> {
         let dir = std::path::absolute(dir)?;
         let index = crate::index::Index::open(db).map_err(io::Error::other)?;
         let mut photos = index.photos(Some(&dir)).map_err(io::Error::other)?;
@@ -121,6 +144,9 @@ impl Folder {
             .iter()
             .flat_map(|d| index.versions_in(d).unwrap_or_default())
             .collect();
+        if !offline {
+            return Ok(Folder { dir, files, notes });
+        }
         // Modifiées hors ligne depuis (#640, étape 3) : notes et versions du journal,
         // par-dessus.
         if let Some(data) = db.parent() {

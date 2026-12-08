@@ -42,6 +42,18 @@ the status bar, with its stop button; `compute_tasks::Target::Offline`):
 When the drive of a marked folder comes back, the folder is prepared again (photos added
 elsewhere meanwhile): only what is missing is computed.
 
+## Drive mounted but slow
+
+A folder already seen whose drive is there but slow (NAS over Wi-Fi, iCloud): past the
+waiting time (`[gui.folders] open_wait_ms`), its grid shows at once the list from the
+**last visit**, taken from the index (`Folder::known`: photos, developments, notes;
+thumbnails and previews from the cache), with a word in the status bar. The walk of the
+drive goes on; its list replaces the index's **in place** (photos added or gone since,
+selection and view kept), then the folder is recorded in the index as usual. Until then,
+**nothing is written** on the index's word: ratings, versions, file actions and undo are
+refused, the status bar says why (`TriApp::provisional`). A folder the index does not
+know opens as before.
+
 ## Absent, not gone
 
 `offline::is_absent(dir)`: the folder does not exist and its volume is not there either

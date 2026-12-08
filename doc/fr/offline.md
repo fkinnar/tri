@@ -42,6 +42,18 @@ la barre d'état, avec son bouton d'arrêt ; `compute_tasks::Target::Offline`) :
 Quand le disque d'un dossier marqué revient, le dossier est préparé de nouveau (photos
 ajoutées ailleurs entre-temps) : seul ce qui manque est calculé.
 
+## Disque monté mais lent
+
+Un dossier déjà vu dont le disque est là mais tarde (NAS en Wi-Fi, iCloud) : au-delà du
+délai d'attente (`[gui.folders] open_wait_ms`), sa grille montre tout de suite la liste
+de la **dernière visite**, tirée de l'index (`Folder::known` : photos, développements,
+notes ; vignettes et aperçus du cache), avec un mot dans la barre d'état. Le parcours du
+disque continue ; sa liste remplace celle de l'index **sur place** (photos ajoutées ou
+parties depuis, sélection et vue gardées), puis le dossier est noté dans l'index comme
+d'habitude. D'ici là, **rien ne s'écrit** sur la foi de l'index : notes, versions,
+actions sur les fichiers et annulation sont refusées, la barre d'état dit pourquoi
+(`TriApp::provisional`). Un dossier que l'index ne connaît pas s'ouvre comme avant.
+
 ## Absent, pas disparu
 
 `offline::is_absent(dir)` : le dossier n'existe pas et son volume non plus
