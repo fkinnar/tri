@@ -10584,13 +10584,6 @@ impl TriApp {
                                         t!("folder-menu-favorite"),
                                         row.favorite,
                                     );
-                                    toggle(
-                                        ui,
-                                        Action::FolderWatch,
-                                        t!("folder-menu-watch"),
-                                        self.is_watched(&row.path),
-                                    );
-                                    offline_box(ui);
                                     if row.favorite {
                                         entry(
                                             ui,
@@ -10853,6 +10846,15 @@ impl TriApp {
                                             Action::FolderLight,
                                             t!("folder-menu-light"),
                                             self.light_root_of(&row.path).is_some(),
+                                        );
+                                        // Disponible hors ligne (#640) et surveillé : des
+                                        // préférences aussi (retour du 08/12/2026).
+                                        offline_box(ui);
+                                        toggle(
+                                            ui,
+                                            Action::FolderWatch,
+                                            t!("folder-menu-watch"),
+                                            self.is_watched(&row.path),
                                         );
                                         // « Toutes les photos » : une seule bascule (retour du
                                         // 08/12/2026 : « Ajouter à » et « Sortir de » paraissaient

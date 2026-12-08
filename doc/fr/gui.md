@@ -1122,7 +1122,7 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   pas interrompre. L'aide, fenêtre d'egui, avait déjà la sienne.
 - **Données de tri gardées avec les photos** (24/10/2026, issue n° 55 ; cache et données
   ensemble depuis le 11/11/2026, issue n° 378, [store.md](store.md)) : clic droit sur un
-  dossier du panneau, « Garder les données de tri dans ce dossier » (sur un disque
+  dossier du panneau, Préférences, « Données de tri dans ce dossier » (sur un disque
   amovible : « sur ce disque »), cochée quand c'est le cas ; la décocher les rend au cache
   central : un seul interrupteur pour le cache et les données des dossiers
   (filtres et tri, curseurs, couvertures de piles, mémoire des notes) ; pas proposé là où
@@ -1133,8 +1133,8 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   (cochée), avec en dessous où il ira (19/11/2026) : dans le cache de cet ordinateur
   (que les autres ne voient pas), dans celui gardé avec les photos de la destination, ou,
   s'il était gardé avec les photos et que la destination ne garde pas le sien (clé vers
-  iCloud), gardé avec le dossier déplacé (« Garder les données de tri dans ce dossier »
-  activé, `Cache::use_disk`), pour qu'il le suive sur les autres ordinateurs ; renommage :
+  iCloud), gardé avec le dossier déplacé (« Données de tri dans ce dossier »
+  cochée, `Cache::use_disk`), pour qu'il le suive sur les autres ordinateurs ; renommage :
   le cache suit toujours. Le travail se fait en fond
   (`TriApp::cache_job`), message dans la barre d'état. Là où il est gardé, « Vider le
   cache de ce dossier… » (« de ce disque » ; groupe Préférences, 10/11/2026), une action

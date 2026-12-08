@@ -11,9 +11,10 @@ retour du disque.
 
 ## Marquer un dossier
 
-Clic droit sur un dossier ou un emplacement du panneau : **Disponible hors ligne** (une
-case ; action `core.folders.offline`, sans touche par défaut). Ses sous-dossiers suivent :
-un sous-dossier d'un dossier marqué montre la case cochée et grisée. Un petit disque à côté
+Clic droit sur un dossier ou un emplacement du panneau, **Préférences** : **Disponible hors
+ligne** (coché à droite quand il l'est ; action `core.folders.offline`, sans touche par
+défaut). Ses sous-dossiers suivent : un sous-dossier d'un dossier marqué le montre coché et
+grisé. Un petit disque à côté
 du nom montre où est la marque.
 
 Les marques sont dans le fichier `offline` du dossier de données (`[data] dir`), un chemin

@@ -11,9 +11,9 @@ returns.
 
 ## Marking a folder
 
-Right-click on a folder or a place in the panel: **Available offline** (a checkbox; action
-`core.folders.offline`, no default key). Its subfolders follow: a subfolder of a marked
-folder shows the box ticked and greyed. A small disk next to the name shows where the mark
+Right-click on a folder or a place in the panel, **Preferences**: **Available offline**
+(ticked on the right when on; action `core.folders.offline`, no default key). Its
+subfolders follow: a subfolder of a marked folder shows it ticked and greyed. A small disk next to the name shows where the mark
 is.
 
 The marks live in the `offline` file of the data folder (`[data] dir`), one path per line
