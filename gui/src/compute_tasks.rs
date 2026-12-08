@@ -176,6 +176,8 @@ fn walk_tree(
             Err(_) => continue,
         };
         tri::index::seen(&here, 1, &found);
+        // Ses notes et ses versions aussi : complet hors ligne, même jamais ouvert.
+        tri::index::note_sort_data(&found);
         files.extend(found);
         count += 1;
         walked(count);

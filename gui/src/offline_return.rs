@@ -1,8 +1,9 @@
-//! Boîte « Notes posées hors ligne » (#640, étape 3) : au retour du disque d'un dossier
-//! disponible hors ligne, les photos notées pendant son absence ([`tri::journal`]),
-//! fusionnées avec ce qui est sur le disque. Tout appliquer, choisir (une case par photo ;
-//! un champ changé des deux côtés : la valeur à garder), abandonner, ou plus tard. La
-//! boîte ne fait que demander : l'écriture est celle du moteur ([`tri::journal::write`]).
+//! Boîte « Modifications hors ligne » (#640, étape 3) : au retour du disque d'un dossier
+//! disponible hors ligne, les photos notées ou dont les versions ont changé pendant son
+//! absence ([`tri::journal`]), fusionnées avec ce qui est sur le disque. Tout appliquer,
+//! choisir (une case par photo ; changé des deux côtés : la valeur à garder), abandonner,
+//! ou plus tard. La boîte ne fait que demander : l'écriture est celle du moteur
+//! ([`tri::journal::write_all`]).
 
 use std::path::PathBuf;
 
@@ -14,10 +15,13 @@ use tri::xmp::Notes;
 /// Ce que la boîte demande à l'application.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
-    /// Écrire ces notes ; les photos de `dropped` sortent du journal sans rien écrire.
+    /// Écrire ces notes et ces versions ; les photos de `dropped` sortent du journal sans
+    /// rien écrire.
     Apply {
         /// Photos et notes à écrire.
         write: Vec<(PathBuf, Notes)>,
+        /// Photos et versions (liste brute `tri:Versions`) à écrire.
+        versions: Vec<(PathBuf, Vec<String>)>,
         /// Photos décochées : abandonnées.
         dropped: Vec<PathBuf>,
     },
@@ -37,6 +41,38 @@ struct Item {
 }
 
 impl Item {
+    /// En conflit (notes ou versions).
+    fn conflict(&self) -> bool {
+        !self.ret.conflicts.is_empty() || self.ret.versions_conflict
+    }
+
+    /// Les versions qui seront écrites, s'il y en a.
+    fn versions_result(&self) -> Option<Vec<String>> {
+        let (_, after) = self.ret.pending.versions.as_ref()?;
+        if self.ret.versions_conflict {
+            return self.offline_wins.then(|| after.clone());
+        }
+        self.ret.versions_merged.clone()
+    }
+
+    /// Les versions que montre la colonne « écrit » : celles écrites, sinon celles du
+    /// disque.
+    fn versions_shown(&self) -> Option<&[String]> {
+        self.ret.pending.versions.as_ref()?;
+        if self.ret.versions_conflict && self.offline_wins {
+            return self
+                .ret
+                .pending
+                .versions
+                .as_ref()
+                .map(|(_, a)| a.as_slice());
+        }
+        self.ret
+            .versions_merged
+            .as_deref()
+            .or(self.ret.versions_disk.as_deref())
+    }
+
     /// Ce qui sera écrit.
     fn result(&self) -> Notes {
         let mut notes = self.ret.merged.clone();
@@ -58,14 +94,19 @@ pub struct OfflineReturn {
     dropping: bool,
 }
 
-/// Les notes, en court : étoiles, drapeau, couleurs (ce qui est posé).
-fn summary(notes: &Notes) -> String {
+/// Les notes, en court : étoiles, drapeau, couleurs (ce qui est posé) ; et le nombre de
+/// versions, si elles ont changé (`versions`).
+fn summary(notes: &Notes, versions: Option<&[String]>) -> String {
     let mut parts = vec![crate::app::field_text(Field::Stars, notes)];
     if notes.flag != tri::xmp::Flag::None {
         parts.push(crate::app::field_text(Field::Flag, notes));
     }
     if !notes.colors.is_empty() {
         parts.push(crate::app::field_text(Field::Colors, notes));
+    }
+    if let Some(items) = versions {
+        let n = tri::versions::Versions::from_items(items).list.len();
+        parts.push(t!("offline-return-versions", n = n));
     }
     parts.join(" · ")
 }
@@ -100,11 +141,7 @@ impl OfflineReturn {
                     n = self.items.len(),
                     name = name.as_str()
                 ));
-                let conflicts = self
-                    .items
-                    .iter()
-                    .filter(|i| !i.ret.conflicts.is_empty())
-                    .count();
+                let conflicts = self.items.iter().filter(|i| i.conflict()).count();
                 if conflicts > 0 {
                     ui.weak(t!("offline-return-conflicts", n = conflicts));
                 }
@@ -135,8 +172,21 @@ impl OfflineReturn {
                                         item.ret.error.is_none(),
                                         egui::Checkbox::new(&mut item.take, file),
                                     );
-                                    let conflict = !item.ret.conflicts.is_empty();
-                                    let offline = summary(&item.ret.pending.after);
+                                    let conflict = item.conflict();
+                                    let offline_versions = item
+                                        .ret
+                                        .pending
+                                        .versions
+                                        .as_ref()
+                                        .map(|(_, a)| a.as_slice());
+                                    let disk_versions = item
+                                        .ret
+                                        .pending
+                                        .versions
+                                        .as_ref()
+                                        .and(item.ret.versions_disk.as_deref());
+                                    let offline =
+                                        summary(&item.ret.pending.after, offline_versions);
                                     match (&item.ret.disk, &item.ret.error) {
                                         (_, Some(error)) => {
                                             ui.label(offline);
@@ -156,17 +206,26 @@ impl OfflineReturn {
                                                 item.offline_wins = true;
                                             }
                                             if ui
-                                                .selectable_label(!item.offline_wins, summary(disk))
+                                                .selectable_label(
+                                                    !item.offline_wins,
+                                                    summary(disk, disk_versions),
+                                                )
                                                 .clicked()
                                             {
                                                 item.offline_wins = false;
                                             }
-                                            ui.strong(summary(&item.result()));
+                                            ui.strong(summary(
+                                                &item.result(),
+                                                item.versions_shown(),
+                                            ));
                                         }
                                         (Some(disk), None) => {
                                             ui.label(offline);
-                                            ui.weak(summary(disk));
-                                            ui.label(summary(&item.result()));
+                                            ui.weak(summary(disk, disk_versions));
+                                            ui.label(summary(
+                                                &item.result(),
+                                                item.versions_shown(),
+                                            ));
                                         }
                                         (None, None) => {
                                             ui.label(offline);
@@ -221,18 +280,35 @@ impl OfflineReturn {
     /// illisible reste dans le journal.
     fn apply(&self) -> Request {
         let mut write = Vec::new();
+        let mut versions = Vec::new();
         let mut dropped = Vec::new();
         for item in &self.items {
             if item.ret.error.is_some() {
                 continue;
             }
-            if item.take {
-                write.push((item.ret.pending.path.clone(), item.result()));
-            } else {
+            if !item.take {
+                dropped.push(item.ret.pending.path.clone());
+                continue;
+            }
+            // Seulement ce qui a changé hors ligne ; rien d'autre à écrire : la photo sort
+            // du journal quand même (écrite, ou rien n'était à faire).
+            let notes = item.ret.pending.notes_changed().then(|| item.result());
+            let lists = item.versions_result();
+            if notes.is_none() && lists.is_none() {
                 dropped.push(item.ret.pending.path.clone());
             }
+            if let Some(notes) = notes {
+                write.push((item.ret.pending.path.clone(), notes));
+            }
+            if let Some(lists) = lists {
+                versions.push((item.ret.pending.path.clone(), lists));
+            }
         }
-        Request::Apply { write, dropped }
+        Request::Apply {
+            write,
+            versions,
+            dropped,
+        }
     }
 }
 
@@ -252,6 +328,7 @@ mod tests {
                 before: Notes::default(),
                 after: notes(stars_offline),
                 at: 1,
+                versions: None,
             },
             disk: Some(notes(disk)),
             merged: notes(if conflict { disk } else { stars_offline }),
@@ -261,13 +338,16 @@ mod tests {
                 Vec::new()
             },
             error: None,
+            versions_disk: None,
+            versions_merged: None,
+            versions_conflict: false,
         }
     }
 
     #[test]
     fn a_conflict_keeps_the_disk_unless_chosen_and_unticked_photos_are_dropped() {
         let mut dialog = OfflineReturn::new("/nas".into(), vec![ret(3, 0, false), ret(4, 5, true)]);
-        let Request::Apply { write, dropped } = dialog.apply() else {
+        let Request::Apply { write, dropped, .. } = dialog.apply() else {
             panic!()
         };
         assert_eq!(write[0].1.stars, 3);
@@ -275,11 +355,37 @@ mod tests {
         assert!(dropped.is_empty());
         dialog.items[1].offline_wins = true;
         dialog.items[0].take = false;
-        let Request::Apply { write, dropped } = dialog.apply() else {
+        let Request::Apply { write, dropped, .. } = dialog.apply() else {
             panic!()
         };
         assert_eq!(write, [(PathBuf::from("/nas/4.jpg"), write[0].1.clone())]);
         assert_eq!(write[0].1.stars, 4, "la valeur posée hors ligne, choisie");
         assert_eq!(dropped, [PathBuf::from("/nas/3.jpg")]);
+    }
+
+    #[test]
+    fn versions_in_conflict_keep_the_disk_unless_chosen_and_unchanged_notes_are_not_written() {
+        let mut changed = ret(0, 0, false);
+        let (before, after) = (vec!["a".to_string()], vec!["a".to_string(), "b".into()]);
+        changed.pending.versions = Some((before, after.clone()));
+        changed.versions_disk = Some(vec!["c".into()]);
+        changed.versions_conflict = true;
+        let mut dialog = OfflineReturn::new("/nas".into(), vec![changed]);
+        let Request::Apply {
+            write,
+            versions,
+            dropped,
+        } = dialog.apply()
+        else {
+            panic!()
+        };
+        assert!(write.is_empty(), "notes pas changées : rien à écrire");
+        assert!(versions.is_empty(), "le disque gardé par défaut");
+        assert_eq!(dropped.len(), 1, "rien à faire : sortie du journal");
+        dialog.items[0].offline_wins = true;
+        let Request::Apply { versions, .. } = dialog.apply() else {
+            panic!()
+        };
+        assert_eq!(versions, [(PathBuf::from("/nas/0.jpg"), after)]);
     }
 }

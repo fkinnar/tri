@@ -164,6 +164,14 @@ sont plus là ») : étoiles, drapeau et couleurs de chaque photo joignable, en 
 `Index::notes_in`) : les filtres la trouvent, grisée. Passer d'un schéma 2 ou 3 au 4
 ajoute les colonnes (`ALTER TABLE`) : rien n'est perdu.
 
+**Développements et versions gardés** (#640, 08/12/2026), pour qu'un dossier hors ligne
+soit complet ([offline.md](offline.md)) : table `developments` (chaque développement d'une
+photo, tel que le parcours l'a trouvé, `Index::set_developments` ; nom d'une version
+Greycard, empreinte de son rendu, ses notes) et table `versions` (la liste `tri:Versions`
+de chaque photo ou développement à sidecar propre, `Index::set_versions`, signalée à
+chaque lecture ou écriture de la liste par `index::note_versions`). Ajoutées sans refaire
+la base ; une photo oubliée emporte les siens.
+
 **Dossier reconnu à l'ouverture** (`locate::recognise`, idée du 22/11/2026) : ouvrir un
 dossier que l'index ne connaît pas (`TEST4`) dont les photos témoins (même nom, même
 taille, `Index::with_sizes`, puis `locate::verify`) sont celles d'un dossier connu

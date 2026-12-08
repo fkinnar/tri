@@ -353,3 +353,59 @@ fn photos_in_nas_system_folders_are_left_out_and_forgotten() {
     );
     assert_eq!(index.forget_hidden().unwrap(), 0);
 }
+
+/// #640 : les développements d'une photo gardent leurs notes quand ils sont notés de
+/// nouveau ; une photo oubliée emporte ses développements et ses versions.
+#[test]
+fn developments_and_versions_follow_their_photo() {
+    use tri::developments::{Copy, Development};
+    use tri::index::KnownDevelopment;
+    let dir = tempfile::tempdir().unwrap();
+    let mut index = Index::open(&dir.path().join("index.sqlite")).unwrap();
+    let folder = dir.path().join("photos");
+    let photo = folder.join("a.RAF");
+    let clone = |n| KnownDevelopment {
+        development: Development {
+            engine: tri::develop::Engine::Darktable,
+            copy: Copy::Clone(n),
+            photo: photo.clone(),
+            sidecar: folder.join(format!("a_{n:02}.RAF.xmp")),
+        },
+        name: None,
+        render: None,
+        notes: None,
+    };
+    index.seen(&folder, 1, &[(photo.clone(), 1, 1)]).unwrap();
+    index
+        .set_developments(&[(photo.clone(), vec![clone(2), clone(1)])])
+        .unwrap();
+    let rated = tri::xmp::Notes {
+        stars: 4,
+        ..Default::default()
+    };
+    let first = clone(1).development.path();
+    index
+        .record_notes(&[(first.clone(), rated.clone())])
+        .unwrap();
+    index
+        .set_versions(&[(photo.clone(), vec!["{}".into()]), (first.clone(), vec![])])
+        .unwrap();
+    // Revus au parcours suivant : les notes restent, l'ordre est celui du parcours.
+    index
+        .set_developments(&[(photo.clone(), vec![clone(2), clone(1)])])
+        .unwrap();
+    let known = index.developments_in(&folder).unwrap();
+    let copies: Vec<_> = known.iter().map(|k| k.development.copy.clone()).collect();
+    assert_eq!(copies, [Copy::Clone(2), Copy::Clone(1)]);
+    assert_eq!(known[1].notes, Some(rated.clone()));
+    assert!(index.notes_in(&folder).unwrap().contains(&(first, rated)));
+    assert_eq!(
+        index.versions_in(&folder).unwrap().len(),
+        1,
+        "liste vide pas gardée"
+    );
+    // La photo n'est plus là : tout part avec elle.
+    index.seen(&folder, 1, &[]).unwrap();
+    assert!(index.developments_in(&folder).unwrap().is_empty());
+    assert!(index.versions_in(&folder).unwrap().is_empty());
+}
