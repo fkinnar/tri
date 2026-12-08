@@ -44529,15 +44529,23 @@ mod tests {
                 .iter()
                 .any(|(k, _)| k.0 == file.path && Some(k.1) == level)
         });
-        // Le grand histogramme montre la même photo d'analyse (celle du rendu).
+        // Le grand histogramme montre la même photo d'analyse (celle du rendu), une fois
+        // prête (elle peut être encore en calcul : CI Windows du 08/12/2026, plus lente).
         let ctx = h.ctx.clone();
-        let app = h.state_mut();
-        let large = app.analysis_texture(&ctx, app.selected).map(|t| t.id());
-        let view = app
-            .analysis_views
-            .iter()
-            .find(|(k, _)| k.0 == file.path && Some(k.1) == level)
-            .map(|(_, t)| t.id());
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let (large, view) = loop {
+            let app = h.state_mut();
+            let large = app.analysis_texture(&ctx, app.selected).map(|t| t.id());
+            let view = app
+                .analysis_views
+                .iter()
+                .find(|(k, _)| k.0 == file.path && Some(k.1) == level)
+                .map(|(_, t)| t.id());
+            if large.is_some() || Instant::now() > deadline {
+                break (large, view);
+            }
+            h.run_steps(1);
+        };
         assert!(large.is_some() && large == view, "la même que celle de w");
     }
 
