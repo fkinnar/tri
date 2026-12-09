@@ -880,6 +880,17 @@ distinct_share = 0.02
 # Teintes isolées : écart de teinte et de saturation (a, b d'OKLab) au-delà duquel une
 # couleur n'est pas rendue par la couleur choisie la plus proche.
 distinct_gap = 0.1
+# Couleurs en grand, familles de teintes : poids de la clarté face à la teinte.
+#
+# Les couleurs se rangent d'abord par famille de teinte, comme l'œil (une peau rosée va
+# avec un bonnet rouge, pas avec un pull kaki presque gris) ; une teinte franche compte 1.
+# Pas en mode « masses » (étude de valeurs : la clarté d'abord).
+family_lightness = 0.5
+# Familles de teintes : poids de la saturation en plus de la teinte.
+family_chroma = 0.5
+# Familles de teintes : saturation au-delà des gris (mono_chroma) où la teinte compte à
+# moitié ; elle compte pleinement un peu au-delà. Les gris n'ont pas de teinte.
+family_ramp = 0.02
 
 [index]
 # Noter les palettes dans l'index de recherche de tous les dossiers.

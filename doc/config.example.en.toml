@@ -873,6 +873,17 @@ distinct_share = 0.02
 # Isolated hues: hue and saturation gap (OKLab a, b) above which a colour is not rendered
 # by the nearest chosen colour.
 distinct_gap = 0.1
+# Large colours, hue families: weight of lightness against hue.
+#
+# Colours are sorted by hue family first, as the eye does (a pinkish skin goes with a red
+# hat, not with an almost grey khaki sweater); a clear hue counts 1. Not in "masses" mode
+# (a value study: lightness first).
+family_lightness = 0.5
+# Hue families: weight of saturation on top of hue.
+family_chroma = 0.5
+# Hue families: saturation beyond the greys (mono_chroma) where hue counts half; it counts
+# fully a little beyond. Greys have no hue.
+family_ramp = 0.02
 
 [index]
 # Record the palettes in the search index of all folders.

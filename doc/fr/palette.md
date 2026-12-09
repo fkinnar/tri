@@ -39,6 +39,18 @@ voir [colour.md](colour.md)) ; OKLab est calculé depuis la lumière linéaire.
    couleurs perçues ; sans teinte isolée, rien ne change (vérifié sur 64 photos variées).
    « Auto » ne s'arrête pas tant qu'une teinte isolée n'a pas sa couleur (`auto_count` :
    le gain d'un bonnet de 5 % sur l'erreur restait sous le seuil).
+
+**Familles de teintes** (`to_family`, vue en couleurs, retour du 09/12/2026) : une peau
+rosée, de la teinte du bonnet mais claire et peu saturée, allait avec le pull kaki, plus
+proche en OKLab ; l'œil la range avec le rouge. Les k-moyennes de la vue en couleurs se
+font donc dans un espace où la **teinte** compte d'abord : pleine dès que la couleur sort
+des gris (chroma au-delà de `mono_chroma`, rampe `family_ramp`), plus `family_chroma`
+fois le chroma, la clarté comptée `family_lightness` fois (0,5) ; les gris n'y ont pas de
+teinte (leur bruit ne les sépare plus). Sur le portrait : 2 couleurs, violet et kaki ; 3,
+plus le rouge (bonnet et peau) ; 4, la peau à part ; 5, le noir. Les couleurs rendues sont
+la moyenne OKLab des points de chacune. Départ supplémentaire par moitiés le long de l'axe
+principal (`halves_centres`) : celui par le point le plus éloigné prenait un pixel isolé.
+« Masses » (clarté comptée plus) et « Auto » gardent leurs espaces.
 3. Les couleurs plus proches que `merge` (0,03, à peine distinguables côte à côte) sont
    fusionnées ; celles sous `min_share` (2 %) sont retirées, les parts recalculées.
 

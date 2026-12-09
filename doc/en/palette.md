@@ -37,6 +37,18 @@ Images come in tri's working space (Rec.2020 primaries, sRGB curve, see
    (checked on 64 varied photos).
    "Auto" does not stop while an isolated hue has no colour (`auto_count`: a 5 % hat's
    gain on the error stayed under the threshold).
+
+**Hue families** (`to_family`, colours view, feedback of 2026-12-09): a pinkish skin, of
+the hat's hue but light and barely saturated, went with the khaki sweater, closer in
+OKLab; the eye sorts it with the red. The colours view's k-means therefore run in a space
+where **hue** counts first: full as soon as the colour leaves the greys (chroma beyond
+`mono_chroma`, ramp `family_ramp`), plus `family_chroma` times the chroma, lightness
+counted `family_lightness` times (0.5); greys have no hue there (their noise no longer
+splits them). On the portrait: 2 colours, violet and khaki; 3, plus red (hat and skin); 4,
+the skin apart; 5, black. Rendered colours are the OKLab mean of each one's points. An
+extra start by halves along the principal axis (`halves_centres`): the farthest-point
+start took an isolated pixel. "Masses" (lightness counted more) and "Auto" keep their
+spaces.
 3. Colours closer than `merge` (0.03, barely distinguishable side by side) are merged;
    those under `min_share` (2 %) are removed, shares computed again.
 
