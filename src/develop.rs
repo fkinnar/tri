@@ -1423,9 +1423,13 @@ pub fn darktable_sidecar(image: &Path) -> Option<PathBuf> {
     // Pendant le dessin de la grille : lu en fond, pas encore développé en attendant.
     if crate::cache::deferring() {
         let image = image.to_path_buf();
-        crate::cache::defer_job(format!("darktable:{}", sidecar.display()), move || {
-            darktable_sidecar(&image);
-        });
+        crate::cache::defer_job(
+            format!("darktable:{}", sidecar.display()),
+            &sidecar,
+            move || {
+                darktable_sidecar(&image);
+            },
+        );
         return None;
     }
     // La même règle que les piles (`developments::is_darktable`, 31/10/2026).
@@ -1612,9 +1616,13 @@ pub fn render_stamp(sidecar: &Path) -> String {
     // Pendant le dessin de la grille : lu en fond.
     if crate::cache::deferring() {
         let path = sidecar.to_path_buf();
-        crate::cache::defer_job(format!("render:{}", path.display()), move || {
-            render_stamp(&path);
-        });
+        crate::cache::defer_job(
+            format!("render:{}", path.display()),
+            &path.clone(),
+            move || {
+                render_stamp(&path);
+            },
+        );
         return PENDING.into();
     }
     crate::io_watch::access("sidecar de rendu", sidecar);

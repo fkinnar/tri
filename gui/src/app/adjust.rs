@@ -47,11 +47,15 @@ impl TriApp {
                 .iter()
                 .find(|f| f.path == path)
                 .map_or(tri::media::MediaKind::Flat, |f| f.kind);
-            tri::cache::defer_job(format!("adjust:{}", target.display()), move || {
-                let layers = tri::adjust::read(&target).ok().flatten();
-                let shot = tri::adjust::shot_white(&target, kind);
-                let _ = tx.send((target, layers, shot));
-            });
+            tri::cache::defer_job(
+                format!("adjust:{}", target.display()),
+                &target.clone(),
+                move || {
+                    let layers = tri::adjust::read(&target).ok().flatten();
+                    let shot = tri::adjust::shot_white(&target, kind);
+                    let _ = tx.send((target, layers, shot));
+                },
+            );
         }
         self.adjust_map
             .read()
