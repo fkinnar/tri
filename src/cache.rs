@@ -249,9 +249,13 @@ fn read_in_background(path: &Path) {
         return;
     }
     let path = path.to_path_buf();
-    defer_job(format!("stamp:{}", path.display()), move || {
-        read_stamp(&path);
-    });
+    defer_job(
+        format!("stamp:{}", path.display()),
+        &path.clone(),
+        move || {
+            read_stamp(&path);
+        },
+    );
 }
 
 /// Vrai si les accès au disque sont différés dans ce fil ([`defer_stamps`]).
@@ -269,41 +273,19 @@ thread_local! {
     static MISSES: Cell<u64> = const { Cell::new(0) };
 }
 
-/// Fait `job` (une lecture du disque) dans le fil des accès différés, une seule fois tant
-/// que la même (`id`) est en attente ; [`on_stamps_read`] est prévenu à la fin. Compte
-/// comme un accès différé ([`deferred_misses`]).
-pub fn defer_job(id: String, job: impl FnOnce() + Send + 'static) {
+/// Fait `job` (une lecture du disque, celle de `path`) dans le fil des accès différés de
+/// son disque ([`disk_of`]), une seule fois tant que la même (`id`) est en attente ;
+/// [`on_stamps_read`] est prévenu à la fin. Compte comme un accès différé
+/// ([`deferred_misses`]).
+///
+/// Un fil par disque (retour du 09/12/2026) : avec un seul, un NAS qui ne répondait plus
+/// (montage NFS figé) bloquait les relevés de tous les dossiers ; plus aucune vignette ne
+/// s'affichait, même d'un dossier local, jusqu'à ce que le NAS se réveille.
+pub fn defer_job(id: String, path: &Path, job: impl FnOnce() + Send + 'static) {
     MISSES.with(|m| m.set(m.get() + 1));
-    static STARTED: std::sync::Once = std::sync::Once::new();
-    let (queue, wake) = deferred_queue();
-    // Fil lancé une fois la file en place.
-    STARTED.call_once(|| {
-        let _ = std::thread::Builder::new()
-            .name("tri-stamps".into())
-            .spawn(move || {
-                loop {
-                    let (id, job) = {
-                        let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
-                        loop {
-                            if let Some(job) = q.stack.pop() {
-                                break job;
-                            }
-                            q = wake.wait(q).unwrap_or_else(|e| e.into_inner());
-                        }
-                    };
-                    job();
-                    queue
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .pending
-                        .remove(&id);
-                    if let Some(notify) = NOTIFY.get() {
-                        notify();
-                    }
-                }
-            });
-    });
-    let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
+    let queue = deferred_queue(&disk_of(path));
+    let (lock, wake) = &*queue;
+    let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
     if q.pending.contains(&id) {
         // Redemandée (de nouveau visible) : remontée en tête si elle attend encore.
         if let Some(at) = q.stack.iter().position(|(i, _)| *i == id) {
@@ -337,21 +319,24 @@ pub fn hold_stamps_under(dir: Option<&Path>) -> usize {
 /// redemandés au besoin. Renvoie leur nombre.
 fn drop_deferred_stamps_under(dir: &Path) -> usize {
     let prefix = format!("stamp:{}", dir.display());
-    let (queue, _) = deferred_queue();
-    let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
-    let before = q.stack.len();
-    let mut dropped = Vec::new();
-    q.stack.retain(|(id, _)| {
-        let keep = !id.starts_with(&prefix);
-        if !keep {
-            dropped.push(id.clone());
+    let mut total = 0;
+    for queue in all_queues() {
+        let mut q = queue.0.lock().unwrap_or_else(|e| e.into_inner());
+        let before = q.stack.len();
+        let mut dropped = Vec::new();
+        q.stack.retain(|(id, _)| {
+            let keep = !id.starts_with(&prefix);
+            if !keep {
+                dropped.push(id.clone());
+            }
+            keep
+        });
+        for id in dropped {
+            q.pending.remove(&id);
         }
-        keep
-    });
-    for id in dropped {
-        q.pending.remove(&id);
+        total += before - q.stack.len();
     }
-    before - q.stack.len()
+    total
 }
 
 /// Lectures différées en attente, la plus récente au bout (servie d'abord : en défilant
@@ -363,10 +348,127 @@ struct DeferredQueue {
     pending: std::collections::HashSet<String>,
 }
 
-fn deferred_queue() -> &'static (Mutex<DeferredQueue>, std::sync::Condvar) {
-    static QUEUE: std::sync::OnceLock<(Mutex<DeferredQueue>, std::sync::Condvar)> =
+type Deferred = std::sync::Arc<(Mutex<DeferredQueue>, std::sync::Condvar)>;
+
+/// Les files des accès différés, une par disque.
+fn queues() -> &'static Mutex<std::collections::HashMap<PathBuf, Deferred>> {
+    static QUEUES: std::sync::OnceLock<Mutex<std::collections::HashMap<PathBuf, Deferred>>> =
         std::sync::OnceLock::new();
-    QUEUE.get_or_init(Default::default)
+    QUEUES.get_or_init(Default::default)
+}
+
+fn all_queues() -> Vec<Deferred> {
+    queues()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .cloned()
+        .collect()
+}
+
+/// File des accès différés du disque `disk`, et son fil, lancé à la première demande.
+fn deferred_queue(disk: &Path) -> Deferred {
+    let mut queues = queues().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(queue) = queues.get(disk) {
+        return queue.clone();
+    }
+    let queue: Deferred = Default::default();
+    let worker = queue.clone();
+    let _ = std::thread::Builder::new()
+        .name("tri-stamps".into())
+        .spawn(move || {
+            let (lock, wake) = &*worker;
+            loop {
+                let (id, job) = {
+                    let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+                    loop {
+                        if let Some(job) = q.stack.pop() {
+                            break job;
+                        }
+                        q = wake.wait(q).unwrap_or_else(|e| e.into_inner());
+                    }
+                };
+                job();
+                lock.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .pending
+                    .remove(&id);
+                if let Some(notify) = NOTIFY.get() {
+                    notify();
+                }
+            }
+        });
+    queues.insert(disk.to_path_buf(), queue.clone());
+    queue
+}
+
+/// Le disque de `path`, pour [`defer_job`] : son point de montage (Linux : le plus long de
+/// `/proc/mounts` qui le contient, relu toutes les 5 s, sans toucher aux disques ; chaque
+/// partage GVFS à part), `/Volumes/<nom>` sur macOS, la lettre de lecteur sous Windows.
+fn disk_of(path: &Path) -> PathBuf {
+    #[cfg(target_os = "linux")]
+    {
+        static MOUNTS: Mutex<Option<(std::time::Instant, Vec<PathBuf>)>> = Mutex::new(None);
+        let mut mounts = MOUNTS.lock().unwrap_or_else(|e| e.into_inner());
+        if mounts
+            .as_ref()
+            .is_none_or(|(at, _)| at.elapsed() > std::time::Duration::from_secs(5))
+        {
+            let table = fs::read_to_string("/proc/mounts").unwrap_or_default();
+            *mounts = Some((std::time::Instant::now(), mount_points(&table)));
+        }
+        let points: &[PathBuf] = mounts.as_ref().map(|(_, p)| p.as_slice()).unwrap_or(&[]);
+        disk_in(path, points)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        disk_in(path, &[])
+    }
+}
+
+/// Points de montage de la table `table` (`/proc/mounts` : l'espace y est écrit `\040`).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn mount_points(table: &str) -> Vec<PathBuf> {
+    table
+        .lines()
+        .filter_map(|line| line.split_whitespace().nth(1))
+        .map(|p| PathBuf::from(p.replace("\\040", " ")))
+        .collect()
+}
+
+/// [`disk_of`] d'après les points de montage `points` (vide hors Linux).
+fn disk_in(path: &Path, points: &[PathBuf]) -> PathBuf {
+    use std::path::Component;
+    if let Some(point) = points
+        .iter()
+        .filter(|p| path.starts_with(p))
+        .max_by_key(|p| p.components().count())
+    {
+        // GVFS : un seul montage pour tous les partages ; chacun à part.
+        if point.ends_with("gvfs")
+            && let Some(share) = path
+                .strip_prefix(point)
+                .ok()
+                .and_then(|r| r.components().next())
+        {
+            return point.join(share);
+        }
+        return point.clone();
+    }
+    let mut parts = path.components();
+    match parts.next() {
+        // Windows : la lettre de lecteur, ou le partage réseau.
+        Some(Component::Prefix(prefix)) => PathBuf::from(prefix.as_os_str()),
+        Some(Component::RootDir) => match (parts.next(), parts.next()) {
+            (Some(Component::Normal(first)), Some(Component::Normal(name)))
+                if first == "Volumes" =>
+            {
+                Path::new("/Volumes").join(name)
+            }
+            _ => PathBuf::from("/"),
+        },
+        _ => PathBuf::from("."),
+    }
 }
 
 /// Relève `path` sur le disque et le retient.
@@ -1460,8 +1562,14 @@ mod tests {
 
     #[test]
     fn deferred_stamps_of_a_folder_left_behind_are_dropped() {
-        let (queue, _) = deferred_queue();
-        // File remplie sans le fil (aucune lecture ne part pendant le test).
+        // File remplie sans fil (aucune lecture ne part pendant le test), parmi celles des
+        // disques.
+        let queue: Deferred = Default::default();
+        queues()
+            .lock()
+            .unwrap()
+            .insert(PathBuf::from("test:nas"), queue.clone());
+        let queue = &queue.0;
         let mut q = queue.lock().unwrap();
         for name in ["/nas/old/a.RAF", "/nas/old/b.RAF", "/nas/new/c.RAF"] {
             let id = format!("stamp:{name}");
@@ -1756,5 +1864,59 @@ mod tests {
             wanted_root(Location::Folder, folder, &removable),
             Some(folder.to_path_buf())
         );
+    }
+
+    #[test]
+    fn each_disk_has_its_own_deferred_reads() {
+        // Retour du 09/12/2026 : un NAS figé bloquait les relevés de tous les dossiers.
+        let mounts = mount_points(
+            "/dev/sda1 / ext4 rw 0 0\n\
+             nas.local:/volume1/kphoto /mnt/kphoto nfs rw 0 0\n\
+             gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0\n\
+             /dev/sdb1 /media/me/Carte\\040SD vfat rw 0 0\n",
+        );
+        let disk = |p: &str| disk_in(Path::new(p), &mounts);
+        assert_eq!(disk("/mnt/kphoto/2026/a.RAF"), Path::new("/mnt/kphoto"));
+        assert_eq!(disk("/home/me/Images/a.RAF"), Path::new("/"));
+        assert_eq!(
+            disk("/run/user/1000/gvfs/smb-share:server=nas,share=kphoto/a.RAF"),
+            Path::new("/run/user/1000/gvfs/smb-share:server=nas,share=kphoto")
+        );
+        assert_eq!(
+            disk("/media/me/Carte SD/DCIM/a.RAF"),
+            Path::new("/media/me/Carte SD")
+        );
+        // Sans table (macOS) : un volume, sinon le disque système.
+        let plain = |p: &str| disk_in(Path::new(p), &[]);
+        assert_eq!(plain("/Volumes/NAS/2026/a.RAF"), Path::new("/Volumes/NAS"));
+        assert_eq!(plain("/Users/me/Pictures/a.RAF"), Path::new("/"));
+    }
+
+    #[test]
+    fn a_stuck_disk_does_not_hold_the_reads_of_another() {
+        // Deux disques distincts sur ce système (sous Linux : /proc est un montage).
+        let (stuck, other) = if cfg!(target_os = "linux") {
+            ("/proc/tri-test-stuck", "/tri-test-other")
+        } else if cfg!(windows) {
+            (r"Z:\tri-test-stuck", r"C:\tri-test-other")
+        } else {
+            ("/Volumes/tri-test-stuck/a", "/tri-test-other")
+        };
+        assert_ne!(disk_of(Path::new(stuck)), disk_of(Path::new(other)));
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        defer_job("test:stuck".into(), Path::new(stuck), move || {
+            let _ = wait.recv();
+        });
+        let (done, arrived) = std::sync::mpsc::channel();
+        defer_job("test:other".into(), Path::new(other), move || {
+            let _ = done.send(());
+        });
+        assert!(
+            arrived
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .is_ok(),
+            "l'autre disque n'attend pas"
+        );
+        let _ = release.send(());
     }
 }

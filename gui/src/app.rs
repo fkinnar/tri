@@ -21151,10 +21151,14 @@ impl TriApp {
         }
         if self.versions_pending.insert(path.to_path_buf()) {
             let (tx, target) = (self.versions_read.0.clone(), path.to_path_buf());
-            tri::cache::defer_job(format!("versions:{}", target.display()), move || {
-                let versions = tri::versions::read(&target).unwrap_or_default();
-                let _ = tx.send((target, versions));
-            });
+            tri::cache::defer_job(
+                format!("versions:{}", target.display()),
+                &target.clone(),
+                move || {
+                    let versions = tri::versions::read(&target).unwrap_or_default();
+                    let _ = tx.send((target, versions));
+                },
+            );
         }
         0
     }
@@ -46464,6 +46468,11 @@ mod tests {
         assert!(h.state().action_unusable(Action::FileDelete).is_none());
         h.state_mut().perform(&ctx, Action::Stars(4));
         run_until(&mut h, |app| app.folder.notes.notes(&img2).stars == 4);
+        // Les vignettes se calculent, celle de la photo ajoutée comprise (retour du
+        // 09/12/2026 : après la liste de l'index, plus rien ne se calculait).
+        run_until(&mut h, |app| {
+            app.files.len() == 4 && app.status.iter().all(|s| s.thumbnail == Avail::Ready)
+        });
     }
 
     #[test]

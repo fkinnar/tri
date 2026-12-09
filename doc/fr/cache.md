@@ -135,7 +135,11 @@ Conséquences :
   dossier ceux de ses fichiers (`forget_stamps_under`). Même chose pour les sidecars des
   logiciels de développement (`develop::stamp`, `darktable_sidecar`). Pendant le dessin
   de la grille, les relevés manquants sont **différés** (`defer_stamps`, `lookup_stamp`) :
-  faits par un fil à part, l'interface redessinée à leur arrivée (`on_stamps_read`) ; la
+  faits par un fil à part **par disque** (`disk_of` : point de montage de `/proc/mounts`
+  sous Linux, chaque partage GVFS à part, `/Volumes/<nom>` sur macOS, lettre de lecteur
+  sous Windows ; retour du 09/12/2026 : avec un seul fil, un NAS figé bloquait les relevés
+  de tous les dossiers, plus aucune vignette, même locale), l'interface redessinée à leur
+  arrivée (`on_stamps_read`) ; la
   vignette arrive une image plus tard au lieu de figer la page (encore 0,4 à 3 s à chaque
   page sur un NAS). Les lectures des sidecars de darktable (développement ou non,
   empreinte du rendu) aussi (`deferring`, `defer_job`) : un niveau de vignette calculé

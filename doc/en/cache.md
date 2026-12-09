@@ -132,7 +132,10 @@ Consequences:
   (`forget_stamps`), opening a folder those of its files (`forget_stamps_under`). The same
   goes for the sidecars of development software (`develop::stamp`, `darktable_sidecar`).
   While the grid is drawn, missing stamps are **deferred** (`defer_stamps`,
-  `lookup_stamp`): read by a separate thread, the interface redrawn when they arrive
+  `lookup_stamp`): read by a separate thread **per disk** (`disk_of`: mount point from
+  `/proc/mounts` on Linux, each GVFS share apart, `/Volumes/<name>` on macOS, drive letter
+  on Windows; feedback of 2026-12-09: with a single thread, a hung NAS blocked the stamps
+  of every folder, no thumbnail at all, even local), the interface redrawn when they arrive
   (`on_stamps_read`); the thumbnail arrives one frame later instead of freezing the page
   (still 0.4 to 3 s per page on a NAS). The same goes for reading darktable sidecars
   (developed or not, render fingerprint: `deferring`, `defer_job`): a thumbnail level
