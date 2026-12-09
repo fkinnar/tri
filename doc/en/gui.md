@@ -393,7 +393,9 @@ system one ("cold" measurements, experiments).
   from); right of the image (feedback of 2026-11-23: below, the box was unbalanced), a
   stepped slider: 0 the image as is, 1 its average colour (the
   dominant), n the image in n colours (each pixel replaced by the closest,
-  `palette::posterize`), up to `[gui.colours_view] max` (8); optional **B&W**
+  `palette::posterize`), up to `[gui.colours_view] max` (8); **simplified box** by default (`[gui.colours_view] simple`, feedback of 2026-12-09: perceived colours were almost always off): no "Perceived colours" nor "Shadows" (unticked), masses smoothing at the strongest that keeps every colour ("Auto", not `masses_smooth_max`: a 3% sweater was swallowed) without its slider or checkbox, their shortcuts hidden (`Action::available`, `actions::set_simple_colours`), and the perceived-colours eye too, in the panel, the filter and the colour picker (searches in measured colours); full box: **"Shadows"** checkbox (trial of 2026-12-09, `[colours] shadow_space`,
+  `set_shadow_space`: colours chosen in the shadows space rather than by hue families, manual and
+  "Auto", computed images forgotten; see `palette.md`); optional **B&W**
   (`<leader> c g`, `core.colours.grey`, replacing false colours since 2026-11-24, "less
   garish": each colour as a grey by its lightness, black to white in even steps by the number
   of colours, `palette::grey_levels`, with the proportions band split in two as their legend, same height, each

@@ -864,6 +864,50 @@ perceived_side = 512
 # shirt under violet light goes with the face rather than the background). The "masses"
 # mode has its slider.
 posterize_lightness = 1.0
+# Isolated hues: share of the image above which a saturated hue, far from all the chosen
+# colours, gets one.
+#
+# Without it, a small, very colourful patch (a red hat, 5% of the image) melts into the
+# most present nearby colour. 0: never.
+distinct_share = 0.02
+# Isolated hues: hue and saturation gap (OKLab a, b) above which a colour is not rendered
+# by the nearest chosen colour.
+distinct_gap = 0.1
+# Large colours, hue families: weight of lightness against hue.
+#
+# Colours are sorted by hue family first, as the eye does (a pinkish skin goes with a red
+# hat, not with an almost grey khaki sweater); a clear hue counts 1. Not in "masses" mode
+# (a value study: lightness first).
+family_lightness = 0.5
+# Hue families: weight of saturation on top of hue.
+family_chroma = 0.5
+# Hue families: saturation beyond the greys (family_grey) where hue counts half; it counts
+# fully a little beyond. Greys have no hue.
+family_ramp = 0.02
+# Hue families: saturation under which a colour is a grey, without hue.
+#
+# 0.03 put a pale wooden table (0.028) with the greys; 0.01 let the noise of blacks come
+# before a skin.
+family_grey = 0.015
+# Hue families, "Auto": hue gap beyond which a point does not get its colour.
+#
+# Measured in the families space (a clear hue counts 1): "Auto" adds a colour while a
+# `distinct_share` part of the image is there.
+family_gap = 0.4
+# Hue families, "Auto": lightness gap beyond which a point does not get its colour.
+#
+# With lightness counting half in the families, an almost black dog (7%) stayed melted
+# into the light colours.
+family_light_gap = 0.35
+# "Auto": share of the image under which a colour is a crumb, given to the nearest one.
+#
+# The mixed pixels of an edge, in JPEG; 2% took away a 2% sweater.
+crumbs = 0.01
+# Large colours in the interface and "Auto": chosen in the shadows space.
+#
+# Trial ("Shadows" checkbox of the colours box): the computation of 2026-12-06, which
+# boosts the hues of dark areas, rather than hue families.
+shadow_space = false
 
 [index]
 # Record the palettes in the search index of all folders.
@@ -1632,6 +1676,11 @@ masses_area_per_smooth = 1.25
 masses_lightness = 1.0
 # "Masses" mode, "Auto": side of the image where the smoothing is searched (pixels).
 masses_auto_side = 400
+# Simplified colours box: no "Perceived colours" nor "Shadows", strongest smoothing.
+#
+# Both unticked, and masses smoothing at the strongest that keeps every colour ("Auto"),
+# without its slider or checkbox; their shortcuts are hidden. false: the full box.
+simple = true
 # "Auto": minimum gain of one more colour (share).
 #
 # From 1 to max colours, one more colour is kept while it reduces the gap between the image

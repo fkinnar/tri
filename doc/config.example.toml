@@ -871,6 +871,50 @@ perceived_side = 512
 # une étude de valeurs (une chemise claire sous une lumière violette va avec le visage
 # plutôt qu'avec le fond). Le mode « masses » a son curseur.
 posterize_lightness = 1.0
+# Teintes isolées : part de l'image au-delà de laquelle une teinte saturée, loin de toutes
+# les couleurs choisies, en reçoit une.
+#
+# Sans elle, une petite tache très colorée (un bonnet rouge, 5 % de l'image) se fond dans la
+# couleur voisine la plus présente. 0 : jamais.
+distinct_share = 0.02
+# Teintes isolées : écart de teinte et de saturation (a, b d'OKLab) au-delà duquel une
+# couleur n'est pas rendue par la couleur choisie la plus proche.
+distinct_gap = 0.1
+# Couleurs en grand, familles de teintes : poids de la clarté face à la teinte.
+#
+# Les couleurs se rangent d'abord par famille de teinte, comme l'œil (une peau rosée va
+# avec un bonnet rouge, pas avec un pull kaki presque gris) ; une teinte franche compte 1.
+# Pas en mode « masses » (étude de valeurs : la clarté d'abord).
+family_lightness = 0.5
+# Familles de teintes : poids de la saturation en plus de la teinte.
+family_chroma = 0.5
+# Familles de teintes : saturation au-delà des gris (family_grey) où la teinte compte à
+# moitié ; elle compte pleinement un peu au-delà. Les gris n'ont pas de teinte.
+family_ramp = 0.02
+# Familles de teintes : saturation sous laquelle une couleur est un gris, sans teinte.
+#
+# 0,03 rangeait une table de bois pâle (0,028) avec les gris ; 0,01 laissait le bruit des
+# noirs passer devant une peau.
+family_grey = 0.015
+# Familles de teintes, « Auto » : écart de teinte au-delà duquel un point n'a pas sa couleur.
+#
+# Mesuré dans l'espace des familles (une teinte franche compte 1) : « Auto » ajoute une
+# couleur tant qu'une part `distinct_share` de l'image en est là.
+family_gap = 0.4
+# Familles de teintes, « Auto » : écart de clarté au-delà duquel un point n'a pas sa couleur.
+#
+# La clarté ne comptant qu'à moitié dans les familles, un chien presque noir (7 %) restait
+# fondu dans les clairs.
+family_light_gap = 0.35
+# « Auto » : part de l'image sous laquelle une couleur est une miette, rendue à la plus proche.
+#
+# Les pixels mêlés d'un bord, en JPEG ; 2 % emportait un pull de 2 %.
+crumbs = 0.01
+# Couleurs en grand de l'interface et « Auto » : choisies dans l'espace des ombres.
+#
+# Essai (case « Ombres » de la boîte des couleurs) : le calcul du 06/12/2026, qui amplifie
+# les teintes des zones sombres, plutôt que les familles de teintes.
+shadow_space = false
 
 [index]
 # Noter les palettes dans l'index de recherche de tous les dossiers.
@@ -1654,6 +1698,11 @@ masses_area_per_smooth = 1.25
 masses_lightness = 1.0
 # Mode « masses », « Auto » : côté de l'image où le lissage est cherché (pixels).
 masses_auto_side = 400
+# Boîte des couleurs simplifiée : sans « Couleurs perçues » ni « Ombres », lissage au plus fort.
+#
+# Décochées, et le lissage des masses au plus fort qui garde toutes les couleurs (« Auto »),
+# sans son curseur ni sa case ; leurs raccourcis sont cachés. false : la boîte complète.
+simple = true
 # « Auto » : gain minimal d'une couleur de plus (part).
 #
 # De 1 à max couleurs, une couleur de plus est gardée tant qu'elle réduit l'écart entre

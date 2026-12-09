@@ -1161,6 +1161,19 @@ impl Action {
         if self.tool().is_some_and(removed) {
             return false;
         }
+        // Boîte des couleurs simplifiée (`[gui.colours_view] simple`, retour du
+        // 09/12/2026) : ses réglages absents n'ont pas de raccourci.
+        if simple_colours()
+            && matches!(
+                self,
+                Action::ColoursPerceived
+                    | Action::ColoursMassesAuto
+                    | Action::ColoursSmoothMore
+                    | Action::ColoursSmoothLess
+            )
+        {
+            return false;
+        }
         match self {
             Action::Send(_) => self.sender().is_some_and(|s| s.available()),
             _ => true,
@@ -2193,6 +2206,19 @@ pub fn set_removed_tools(analyses: &tri::scheduler::Analyses) {
         .filter(|(_, t)| !t.mode(analyses).is_on())
         .fold(0u8, |bits, (i, _)| bits | 1 << i);
     REMOVED.with(|r| r.set(bits));
+}
+
+thread_local! {
+    static SIMPLE_COLOURS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Boîte des couleurs simplifiée ou non (réglages appliqués) : [`Action::available`].
+pub fn set_simple_colours(on: bool) {
+    SIMPLE_COLOURS.with(|s| s.set(on));
+}
+
+fn simple_colours() -> bool {
+    SIMPLE_COLOURS.with(std::cell::Cell::get)
 }
 
 /// Vrai si `tool` est retiré dans les réglages.

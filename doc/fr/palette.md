@@ -24,11 +24,55 @@ voir [colour.md](colour.md)) ; OKLab est calculé depuis la lumière linéaire.
 
 1. Une grille d'au plus `side × side` points est lue dans l'image (96 × 96 par défaut) :
    la palette ne dépend pas des détails.
-2. **k-moyennes** à `colors` centres (6), `iterations` passes (12). Départ **sans
+2. **k-moyennes par familles de teintes** (`to_family`, comme la vue en grand, retour du
+   09/12/2026 : le panneau et les recherches gardaient l'ancien calcul ; version 5 du
+   calcul, réglages des familles dans la clé du cache), départs de `cluster_best_halves`,
+   les couleurs moyennes de leurs points ; miettes sous `crumbs`. Avant : 2. **k-moyennes** à `colors` centres (6), `iterations` passes (12). Départ **sans
    hasard** (même image, même palette, d'un lancement à l'autre) : le point le plus
    proche de la moyenne, puis chaque fois le point situé au milieu, en cumul, des
    distances au carré aux centres déjà pris (une version déterministe de
    k-moyennes++).
+   **Teintes isolées** (`keep_distinct_hues`, retour du 09/12/2026) : les k-moyennes
+   comptent des surfaces ; un bonnet rouge (5 % de l'image) coûtait moins fondu dans le
+   brun des ombres que deux tons de pull confondus, et disparaissait. Tant que des points
+   saturés (chroma d'au moins `mono_toned_chroma`), d'une même teinte, à plus de
+   `distinct_gap` (0,1 en a, b) de leur couleur et pesant au moins `distinct_share` (2 %)
+   de l'image restent, ils prennent la place de la couleur la moins coûteuse à retirer,
+   puis les k-moyennes reprennent. Vaut aussi pour la vue en grand, « Auto » et les
+   couleurs perçues ; sans teinte isolée, rien ne change (vérifié sur 64 photos variées).
+   « Auto » ne s'arrête pas tant qu'une teinte isolée n'a pas sa couleur (`auto_count` :
+   le gain d'un bonnet de 5 % sur l'erreur restait sous le seuil).
+
+**Familles de teintes** (`to_family`, vue en couleurs, retour du 09/12/2026) : une peau
+rosée, de la teinte du bonnet mais claire et peu saturée, allait avec le pull kaki, plus
+proche en OKLab ; l'œil la range avec le rouge. Les k-moyennes de la vue en couleurs se
+font donc dans un espace où la **teinte** compte d'abord : pleine dès que la couleur sort
+des gris (chroma au-delà de `family_grey`, 0,015, rampe `family_ramp`), plus `family_chroma`
+fois le chroma, la clarté comptée `family_lightness` fois (0,5) ; les gris n'y ont pas de
+teinte (leur bruit ne les sépare plus). Sur le portrait : 2 couleurs, violet et kaki ; 3,
+plus le rouge (bonnet et peau) ; 4, la peau à part ; 5, le noir. Les couleurs rendues sont
+la moyenne OKLab des points de chacune. Départ supplémentaire par moitiés le long de l'axe
+principal (`halves_centres`) : celui par le point le plus éloigné prenait un pixel isolé.
+Dans l'interface, la vue en grand (manuel et « Auto », `posterize_shaded`) et « Masses »
+passent aussi par les familles ; « Auto » y mesure son erreur (`auto_count`). La case
+**« Ombres »** de la boîte (`shadow_space`, essai du 09/12/2026) revient à l'espace des
+ombres du 06/12/2026 (`to_shade`), pour comparer. « Masses » à clarté renforcée
+(`masses_lightness` > 1) est une étude de valeurs : espace des ombres, sans réservation de
+teinte.
+Les **couleurs perçues** de la vue en grand (`posterize_perceived`) passent aussi par les
+familles (k-moyennes pondérées par la saillance, départ par moitiés en plus).
+« Auto » retire ensuite ses miettes (`drop_crumbs`) : une couleur sous `crumbs` (les
+pixels mêlés d'un bord, en JPEG) rend ses pixels à la couleur gardée la plus proche ; le
+rattachement des pixels ambigus (`settle_ambiguous`) ne sert plus que dans l'espace des
+ombres (par familles, il rendait la peau au kaki).
+Les gris s'arrêtent à `family_grey` (0,015, retour du 09/12/2026 : à 0,03, une table de
+bois pâle, 0,028, passait pour grise et « Auto » ne voyait qu'une couleur sur une photo
+pâle ; à 0,01, le bruit des noirs repassait devant la peau). En familles, « Auto » ajoute
+une couleur tant qu'une part `distinct_share` des points a une teinte à plus de
+`family_gap` (0,4, espace des familles) de celle de sa couleur, ou une clarté à plus de `family_light_gap` (0,35, OKLab ; retour du 09/12/2026 : un chien
+presque noir, 7 %, restait fondu dans les clairs ; à 0,3, les rayures d'un pull ajoutaient
+des couleurs) de la sienne (`unrendered_share`) ; ses miettes sont sous
+`crumbs` (1 % : à 2 %, un pull de 2 % disparaissait).
 3. Les couleurs plus proches que `merge` (0,03, à peine distinguables côte à côte) sont
    fusionnées ; celles sous `min_share` (2 %) sont retirées, les parts recalculées.
 

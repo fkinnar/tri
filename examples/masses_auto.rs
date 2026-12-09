@@ -255,7 +255,7 @@ fn main() -> AnyResult<()> {
     if args.iter().any(|a| a == "--auto") {
         let settings = PaletteSettings::default();
         let (post, sw) = palette::auto_colours(&image, k, &settings, 0.4, 0.38, 200);
-        let (post, sw) = palette::settle_ambiguous(&image, &post, &sw, 0.5);
+        let (post, sw) = palette::settle_ambiguous(&image, &post, &sw, 0.5, &settings);
         let started = std::time::Instant::now();
         let smooth = palette::auto_smooth(&post, &sw, 0.02, 1.25, 400, 8);
         let took = started.elapsed();
@@ -299,7 +299,7 @@ fn main() -> AnyResult<()> {
         // Comme dans l'interface : fusion sur la réduction, puis les masses.
         let (merged_image, merged) = palette::merge_colours(&posterized, &raw_swatches, radius);
         let (merged_image, merged) = match settle {
-            Some(r) => palette::settle_ambiguous(&image, &merged_image, &merged, r),
+            Some(r) => palette::settle_ambiguous(&image, &merged_image, &merged, r, &settings),
             None => (merged_image, merged),
         };
         let (out, merged) = palette::masses(&merged_image, &merged, AREA, SMOOTH);

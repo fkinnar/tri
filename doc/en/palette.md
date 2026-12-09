@@ -23,10 +23,53 @@ Images come in tri's working space (Rec.2020 primaries, sRGB curve, see
 
 1. A grid of at most `side × side` points is read from the image (96 × 96 by default):
    the palette does not depend on details.
-2. **k-means** with `colors` centres (6), `iterations` passes (12). Started **without
+2. **k-means by hue family** (`to_family`, like the large view, feedback of 2026-12-09:
+   the panel and searches kept the old computation; computation version 5, family
+   settings in the cache key), starts from `cluster_best_halves`, each colour the mean of
+   its points; crumbs under `crumbs`. Before: 2. **k-means** with `colors` centres (6), `iterations` passes (12). Started **without
    randomness** (same image, same palette, from one run to the next): the point nearest
    the mean, then each time the point halfway, cumulatively, through the squared
    distances to the centres already taken (a deterministic k-means++).
+   **Isolated hues** (`keep_distinct_hues`, feedback of 2026-12-09): k-means counts
+   areas; a red hat (5 % of the image) cost less melted into the brown of the shadows than
+   two sweater tones merged, and vanished. While saturated points (chroma at least
+   `mono_toned_chroma`) of one hue, more than `distinct_gap` (0.1 in a, b) from their
+   colour and weighing at least `distinct_share` (2 %) of the image remain, they take the
+   place of the colour cheapest to remove, then k-means runs again. Also applies to the
+   large view, "Auto" and perceived colours; without an isolated hue nothing changes
+   (checked on 64 varied photos).
+   "Auto" does not stop while an isolated hue has no colour (`auto_count`: a 5 % hat's
+   gain on the error stayed under the threshold).
+
+**Hue families** (`to_family`, colours view, feedback of 2026-12-09): a pinkish skin, of
+the hat's hue but light and barely saturated, went with the khaki sweater, closer in
+OKLab; the eye sorts it with the red. The colours view's k-means therefore run in a space
+where **hue** counts first: full as soon as the colour leaves the greys (chroma beyond
+`family_grey`, 0.015, ramp `family_ramp`), plus `family_chroma` times the chroma, lightness
+counted `family_lightness` times (0.5); greys have no hue there (their noise no longer
+splits them). On the portrait: 2 colours, violet and khaki; 3, plus red (hat and skin); 4,
+the skin apart; 5, black. Rendered colours are the OKLab mean of each one's points. An
+extra start by halves along the principal axis (`halves_centres`): the farthest-point
+start took an isolated pixel. In the interface, the large view (manual and "Auto",
+`posterize_shaded`) and "Masses" also go through the families; "Auto" measures its error
+there (`auto_count`). The box's **"Shadows"** checkbox (`shadow_space`, trial of
+2026-12-09) goes back to the shadows space of 2026-12-06 (`to_shade`), to compare.
+"Masses" with raised lightness (`masses_lightness` > 1) is a value study: shadows space,
+without hue reservation.
+The large view's **perceived colours** (`posterize_perceived`) also go through the
+families (k-means weighted by salience, plus the start by halves).
+"Auto" then drops its crumbs (`drop_crumbs`): a colour under `crumbs` (the mixed pixels
+of an edge, in JPEG) gives its pixels to the nearest kept colour; settling ambiguous
+pixels (`settle_ambiguous`) only serves in the shadows space (with families, it gave the
+skin back to khaki).
+Greys stop at `family_grey` (0.015, feedback of 2026-12-09: at 0.03 a pale wooden table,
+0.028, passed for grey and "Auto" saw one colour on a pale photo; at 0.01 the noise of
+blacks came before the skin again). With families, "Auto" adds a colour while a
+`distinct_share` part of the points has a hue more than `family_gap` (0.4, families
+space) from its colour's, or a lightness more than `family_light_gap` (0.35, OKLab; feedback of 2026-12-09: an
+almost black dog, 7%, stayed melted into the light colours; at 0.3, a sweater's stripes
+added colours) from its colour's (`unrendered_share`); its crumbs are under `crumbs` (1%: at 2%, a 2% sweater
+vanished).
 3. Colours closer than `merge` (0.03, barely distinguishable side by side) are merged;
    those under `min_share` (2 %) are removed, shares computed again.
 

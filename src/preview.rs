@@ -213,6 +213,7 @@ pub fn params(level: Level, settings: &Settings) -> String {
             let p = &settings.palette;
             format!(
                 "r{RULES_VERSION};v{};colors={};side={};it={};merge={};min={};\
+                 family={},{},{},{},{};\
                  perceived={},{},{},{},{},{},{};from={}",
                 crate::palette::VERSION,
                 p.colors,
@@ -220,6 +221,11 @@ pub fn params(level: Level, settings: &Settings) -> String {
                 p.iterations,
                 p.merge,
                 p.min_share,
+                p.family_lightness,
+                p.family_chroma,
+                p.family_ramp,
+                p.family_grey,
+                p.crumbs,
                 p.perceived_adaptation,
                 p.perceived_surround,
                 p.perceived_salience,

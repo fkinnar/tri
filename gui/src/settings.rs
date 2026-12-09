@@ -1206,6 +1206,10 @@ pub struct PaletteViewSettings {
     pub masses_lightness: f32,
     /// Mode « masses », « Auto » : côté de l'image où le lissage est cherché (pixels).
     pub masses_auto_side: u32,
+    /// Boîte des couleurs simplifiée (retour du 09/12/2026) : sans « Couleurs perçues » ni
+    /// « Ombres » (décochées), le lissage des masses au plus fort qui garde toutes les
+    /// couleurs (« Auto »), sans son curseur ni sa case.
+    pub simple: bool,
     /// « Auto » : une couleur de plus est gardée tant qu'elle réduit l'écart entre l'image
     /// et sa réduction d'au moins cette part (`palette::auto_count`).
     pub auto_gain: f32,
@@ -1232,6 +1236,7 @@ impl Default for PaletteViewSettings {
             masses_area_per_smooth: 1.25,
             masses_lightness: 1.0,
             masses_auto_side: 400,
+            simple: true,
             auto_gain: 0.4,
             auto_soft: 0.38,
             auto_side: 200,

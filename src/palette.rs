@@ -27,7 +27,7 @@ use crate::bitmap::Bitmap;
 use crate::colour;
 
 /// Version du calcul (dans la clé du cache : la changer recalcule tout).
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 5;
 
 /// Source d'une palette (décision de l'utilisateur, 21/11/2026) : trois usages, une
 /// palette par image et par source dans le cache.
@@ -233,6 +233,39 @@ pub struct PaletteSettings {
     /// Couleurs perçues : grand côté (pixels) de l'image d'où la palette perçue du cache
     /// est tirée (réduite d'abord : le calcul porte sur chaque pixel).
     pub perceived_side: u32,
+    /// Teintes isolées : part de l'image (0 à 1) au-delà de laquelle une teinte saturée,
+    /// loin de toutes les couleurs choisies, en reçoit une (retour du 09/12/2026 : un
+    /// bonnet rouge, 5 % de l'image, fondu dans le brun des ombres). 0 : jamais.
+    pub distinct_share: f32,
+    /// Teintes isolées : écart de teinte et de saturation (a, b d'OKLab) au-delà duquel une
+    /// couleur n'est pas rendue par la couleur choisie la plus proche.
+    pub distinct_gap: f32,
+    /// Vue par palette, familles de teintes ([`to_family`]) : poids de la clarté face à la
+    /// teinte (une teinte franche compte 1).
+    pub family_lightness: f32,
+    /// Familles de teintes : poids du chroma (saturation) en plus de la teinte.
+    pub family_chroma: f32,
+    /// Familles de teintes : chroma au-delà des gris (`family_grey`) à partir duquel la
+    /// teinte compte à moitié (elle compte pleinement un peu au-delà).
+    pub family_ramp: f32,
+    /// Familles de teintes : chroma sous lequel une couleur est un gris, sans teinte (retour
+    /// du 09/12/2026 : à 0,03, une table de bois pâle, 0,028, passait pour grise ; à 0,01,
+    /// le bruit des noirs repassait devant la peau).
+    pub family_grey: f32,
+    /// Familles de teintes, « Auto » : écart de teinte (dans l'espace des familles, une
+    /// teinte franche comptant 1) au-delà duquel un point n'est pas rendu par sa couleur.
+    pub family_gap: f32,
+    /// Familles de teintes, « Auto » : écart de clarté (L d'OKLab) au-delà duquel un point
+    /// n'est pas rendu par sa couleur (retour du 09/12/2026 : un chien presque noir, 7 %,
+    /// la clarté ne comptant qu'à moitié, restait fondu dans les clairs).
+    pub family_light_gap: f32,
+    /// « Auto » : part de l'image sous laquelle une couleur est une miette, rendue à la
+    /// plus proche (retour du 09/12/2026 : à 2 %, un pull de 2 % disparaissait).
+    pub crumbs: f32,
+    /// Vue en grand de l'interface ([`posterize_shaded`]) et « Auto » : couleurs choisies
+    /// dans l'espace des ombres ([`to_shade`], le calcul du 06/12/2026) plutôt que par
+    /// familles de teintes. Essai (retour du 09/12/2026), case « Ombres » de la boîte.
+    pub shadow_space: bool,
 }
 
 impl Default for PaletteSettings {
@@ -267,6 +300,16 @@ impl Default for PaletteSettings {
             perceived_saturation_falloff: 0.5,
             perceived_side: 512,
             posterize_lightness: 1.0,
+            distinct_share: 0.02,
+            distinct_gap: 0.1,
+            family_lightness: 0.5,
+            family_chroma: 0.5,
+            family_ramp: 0.02,
+            family_grey: 0.015,
+            family_gap: 0.4,
+            family_light_gap: 0.35,
+            crumbs: 0.01,
+            shadow_space: false,
         }
     }
 }
@@ -693,7 +736,16 @@ pub fn extract(bitmap: &Bitmap, settings: &PaletteSettings) -> Palette {
     if samples.is_empty() {
         return Palette::default();
     }
-    let (centres, counts) = cluster(&samples, k, settings.iterations);
+    // Par familles de teintes, comme la vue en grand (retour du 09/12/2026 : le panneau et
+    // les recherches gardaient l'ancien calcul ; un pull mauve sourd parmi des gris n'y
+    // était pas).
+    let fam: Vec<[f32; 3]> = samples.iter().map(|&p| to_family(p, settings)).collect();
+    let scaled = cluster_best_halves(&fam, k, settings.iterations);
+    let centres = member_means(&fam, &scaled, &samples, None);
+    let mut counts = vec![0usize; scaled.len()];
+    for p in &fam {
+        counts[nearest(&scaled, *p)] += 1;
+    }
     let total = samples.len() as f32;
     let mut swatches: Vec<Swatch> = centres
         .into_iter()
@@ -705,7 +757,8 @@ pub fn extract(bitmap: &Bitmap, settings: &PaletteSettings) -> Palette {
         })
         .collect();
     merge_close(&mut swatches, settings.merge);
-    swatches.retain(|s| s.share >= settings.min_share);
+    // Les miettes comme en « Auto » (`crumbs`).
+    swatches.retain(|s| s.share >= settings.crumbs);
     let kept: f32 = swatches.iter().map(|s| s.share).sum();
     if kept > 0.0 {
         for s in &mut swatches {
@@ -988,12 +1041,6 @@ pub fn srgb_to_oklab(rgb: [u8; 3]) -> [f32; 3] {
     linear_srgb_to_oklab(rgb.map(|c| decode_srgb(f32::from(c) / 255.0)))
 }
 
-/// K-moyennes déterministes sur `samples` (OKLab) : `k` centres au plus, et le nombre de
-/// points de chacun.
-fn cluster(samples: &[[f32; 3]], k: usize, iterations: u32) -> (Vec<[f32; 3]>, Vec<usize>) {
-    cluster_weighted(samples, None, k, iterations)
-}
-
 /// [`cluster`], chaque point pesant `weights[i]` dans le calcul des centres (`None` : 1).
 fn cluster_weighted(
     samples: &[[f32; 3]],
@@ -1086,6 +1133,91 @@ fn split_centres(samples: &[[f32; 3]], k: usize, iterations: u32) -> Vec<[f32; 3
     centres
 }
 
+/// [`cluster_best`] avec un troisième départ, par moitiés ([`halves_centres`]), le meilleur
+/// des trois gardé : pour les familles de teintes ([`to_family`], retour du 09/12/2026 : le
+/// départ par le point le plus éloigné prenait un pixel isolé, et les gris restaient
+/// ensemble).
+fn cluster_best_halves(samples: &[[f32; 3]], k: usize, iterations: u32) -> Vec<[f32; 3]> {
+    let cost = |centres: &[[f32; 3]]| -> f64 {
+        samples
+            .iter()
+            .map(|p| f64::from(oklab_distance(*p, centres[nearest(centres, *p)]).powi(2)))
+            .sum()
+    };
+    let best = cluster_best(samples, None, k, iterations);
+    let halves = halves_centres(samples, k, iterations);
+    if halves.len() == k && cost(&halves) < cost(&best) {
+        halves
+    } else {
+        best
+    }
+}
+
+/// Départ par moitiés : un centre (la moyenne), puis tant qu'il en manque, le groupe qui
+/// coûte le plus est coupé en deux le long de son axe principal (les moyennes de ses deux
+/// moitiés), et les k-moyennes reprennent.
+fn halves_centres(samples: &[[f32; 3]], k: usize, iterations: u32) -> Vec<[f32; 3]> {
+    let mean_of = |idx: &[usize]| -> [f32; 3] {
+        let n = idx.len().max(1) as f32;
+        idx.iter().fold([0.0f32; 3], |m, &i| {
+            let p = samples[i];
+            [m[0] + p[0] / n, m[1] + p[1] / n, m[2] + p[2] / n]
+        })
+    };
+    if samples.is_empty() {
+        return Vec::new();
+    }
+    let all: Vec<usize> = (0..samples.len()).collect();
+    let mut centres = vec![mean_of(&all)];
+    while centres.len() < k {
+        let members: Vec<usize> = samples.iter().map(|p| nearest(&centres, *p)).collect();
+        let mut cost = vec![0.0f64; centres.len()];
+        for (&m, p) in members.iter().zip(samples) {
+            cost[m] += f64::from(oklab_distance(*p, centres[m]).powi(2));
+        }
+        let worst = (0..centres.len())
+            .max_by(|&a, &b| cost[a].total_cmp(&cost[b]))
+            .unwrap_or(0);
+        let group: Vec<usize> = (0..samples.len())
+            .filter(|&i| members[i] == worst)
+            .collect();
+        let m = mean_of(&group);
+        // Axe principal (itérations de puissance sur la covariance, départ fixe).
+        let mut cov = [[0.0f64; 3]; 3];
+        for &i in &group {
+            let d: [f64; 3] = std::array::from_fn(|c| f64::from(samples[i][c] - m[c]));
+            for (r, row) in cov.iter_mut().enumerate() {
+                for (c, v) in row.iter_mut().enumerate() {
+                    *v += d[r] * d[c];
+                }
+            }
+        }
+        let mut axis = [1.0f64, 0.7, 0.4];
+        for _ in 0..30 {
+            let next: [f64; 3] = std::array::from_fn(|r| (0..3).map(|c| cov[r][c] * axis[c]).sum());
+            let norm = next.iter().map(|v| v * v).sum::<f64>().sqrt();
+            if norm <= 1e-12 {
+                break;
+            }
+            axis = next.map(|v| v / norm);
+        }
+        let side = |i: usize| -> bool {
+            (0..3)
+                .map(|c| f64::from(samples[i][c] - m[c]) * axis[c])
+                .sum::<f64>()
+                > 0.0
+        };
+        let (a, b): (Vec<usize>, Vec<usize>) = group.iter().partition(|&&i| side(i));
+        if a.is_empty() || b.is_empty() {
+            break;
+        }
+        centres[worst] = mean_of(&b);
+        centres.push(mean_of(&a));
+        centres = cluster_from(samples, None, centres, iterations).0;
+    }
+    centres
+}
+
 /// Centres de départ éloignés : le point le plus sombre, puis à chaque fois le point le
 /// plus loin des centres déjà pris (sans hasard).
 fn spread_centres(samples: &[[f32; 3]], k: usize) -> Vec<[f32; 3]> {
@@ -1115,6 +1247,182 @@ fn spread_centres(samples: &[[f32; 3]], k: usize) -> Vec<[f32; 3]> {
         }
     }
     centres
+}
+
+/// Les centres et le nombre de points de chacun.
+fn cluster_counts(samples: &[[f32; 3]], centres: Vec<[f32; 3]>) -> (Vec<[f32; 3]>, Vec<usize>) {
+    let mut counts = vec![0usize; centres.len()];
+    for p in samples {
+        counts[nearest(&centres, *p)] += 1;
+    }
+    (centres, counts)
+}
+
+/// Teintes isolées gardées (retour du 09/12/2026) : les k-moyennes comptent des surfaces ;
+/// un bonnet rouge (5 % de l'image) coûtait moins fondu dans le brun des ombres que deux
+/// tons de pull confondus, et disparaissait sous 6 couleurs, alors que l'œil le retient.
+/// Tant que des points saturés (chroma d'au moins `mono_toned_chroma`), d'une même teinte,
+/// à plus de `distinct_gap` (a, b) de leur couleur et pesant au moins `distinct_share` de
+/// l'image restent, ils prennent la place de la couleur la moins coûteuse à retirer (ses
+/// points rejoignant leur deuxième couleur), puis les k-moyennes reprennent. `flat` : chaque
+/// point en OKLab (teinte et chroma mesurés là, une couleur étant la moyenne de ses
+/// points) ; sans teinte isolée, `centres` est rendu tel quel.
+fn keep_distinct_hues(
+    samples: &[[f32; 3]],
+    weights: Option<&[f32]>,
+    mut centres: Vec<[f32; 3]>,
+    settings: &PaletteSettings,
+    flat: &[[f32; 3]],
+) -> Vec<[f32; 3]> {
+    let k = centres.len();
+    if k < 2 || samples.is_empty() || settings.distinct_share <= 0.0 {
+        return centres;
+    }
+    let weight = |i: usize| weights.map_or(1.0, |w| w[i]);
+    let total: f32 = (0..samples.len()).map(weight).sum();
+    if total <= 0.0 {
+        return centres;
+    }
+    let gap = settings.distinct_gap;
+    let ab = |p: [f32; 3], q: [f32; 3]| ((p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt();
+    let mut kept: Vec<usize> = Vec::new();
+    for _ in 1..k {
+        let members: Vec<usize> = samples.iter().map(|p| nearest(&centres, *p)).collect();
+        let plain_centres = member_means(samples, &centres, flat, weights);
+        let orphans = isolated(flat, &plain_centres, &members, settings);
+        let share = |set: &[usize]| set.iter().map(|&i| weight(i)).sum::<f32>() / total;
+        if share(&orphans) < settings.distinct_share {
+            break;
+        }
+        // La teinte la plus fournie parmi eux (sur 400 points au plus), et ses voisins.
+        let stride = (orphans.len() / 400).max(1);
+        let Some(&seed) = orphans.iter().step_by(stride).max_by_key(|&&i| {
+            orphans
+                .iter()
+                .filter(|&&j| ab(flat[i], flat[j]) < gap / 2.0)
+                .count()
+        }) else {
+            break;
+        };
+        let group: Vec<usize> = orphans
+            .iter()
+            .copied()
+            .filter(|&j| ab(flat[seed], flat[j]) < gap / 2.0)
+            .collect();
+        if share(&group) < settings.distinct_share {
+            break;
+        }
+        let gw: f32 = group.iter().map(|&i| weight(i)).sum();
+        let mut mean = [0.0f32; 3];
+        for &i in &group {
+            for (c, m) in mean.iter_mut().enumerate() {
+                *m += samples[i][c] * weight(i) / gw;
+            }
+        }
+        // La couleur la moins coûteuse à retirer, hors celles déjà gardées ainsi.
+        let mut cost = vec![0.0f64; k];
+        for (i, (&m, p)) in members.iter().zip(samples).enumerate() {
+            let second = centres
+                .iter()
+                .enumerate()
+                .filter(|&(j, _)| j != m)
+                .map(|(_, c)| oklab_distance(*p, *c).powi(2))
+                .fold(f32::INFINITY, f32::min);
+            cost[m] += f64::from(weight(i) * (second - oklab_distance(*p, centres[m]).powi(2)));
+        }
+        let Some(drop) = (0..k)
+            .filter(|j| !kept.contains(j))
+            .min_by(|&a, &b| cost[a].total_cmp(&cost[b]))
+        else {
+            break;
+        };
+        let mut next = centres.clone();
+        next[drop] = mean;
+        let next = cluster_from(samples, weights, next, settings.iterations).0;
+        // Gardé seulement si moins de points restent sans leur teinte (sinon, la couleur
+        // retirée était elle-même une teinte à part : on garde la répartition d'avant).
+        let members: Vec<usize> = samples.iter().map(|p| nearest(&next, *p)).collect();
+        let plain_next = member_means(samples, &next, flat, weights);
+        if share(&isolated(flat, &plain_next, &members, settings)) >= share(&orphans) {
+            break;
+        }
+        centres = next;
+        kept.push(drop);
+    }
+    centres
+}
+
+/// Couleur (OKLab, d'après `flat`) de chaque centre : la moyenne de ses points (`samples`,
+/// espace du calcul), pondérée ; un centre sans point prend celle du point le plus proche.
+fn member_means(
+    samples: &[[f32; 3]],
+    centres: &[[f32; 3]],
+    flat: &[[f32; 3]],
+    weights: Option<&[f32]>,
+) -> Vec<[f32; 3]> {
+    let mut sums = vec![[0.0f64; 4]; centres.len()];
+    for (i, p) in samples.iter().enumerate() {
+        let w = f64::from(weights.map_or(1.0, |w| w[i]));
+        let s = &mut sums[nearest(centres, *p)];
+        for c in 0..3 {
+            s[c] += w * f64::from(flat[i][c]);
+        }
+        s[3] += w;
+    }
+    sums.iter()
+        .zip(centres)
+        .map(|(s, c)| {
+            if s[3] > 0.0 {
+                [
+                    (s[0] / s[3]) as f32,
+                    (s[1] / s[3]) as f32,
+                    (s[2] / s[3]) as f32,
+                ]
+            } else {
+                let i = (0..samples.len())
+                    .min_by(|&a, &b| {
+                        oklab_distance(samples[a], *c).total_cmp(&oklab_distance(samples[b], *c))
+                    })
+                    .unwrap_or(0);
+                flat.get(i).copied().unwrap_or(*c)
+            }
+        })
+        .collect()
+}
+
+/// Espace des **familles de teintes** de la vue par palette (retour du 09/12/2026 : une
+/// peau rosée allait avec le pull kaki, plus proche en clarté et en saturation, quand
+/// l'œil la range avec le bonnet rouge, de même teinte) : la teinte d'abord, pleine dès
+/// que la couleur sort des gris (chroma au-delà de `family_grey`, rampe `family_ramp`),
+/// plus `family_chroma` fois le chroma ; la clarté comptée `family_lightness` fois. Les
+/// gris n'ont plus de teinte (leur bruit ne les sépare pas).
+fn to_family(p: [f32; 3], settings: &PaletteSettings) -> [f32; 3] {
+    let l = settings.family_lightness * p[0];
+    let c = p[1].hypot(p[2]);
+    if c <= 1e-6 {
+        return [l, 0.0, 0.0];
+    }
+    let over = (c - settings.family_grey).max(0.0);
+    let r = over / (over + settings.family_ramp.max(1e-6)) + settings.family_chroma * c;
+    [l, r * p[1] / c, r * p[2] / c]
+}
+
+/// Les points (OKLab) saturés, à plus de `distinct_gap` en teinte et saturation (a, b) de
+/// leur couleur (`members[i]` dans `centres`, OKLab) : une teinte que la palette ne rend
+/// pas ([`keep_distinct_hues`]).
+fn isolated(
+    points: &[[f32; 3]],
+    centres: &[[f32; 3]],
+    members: &[usize],
+    settings: &PaletteSettings,
+) -> Vec<usize> {
+    (0..points.len())
+        .filter(|&i| {
+            let (p, c) = (points[i], centres[members[i]]);
+            p[1].hypot(p[2]) >= settings.mono_toned_chroma
+                && (p[1] - c[1]).hypot(p[2] - c[2]) >= settings.distinct_gap
+        })
+        .collect()
 }
 
 /// Les k-moyennes à partir de `centres`.
@@ -1199,7 +1507,30 @@ pub fn posterize_shaded(
     k: usize,
     settings: &PaletteSettings,
 ) -> (Bitmap, Vec<Swatch>) {
-    posterize_in(bitmap, k, settings, true)
+    posterize_in(bitmap, k, settings, uses_shade(settings))
+}
+
+/// Vrai si la vue en grand et « Auto » choisissent leurs couleurs dans l'espace des ombres
+/// : demandé (`shadow_space`), ou la clarté renforcée (« Masses », une étude de valeurs) ;
+/// sinon par familles de teintes ([`to_family`], retour du 09/12/2026).
+fn uses_shade(settings: &PaletteSettings) -> bool {
+    settings.shadow_space || (settings.posterize_lightness - 1.0).abs() >= 1e-3
+}
+
+/// Un point OKLab dans l'espace où la vue en grand choisit ses couleurs ([`uses_shade`]) :
+/// les retouches qui suivent ([`merge_soft`], [`settle_ambiguous`]) jugent là aussi (retour
+/// du 09/12/2026 : jugée dans les ombres, la peau choisie par familles revenait au kaki).
+fn view_space(p: [f32; 3], settings: &PaletteSettings) -> [f32; 3] {
+    if uses_shade(settings) {
+        to_shade(p)
+    } else {
+        to_family(p, settings)
+    }
+}
+
+/// Écart de deux couleurs (OKLab) dans l'espace de la vue en grand ([`view_space`]).
+fn view_distance(x: [f32; 3], y: [f32; 3], settings: &PaletteSettings) -> f32 {
+    oklab_distance(view_space(x, settings), view_space(y, settings))
 }
 
 /// OKLab vers l'espace de [`shade_distance`] (`a`, `b` rapportés à la clarté), et retour.
@@ -1220,8 +1551,18 @@ fn posterize_in(
     settings: &PaletteSettings,
     shade: bool,
 ) -> (Bitmap, Vec<Swatch>) {
-    let space = |p: [f32; 3]| if shade { to_shade(p) } else { p };
-    let unspace = |p: [f32; 3]| if shade { from_shade(p) } else { p };
+    // « Auto » : l'espace des ombres ; la vue en couleurs : celui des familles de teintes
+    // ([`to_family`]) ; « Masses » (la clarté pesant plus, une étude de valeurs) : OKLab.
+    let family = !shade && (settings.posterize_lightness - 1.0).abs() < 1e-3;
+    let space = |p: [f32; 3]| {
+        if shade {
+            to_shade(p)
+        } else if family {
+            to_family(p, settings)
+        } else {
+            p
+        }
+    };
     let (w, h) = (bitmap.width, bitmap.height);
     let n = (w * h) as usize;
     let samples = sample(bitmap, settings.side.max(1));
@@ -1229,22 +1570,46 @@ fn posterize_in(
         return (bitmap.clone(), Vec::new());
     }
     // Clarté comptée `posterize_lightness` fois face à la teinte (k-moyennes et choix de
-    // la couleur de chaque pixel ; les couleurs rendues restent les vraies).
+    // la couleur de chaque pixel ; les couleurs rendues restent les vraies : la moyenne
+    // des points de chacune).
     let (up, down) = lightness_scale(settings);
-    let scaled = if k <= 1 {
-        let m = samples.len() as f32;
-        vec![up.apply(space(samples.iter().fold([0.0f32; 3], |a, p| {
+    let mean = |points: &[[f32; 3]]| {
+        let m = points.len() as f32;
+        points.iter().fold([0.0f32; 3], |a, p| {
             [a[0] + p[0] / m, a[1] + p[1] / m, a[2] + p[2] / m]
-        })))]
-    } else {
-        let samples: Vec<[f32; 3]> = samples.iter().map(|&p| up.apply(space(p))).collect();
-        if shade {
-            cluster_best_split(&samples, k.min(16), settings.iterations)
-        } else {
-            cluster_best(&samples, None, k.min(16), settings.iterations)
-        }
+        })
     };
-    let centres: Vec<[f32; 3]> = scaled.iter().map(|&c| unspace(down.apply(c))).collect();
+    let split = |points: &[[f32; 3]]| -> Vec<[f32; 3]> {
+        // Les familles de teintes gardent d'elles-mêmes une teinte isolée.
+        if family {
+            return cluster_best_halves(points, k.min(16), settings.iterations);
+        }
+        // « Masses » à clarté renforcée : une étude de valeurs, sans réservation de teinte
+        // (ses couleurs viennent de la répartition sans ce poids, une masse de clarté n'est
+        // pas une teinte : le rouge réservé s'y posait sur une autre masse).
+        if !shade {
+            return cluster_best(points, None, k.min(16), settings.iterations);
+        }
+        let centres = cluster_best_split(points, k.min(16), settings.iterations);
+        keep_distinct_hues(points, None, centres, settings, &samples)
+    };
+    let spaced: Vec<[f32; 3]> = samples.iter().map(|&p| up.apply(space(p))).collect();
+    let (scaled, centres) = if k <= 1 {
+        let m = mean(&samples);
+        (vec![up.apply(space(m))], vec![m])
+    } else {
+        let scaled = split(&spaced);
+        let centres = if family {
+            member_means(&spaced, &scaled, &samples, None)
+        } else if shade {
+            scaled.iter().map(|&c| from_shade(down.apply(c))).collect()
+        } else {
+            scaled.iter().map(|&c| down.apply(c)).collect()
+        };
+        (scaled, centres)
+    };
+    // La clarté pesant plus : les couleurs de la répartition sans ce poids.
+    // (jamais en familles : leur poids de clarté est le sien).
     let centres = steady_colours(centres, settings, || {
         cluster_best(&samples, None, k.min(16), settings.iterations)
     });
@@ -1325,6 +1690,44 @@ fn posterize_perceived(
         );
     }
     let (up, down) = lightness_scale(settings);
+    // Par familles de teintes, comme la vue mesurée (retour du 09/12/2026 : les couleurs
+    // perçues gardaient l'ancien calcul) ; « Ombres » ou « Masses » renforcées : OKLab.
+    let family = !uses_shade(settings) && k > 1;
+    let space = |p: [f32; 3]| {
+        if family {
+            to_family(p, settings)
+        } else {
+            up.apply(p)
+        }
+    };
+    if family {
+        let fam: Vec<[f32; 3]> = points.iter().map(|&p| to_family(p, settings)).collect();
+        let k = k.min(16);
+        let cost = |centres: &[[f32; 3]]| -> f64 {
+            fam.iter()
+                .zip(&weights)
+                .map(|(p, &w)| {
+                    f64::from(w)
+                        * f64::from(oklab_distance(*p, centres[nearest(centres, *p)]).powi(2))
+                })
+                .sum()
+        };
+        let best = cluster_best(&fam, Some(&weights), k, settings.iterations);
+        let halves = cluster_from(
+            &fam,
+            Some(&weights),
+            halves_centres(&fam, k, settings.iterations),
+            settings.iterations,
+        )
+        .0;
+        let scaled = if halves.len() == k && cost(&halves) < cost(&best) {
+            halves
+        } else {
+            best
+        };
+        let centres = member_means(&fam, &scaled, &points, Some(&weights));
+        return finish_perceived(bitmap, &perceived, &scaled, centres, space, to_bitmap);
+    }
     let scaled = if k <= 1 {
         let total: f32 = weights.iter().sum::<f32>().max(1e-6);
         let mut m = [0.0f32; 3];
@@ -1335,17 +1738,34 @@ fn posterize_perceived(
         }
         vec![up.apply(m)]
     } else {
+        let flat = &points;
         let points: Vec<[f32; 3]> = points.iter().map(|&p| up.apply(p)).collect();
-        cluster_best(&points, Some(&weights), k.min(16), settings.iterations)
+        let centres = cluster_best(&points, Some(&weights), k.min(16), settings.iterations);
+        keep_distinct_hues(&points, Some(&weights), centres, settings, flat)
     };
     let centres: Vec<[f32; 3]> = scaled.iter().map(|&c| down.apply(c)).collect();
     let centres = steady_colours(centres, settings, || {
-        cluster_best(&points, Some(&weights), k.min(16), settings.iterations)
+        let centres = cluster_best(&points, Some(&weights), k.min(16), settings.iterations);
+        keep_distinct_hues(&points, Some(&weights), centres, settings, &points)
     });
+    finish_perceived(bitmap, &perceived, &scaled, centres, space, to_bitmap)
+}
+
+/// Fin de [`posterize_perceived`] : chaque pixel perçu prend la couleur de son centre
+/// le plus proche (dans `space`), parts comptées.
+fn finish_perceived(
+    bitmap: &Bitmap,
+    perceived: &[[f32; 3]],
+    scaled: &[[f32; 3]],
+    centres: Vec<[f32; 3]>,
+    space: impl Fn([f32; 3]) -> [f32; 3],
+    to_bitmap: impl Fn(&[[f32; 3]]) -> Vec<u8>,
+) -> (Bitmap, Vec<Swatch>) {
+    let n = perceived.len();
     let mut counts = vec![0usize; centres.len()];
     let mut out = Vec::with_capacity(n);
-    for p in &perceived {
-        let i = nearest(&scaled, up.apply(*p));
+    for p in perceived {
+        let i = nearest(scaled, space(*p));
         counts[i] += 1;
         out.push(centres[i]);
     }
@@ -1356,7 +1776,7 @@ fn posterize_perceived(
         .filter(|(_, c)| *c > 0)
         .map(|(oklab, c)| Swatch {
             oklab,
-            share: c as f32 / n as f32,
+            share: c as f32 / n.max(1) as f32,
         })
         .collect();
     swatches.sort_by(|a, b| b.share.total_cmp(&a.share));
@@ -1396,7 +1816,9 @@ pub fn extract_perceived(bitmap: &Bitmap, settings: &PaletteSettings) -> Palette
     if points.is_empty() {
         return Palette::default();
     }
-    let (centres, counts) = cluster_weighted(&points, Some(&weights), k, settings.iterations);
+    let (centres, _) = cluster_weighted(&points, Some(&weights), k, settings.iterations);
+    let centres = keep_distinct_hues(&points, Some(&weights), centres, settings, &points);
+    let (centres, counts) = cluster_counts(&points, centres);
     let total = points.len() as f32;
     let mut swatches: Vec<Swatch> = centres
         .into_iter()
@@ -1691,10 +2113,15 @@ pub fn settle_ambiguous(
     posterized: &Bitmap,
     swatches: &[Swatch],
     ratio: f32,
+    settings: &PaletteSettings,
 ) -> (Bitmap, Vec<Swatch>) {
     let (w, h) = (posterized.width as usize, posterized.height as usize);
     let n = w * h;
-    if n == 0
+    // Par familles de teintes, les quasi-noirs n'ont pas de teinte : rien d'ambigu à
+    // rattacher, et la peau, entre le rouge et le kaki, y perdait sa couleur (retour du
+    // 09/12/2026). Seulement dans l'espace des ombres.
+    if !uses_shade(settings)
+        || n == 0
         || swatches.len() < 2
         || image.width != posterized.width
         || image.height != posterized.height
@@ -1709,14 +2136,17 @@ pub fn settle_ambiguous(
         .enumerate()
         .map(|(i, &c)| (c, i as u8))
         .collect();
-    let centres: Vec<[f32; 3]> = swatches.iter().map(|s| to_shade(s.oklab)).collect();
+    let centres: Vec<[f32; 3]> = swatches
+        .iter()
+        .map(|s| view_space(s.oklab, settings))
+        .collect();
     // Les deux couleurs les plus proches de chaque vraie couleur, et si elle est sûre.
     let mut memo: std::collections::HashMap<[u8; 3], (u8, u8, bool)> =
         std::collections::HashMap::new();
     let mut choice = Vec::with_capacity(n);
     for &rgb in image.data[..n * 3].as_chunks::<3>().0 {
         let c = *memo.entry(rgb).or_insert_with(|| {
-            let p = to_shade(working_to_oklab(rgb));
+            let p = view_space(working_to_oklab(rgb), settings);
             let mut d: Vec<(f32, u8)> = centres
                 .iter()
                 .enumerate()
@@ -1835,7 +2265,73 @@ pub fn auto_colours(
 ) -> (Bitmap, Vec<Swatch>) {
     let k = auto_count(image, max, settings, gain, side);
     let (posterized, swatches) = posterize_shaded(image, k, settings);
-    merge_soft(image, &posterized, &swatches, soft)
+    let (posterized, swatches) = merge_soft(image, &posterized, &swatches, soft, settings);
+    drop_crumbs(image, &posterized, &swatches, settings)
+}
+
+/// « Auto » sans miettes (retour du 09/12/2026) : les couleurs de moins de `crumbs` de
+/// l'image (les pixels mêlés d'un bord, en JPEG) rendent leurs pixels à la couleur gardée
+/// la plus proche de leur vraie couleur ([`view_distance`]). Rien de retiré s'il ne reste
+/// aucune couleur.
+pub fn drop_crumbs(
+    image: &Bitmap,
+    posterized: &Bitmap,
+    swatches: &[Swatch],
+    settings: &PaletteSettings,
+) -> (Bitmap, Vec<Swatch>) {
+    let n = (posterized.width * posterized.height) as usize;
+    let kept: Vec<usize> = (0..swatches.len())
+        .filter(|&i| swatches[i].share >= settings.crumbs)
+        .collect();
+    if kept.is_empty()
+        || kept.len() == swatches.len()
+        || image.data.len() < n * 3
+        || posterized.data.len() < n * 3
+    {
+        return (posterized.clone(), swatches.to_vec());
+    }
+    let index: std::collections::HashMap<[u8; 3], usize> = swatches
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.working(), i))
+        .collect();
+    let mut counts = vec![0usize; swatches.len()];
+    let mut data = Vec::with_capacity(n * 3);
+    let real = image.data[..n * 3].as_chunks::<3>().0;
+    for (px, rgb) in posterized.data[..n * 3].as_chunks::<3>().0.iter().zip(real) {
+        let mut i = index.get(px).copied().unwrap_or(kept[0]);
+        if !kept.contains(&i) {
+            let p = working_to_oklab(*rgb);
+            i = *kept
+                .iter()
+                .min_by(|&&a, &&b| {
+                    view_distance(p, swatches[a].oklab, settings).total_cmp(&view_distance(
+                        p,
+                        swatches[b].oklab,
+                        settings,
+                    ))
+                })
+                .unwrap_or(&kept[0]);
+        }
+        counts[i] += 1;
+        data.extend_from_slice(&swatches[i].working());
+    }
+    let mut out: Vec<Swatch> = kept
+        .iter()
+        .map(|&i| Swatch {
+            oklab: swatches[i].oklab,
+            share: counts[i] as f32 / n.max(1) as f32,
+        })
+        .collect();
+    out.sort_by(|a, b| b.share.total_cmp(&a.share));
+    (
+        Bitmap {
+            width: posterized.width,
+            height: posterized.height,
+            data,
+        },
+        out,
+    )
 }
 
 /// Règle 1 d'[`auto_colours`] seule : le nombre de couleurs au coude.
@@ -1847,33 +2343,87 @@ pub fn auto_count(
     side: u32,
 ) -> usize {
     let small = image.clone().fit(side.max(16));
-    let pixels: Vec<[f32; 3]> = small
+    // L'espace où « Auto » répartit ([`posterize_shaded`]) : l'erreur s'y mesure.
+    let family = !uses_shade(settings);
+    let space = |p: [f32; 3]| {
+        if family {
+            to_family(p, settings)
+        } else {
+            to_shade(p)
+        }
+    };
+    let flat: Vec<[f32; 3]> = small
         .data
         .as_chunks::<3>()
         .0
         .iter()
-        .map(|&p| to_shade(working_to_oklab(p)))
+        .map(|&p| working_to_oklab(p))
         .collect();
+    let pixels: Vec<[f32; 3]> = flat.iter().map(|&p| space(p)).collect();
     let error = |swatches: &[Swatch]| -> f64 {
-        let centres: Vec<[f32; 3]> = swatches.iter().map(|s| to_shade(s.oklab)).collect();
+        let centres: Vec<[f32; 3]> = swatches.iter().map(|s| space(s.oklab)).collect();
         pixels
             .iter()
             .map(|&p| f64::from(oklab_distance(p, centres[nearest(&centres, p)]).powi(2)))
             .sum::<f64>()
             / pixels.len().max(1) as f64
     };
+    // Part des points d'une teinte que la palette ne rend pas (retour du 09/12/2026 : un
+    // bonnet rouge, 5 % de l'image, gagnait trop peu sur l'erreur pour une couleur de plus,
+    // et « Auto » s'arrêtait avant lui).
+    let unrendered = |swatches: &[Swatch]| -> f32 {
+        unrendered_share(&flat, &pixels, swatches, settings, family, &space)
+    };
     let max = max.clamp(1, 16);
     let mut k = 1;
-    let mut previous = error(&posterize_shaded(&small, 1, settings).1);
+    let mut current = posterize_shaded(&small, 1, settings).1;
+    let mut previous = error(&current);
     for next in 2..=max {
-        let now = error(&posterize_shaded(&small, next, settings).1);
-        if previous <= 0.0 || 1.0 - now / previous < f64::from(gain) {
+        let swatches = posterize_shaded(&small, next, settings).1;
+        let now = error(&swatches);
+        let missing = settings.distinct_share > 0.0
+            && unrendered(&current) >= settings.distinct_share
+            && unrendered(&swatches) < unrendered(&current);
+        if !missing && (previous <= 0.0 || 1.0 - now / previous < f64::from(gain)) {
             break;
         }
+        current = swatches;
         k = next;
         previous = now;
     }
     k
+}
+
+/// Part des points (`flat` en OKLab, `pixels` dans l'espace de « Auto », `space`) que la
+/// palette `swatches` ne rend pas : par familles (`family`), une teinte à plus de
+/// `family_gap` de celle de sa couleur, ou une clarté à plus de `family_light_gap` de la
+/// sienne (retour du 09/12/2026 : un pull mauve sourd parmi des gris, un chien presque noir
+/// parmi des clairs) ; sinon une teinte isolée ([`isolated`]).
+fn unrendered_share(
+    flat: &[[f32; 3]],
+    pixels: &[[f32; 3]],
+    swatches: &[Swatch],
+    settings: &PaletteSettings,
+    family: bool,
+    space: &impl Fn([f32; 3]) -> [f32; 3],
+) -> f32 {
+    let centres: Vec<[f32; 3]> = swatches.iter().map(|s| space(s.oklab)).collect();
+    let plain: Vec<[f32; 3]> = swatches.iter().map(|s| s.oklab).collect();
+    let members: Vec<usize> = pixels.iter().map(|&p| nearest(&centres, p)).collect();
+    if family {
+        let far = pixels
+            .iter()
+            .zip(&members)
+            .zip(flat)
+            .filter(|&((p, &m), f)| {
+                let c = centres[m];
+                (p[1] - c[1]).hypot(p[2] - c[2]) >= settings.family_gap
+                    || (f[0] - plain[m][0]).abs() >= settings.family_light_gap
+            })
+            .count();
+        return far as f32 / pixels.len().max(1) as f32;
+    }
+    isolated(flat, &plain, &members, settings).len() as f32 / flat.len().max(1) as f32
 }
 
 /// Les couleurs voisines qui se fondent l'une dans l'autre fusionnées ([`auto_colours`],
@@ -1885,6 +2435,7 @@ pub fn merge_soft(
     posterized: &Bitmap,
     swatches: &[Swatch],
     soft: f32,
+    settings: &PaletteSettings,
 ) -> (Bitmap, Vec<Swatch>) {
     let (w, h) = (posterized.width as usize, posterized.height as usize);
     let n = w * h;
@@ -1932,7 +2483,7 @@ pub fn merge_soft(
                     let (a, b) = (a.min(b), a.max(b));
                     count[a * m + b] += 1;
                     let (before, after) = (i - reach * step, j + reach * step);
-                    sum[a * m + b] += f64::from(shade_distance(real[before], real[after]));
+                    sum[a * m + b] += f64::from(view_distance(real[before], real[after], settings));
                 }
             }
         }
@@ -1954,7 +2505,11 @@ pub fn merge_soft(
             if c < least {
                 continue;
             }
-            let gap = f64::from(shade_distance(swatches[a].oklab, swatches[b].oklab));
+            let gap = f64::from(view_distance(
+                swatches[a].oklab,
+                swatches[b].oklab,
+                settings,
+            ));
             if gap > 0.0 && sum[a * m + b] / (c as f64) < f64::from(soft) * gap {
                 let (ra, rb) = (root(&mut group, a), root(&mut group, b));
                 group[rb] = ra;
@@ -2446,6 +3001,222 @@ mod tests {
     }
 
     #[test]
+    fn a_small_isolated_hue_keeps_its_colour() {
+        // Retour du 09/12/2026 : fond violet, pull kaki du sombre au clair, bonnet rouge
+        // (5 %) et visage (5 %). Les k-moyennes coupaient les dégradés et fondaient le rouge
+        // dans le brun ; l'œil, lui, voit violet, kaki et rouge.
+        let mut colours = Vec::new();
+        let ramp = |from: [f32; 3], to: [f32; 3], t: f32| -> [u8; 3] {
+            std::array::from_fn(|c| (from[c] + (to[c] - from[c]) * t).round() as u8)
+        };
+        for i in 0..40 {
+            colours.push((
+                ramp([50.0, 30.0, 70.0], [100.0, 70.0, 120.0], i as f32 / 39.0),
+                1,
+            ));
+        }
+        for i in 0..50 {
+            colours.push((
+                ramp([20.0, 20.0, 18.0], [140.0, 142.0, 135.0], i as f32 / 49.0),
+                1,
+            ));
+        }
+        colours.push(([146, 41, 45], 5));
+        colours.push(([213, 179, 174], 5));
+        let image = bands(&colours);
+        let red = |swatches: &[Swatch]| {
+            swatches.iter().any(|w| {
+                let [r, g, b] = w.srgb();
+                i32::from(r) > i32::from(g) + 60 && i32::from(r) > i32::from(b) + 60
+            })
+        };
+        let s = PaletteSettings::default();
+        let off = PaletteSettings {
+            distinct_share: 0.0,
+            ..s
+        };
+        // Les k-moyennes en OKLab perdent le rouge (le cas du retour) ; la réservation le
+        // rend. La vue en couleurs le garde d'elle-même (familles de teintes).
+        let samples = sample(&image, s.side);
+        let as_swatches = |centres: &[[f32; 3]]| -> Vec<Swatch> {
+            centres
+                .iter()
+                .map(|&oklab| Swatch { oklab, share: 0.0 })
+                .collect()
+        };
+        let lost = cluster_best(&samples, None, 3, s.iterations);
+        assert!(!red(&as_swatches(&lost)), "OKLab : rouge perdu");
+        let kept = keep_distinct_hues(&samples, None, lost, &s, &samples);
+        assert!(red(&as_swatches(&kept)), "réservé");
+        assert!(red(&posterize(&image, 3, &off).1));
+        for k in [3usize, 4, 5] {
+            assert!(red(&posterize(&image, k, &s).1), "vue en grand, k = {k}");
+            assert!(red(&posterize_shaded(&image, k, &s).1), "Auto, k = {k}");
+        }
+        assert!(red(
+            &extract(&image, &PaletteSettings { colors: 3, ..s }).swatches
+        ));
+        // « Auto » ne s'arrête pas avant lui (le gain sur l'erreur, petit, ne suffisait pas).
+        assert!(red(&auto_colours(&image, 8, &s, 0.4, 0.38, 200).1), "Auto");
+        // Une image sans teinte isolée ne change pas.
+        let plain = bands(&colours[..90]);
+        assert_eq!(posterize(&plain, 3, &s).1, posterize(&plain, 3, &off).1);
+    }
+
+    #[test]
+    fn a_pale_photo_keeps_its_few_colours() {
+        // Retour du 09/12/2026 : mur blanc, table de bois pâle (chroma ~0,03), pull mauve
+        // sourd (2 à 3 %) ; « Auto » par familles n'en voyait qu'une couleur, la table
+        // passant pour grise et le pull pour une miette.
+        // Les valeurs mesurées sur la photo (OKLab : clarté, chroma, teinte).
+        let measured = |l: f32, c: f32, h: f32| {
+            let h = h.to_radians();
+            Swatch {
+                oklab: [l, c * h.cos(), c * h.sin()],
+                share: 0.0,
+            }
+            .working()
+        };
+        let image = bands(&[
+            (measured(0.942, 0.005, -62.0), 50),
+            (measured(0.875, 0.005, -45.0), 22),
+            (measured(0.832, 0.028, 50.0), 25),
+            (measured(0.468, 0.048, 0.0), 3),
+        ]);
+        let s = PaletteSettings::default();
+        let warm = |w: &Swatch| {
+            let (hue, chroma) = w.hue_chroma();
+            chroma > 0.015 && (10.0..90.0).contains(&hue)
+        };
+        let dark = |w: &Swatch| w.oklab[0] < 0.6;
+        let (_, auto) = auto_colours(&image, 8, &s, 0.4, 0.38, 200);
+        assert!(auto.iter().any(warm), "la table : {auto:?}");
+        assert!(auto.iter().any(dark), "le pull : {auto:?}");
+        let (_, three) = posterize_shaded(&image, 3, &s);
+        assert!(
+            three.iter().any(warm) && three.iter().any(dark),
+            "{three:?}"
+        );
+    }
+
+    #[test]
+    fn a_point_far_from_its_colour_in_lightness_is_unrendered() {
+        // Retour du 09/12/2026 : un chien presque noir (7 %) fondu dans les clairs, la
+        // clarté ne comptant qu'à moitié dans les familles ; « Auto » le voit sans couleur.
+        let s = PaletteSettings::default();
+        let space = |p: [f32; 3]| to_family(p, &s);
+        let light = [0.75, 0.02, 0.0];
+        let dog = [0.28, 0.012, 0.0];
+        let flat: Vec<[f32; 3]> = std::iter::repeat_n(light, 93)
+            .chain(std::iter::repeat_n(dog, 7))
+            .collect();
+        let pixels: Vec<[f32; 3]> = flat.iter().map(|&p| space(p)).collect();
+        let one = [Swatch {
+            oklab: [0.72, 0.02, 0.0],
+            share: 1.0,
+        }];
+        let share = unrendered_share(&flat, &pixels, &one, &s, true, &space);
+        assert!((share - 0.07).abs() < 1e-6, "{share}");
+        let off = PaletteSettings {
+            family_light_gap: 9.0,
+            ..s
+        };
+        assert_eq!(
+            unrendered_share(&flat, &pixels, &one, &off, true, &space),
+            0.0
+        );
+    }
+
+    #[test]
+    fn auto_leaves_no_crumbs() {
+        // Retour du 09/12/2026 : les pixels mêlés d'un bord (JPEG) gardaient leur couleur
+        // en « Auto », une miette de 0,4 % ; rendus à la couleur la plus proche.
+        let image = bands(&[
+            ([30, 60, 160], 130),
+            ([120, 70, 110], 1),
+            ([220, 120, 40], 69),
+        ]);
+        let s = PaletteSettings::default();
+        let (_, swatches) = auto_colours(&image, 8, &s, 0.4, 0.38, 200);
+        assert!(
+            swatches.iter().all(|w| w.share >= s.min_share),
+            "{swatches:?}"
+        );
+        assert_eq!(swatches.len(), 2);
+    }
+
+    #[test]
+    fn colours_are_split_by_hue_family_first() {
+        // Retour du 09/12/2026 (même photo, valeurs mesurées) : la peau, de la teinte du
+        // bonnet mais peu saturée et claire, allait avec le pull kaki. Rangé par familles,
+        // comme l'œil : 3 couleurs, kaki, rouge, violet ; 4, la peau à part.
+        let mut colours = Vec::new();
+        let ramp = |from: [f32; 3], to: [f32; 3], t: f32| -> [u8; 3] {
+            std::array::from_fn(|c| (from[c] + (to[c] - from[c]) * t).round() as u8)
+        };
+        for i in 0..33 {
+            colours.push((
+                ramp([70.0, 45.0, 85.0], [90.0, 60.0, 105.0], i as f32 / 32.0),
+                1,
+            ));
+        }
+        for i in 0..52 {
+            colours.push((
+                ramp([60.0, 62.0, 57.0], [130.0, 132.0, 125.0], i as f32 / 51.0),
+                1,
+            ));
+        }
+        colours.push(([147, 39, 42], 6));
+        for i in 0..9 {
+            colours.push((
+                ramp([168.0, 120.0, 114.0], [241.0, 202.0, 200.0], i as f32 / 8.0),
+                1,
+            ));
+        }
+        let image = bands(&colours);
+        let s = PaletteSettings::default();
+        let kind = |w: &Swatch| -> &str {
+            let (hue, chroma) = w.hue_chroma();
+            let l = w.oklab[0];
+            if chroma < 0.03 {
+                "kaki"
+            } else if hue < 0.0 || hue > 270.0 {
+                "violet"
+            } else if chroma > 0.1 {
+                "rouge"
+            } else if l > 0.6 {
+                "peau"
+            } else {
+                "rouge"
+            }
+        };
+        let kinds = |k: usize| -> Vec<String> {
+            let mut v: Vec<String> = posterize(&image, k, &s)
+                .1
+                .iter()
+                .map(|w| kind(w).to_string())
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(kinds(3), ["kaki", "rouge", "violet"]);
+        assert_eq!(kinds(4), ["kaki", "peau", "rouge", "violet"]);
+        // Chaque pixel : à 3 couleurs, la peau prend celle du bonnet, pas celle du pull.
+        let (out, _) = posterize(&image, 3, &s);
+        let (hat, skin, sweater) = (88, 95, 70);
+        assert_eq!(out.pixel(skin, 5), out.pixel(hat, 5), "peau avec le bonnet");
+        assert_ne!(out.pixel(skin, 5), out.pixel(sweater, 5));
+        // En couleurs perçues aussi (même retour : elles gardaient l'ancien calcul).
+        let (out, _) = posterize_with(&image, 3, &s, true);
+        assert_eq!(
+            out.pixel(skin, 5),
+            out.pixel(hat, 5),
+            "perçues : peau avec le bonnet"
+        );
+        assert_ne!(out.pixel(skin, 5), out.pixel(sweater, 5));
+    }
+
+    #[test]
     fn shaded_posterize_keeps_dark_hues_apart() {
         // Retour du 06/12/2026 : 90 % de sombres (bleu nuit, jaune foncé) et quelques
         // clairs variés ; à 4 couleurs, le choix en OKLab dépense ses couleurs sur les
@@ -2482,9 +3253,25 @@ mod tests {
             px(10) != px(60)
         };
         let (shaded, sw) = posterize_shaded(&bitmap, 4, &settings);
+        assert!(
+            apart(&shaded),
+            "familles : bleu nuit et jaune séparés {sw:?}"
+        );
+        // La case « Ombres » (essai) : le calcul du 06/12/2026, qui les séparait aussi.
+        let shadows = PaletteSettings {
+            shadow_space: true,
+            ..settings
+        };
+        let (shaded, sw) = posterize_shaded(&bitmap, 4, &shadows);
         assert!(apart(&shaded), "ombres : bleu nuit et jaune séparés {sw:?}");
+        assert_eq!(
+            posterize_shaded(&bitmap, 4, &shadows).0.data,
+            posterize_in(&bitmap, 4, &shadows, true).0.data
+        );
+        // OKLab les mettait ensemble ; la vue en couleurs (familles de teintes, retour du
+        // 09/12/2026) les sépare aussi.
         let (plain, _) = posterize(&bitmap, 4, &settings);
-        assert!(!apart(&plain), "OKLab : ensemble (le cas corrigé)");
+        assert!(apart(&plain), "familles : bleu nuit et jaune séparés");
     }
 
     #[test]
@@ -2578,6 +3365,11 @@ mod tests {
         // Idée de l'utilisateur, 06/12/2026 : le bord sombre d'un fond jaune, vignetté,
         // prenait le bleu nuit du pull ; entouré de jaune, il doit tirer vers le jaune.
         let (navy, yellow, dark) = ([5u8, 12, 21], [48u8, 34, 13], [9u8, 9, 10]);
+        // Jugé dans l'espace des ombres, celui du réglage d'alors.
+        let shadows = PaletteSettings {
+            shadow_space: true,
+            ..PaletteSettings::default()
+        };
         let swatches = [
             Swatch {
                 oklab: working_to_oklab(navy),
@@ -2618,7 +3410,7 @@ mod tests {
         let at =
             |b: &Bitmap, y: u32| b.data[(y * w * 3) as usize..(y * w * 3 + 3) as usize].to_vec();
         assert_eq!(at(&posterized, 12), swatches[0].working().to_vec());
-        let (out, _) = settle_ambiguous(&image, &posterized, &swatches, 0.5);
+        let (out, _) = settle_ambiguous(&image, &posterized, &swatches, 0.5, &shadows);
         assert_eq!(
             at(&out, 12),
             swatches[1].working().to_vec(),
@@ -2630,7 +3422,7 @@ mod tests {
             "le pull : bleu nuit"
         );
         // À 1, chaque pixel est sûr : rien ne change.
-        let (same, _) = settle_ambiguous(&image, &posterized, &swatches, 1.0);
+        let (same, _) = settle_ambiguous(&image, &posterized, &swatches, 1.0, &shadows);
         assert_eq!(same.data, posterized.data);
     }
 
@@ -2745,9 +3537,14 @@ mod tests {
 
     #[test]
     fn tiny_specks_and_near_duplicates_are_dropped() {
-        // Deux rouges indiscernables fusionnent ; un point vert de 1 % disparaît.
+        // Deux rouges indiscernables fusionnent ; un point vert de 1 % disparaît sous un
+        // seuil des miettes (`crumbs`) de 2 %.
         let img = bands(&[([200, 40, 40], 60), ([201, 41, 40], 39), ([40, 200, 40], 1)]);
-        let p = extract(&img, &PaletteSettings::default());
+        let settings = PaletteSettings {
+            crumbs: 0.02,
+            ..PaletteSettings::default()
+        };
+        let p = extract(&img, &settings);
         assert_eq!(p.swatches.len(), 1, "{p:?}");
         assert!((p.swatches[0].share - 1.0).abs() < 1e-4);
     }
