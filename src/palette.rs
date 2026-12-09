@@ -1169,13 +1169,7 @@ fn keep_distinct_hues(
     for _ in 1..k {
         let members: Vec<usize> = samples.iter().map(|p| nearest(&centres, *p)).collect();
         let plain_centres: Vec<[f32; 3]> = centres.iter().map(|&c| plain(c)).collect();
-        let orphans: Vec<usize> = (0..samples.len())
-            .filter(|&i| {
-                let p = flat[i];
-                p[1].hypot(p[2]) >= settings.mono_toned_chroma
-                    && ab(p, plain_centres[members[i]]) >= gap
-            })
-            .collect();
+        let orphans = isolated(&flat, &plain_centres, &members, settings);
         let share = |set: &[usize]| set.iter().map(|&i| weight(i)).sum::<f32>() / total;
         if share(&orphans) < settings.distinct_share {
             break;
@@ -1227,6 +1221,24 @@ fn keep_distinct_hues(
         kept.push(drop);
     }
     centres
+}
+
+/// Les points (OKLab) saturés, à plus de `distinct_gap` en teinte et saturation (a, b) de
+/// leur couleur (`members[i]` dans `centres`, OKLab) : une teinte que la palette ne rend
+/// pas ([`keep_distinct_hues`]).
+fn isolated(
+    points: &[[f32; 3]],
+    centres: &[[f32; 3]],
+    members: &[usize],
+    settings: &PaletteSettings,
+) -> Vec<usize> {
+    (0..points.len())
+        .filter(|&i| {
+            let (p, c) = (points[i], centres[members[i]]);
+            p[1].hypot(p[2]) >= settings.mono_toned_chroma
+                && (p[1] - c[1]).hypot(p[2] - c[2]) >= settings.distinct_gap
+        })
+        .collect()
 }
 
 /// Les k-moyennes à partir de `centres`.
@@ -1984,14 +1996,30 @@ pub fn auto_count(
             .sum::<f64>()
             / pixels.len().max(1) as f64
     };
+    // Part des points d'une teinte que la palette ne rend pas (retour du 09/12/2026 : un
+    // bonnet rouge, 5 % de l'image, gagnait trop peu sur l'erreur pour une couleur de plus,
+    // et « Auto » s'arrêtait avant lui).
+    let flat: Vec<[f32; 3]> = pixels.iter().map(|&p| from_shade(p)).collect();
+    let unrendered = |swatches: &[Swatch]| -> f32 {
+        let centres: Vec<[f32; 3]> = swatches.iter().map(|s| to_shade(s.oklab)).collect();
+        let plain: Vec<[f32; 3]> = swatches.iter().map(|s| s.oklab).collect();
+        let members: Vec<usize> = pixels.iter().map(|&p| nearest(&centres, p)).collect();
+        isolated(&flat, &plain, &members, settings).len() as f32 / flat.len().max(1) as f32
+    };
     let max = max.clamp(1, 16);
     let mut k = 1;
-    let mut previous = error(&posterize_shaded(&small, 1, settings).1);
+    let mut current = posterize_shaded(&small, 1, settings).1;
+    let mut previous = error(&current);
     for next in 2..=max {
-        let now = error(&posterize_shaded(&small, next, settings).1);
-        if previous <= 0.0 || 1.0 - now / previous < f64::from(gain) {
+        let swatches = posterize_shaded(&small, next, settings).1;
+        let now = error(&swatches);
+        let missing = settings.distinct_share > 0.0
+            && unrendered(&current) >= settings.distinct_share
+            && unrendered(&swatches) < unrendered(&current);
+        if !missing && (previous <= 0.0 || 1.0 - now / previous < f64::from(gain)) {
             break;
         }
+        current = swatches;
         k = next;
         previous = now;
     }
@@ -2611,6 +2639,8 @@ mod tests {
         assert!(red(
             &extract(&image, &PaletteSettings { colors: 3, ..s }).swatches
         ));
+        // « Auto » ne s'arrête pas avant lui (le gain sur l'erreur, petit, ne suffisait pas).
+        assert!(red(&auto_colours(&image, 8, &s, 0.4, 0.38, 200).1), "Auto");
         // Une image sans teinte isolée ne change pas.
         let plain = bands(&colours[..90]);
         assert_eq!(posterize(&plain, 3, &s).1, posterize(&plain, 3, &off).1);

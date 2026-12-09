@@ -37,6 +37,8 @@ voir [colour.md](colour.md)) ; OKLab est calculé depuis la lumière linéaire.
    de l'image restent, ils prennent la place de la couleur la moins coûteuse à retirer,
    puis les k-moyennes reprennent. Vaut aussi pour la vue en grand, « Auto » et les
    couleurs perçues ; sans teinte isolée, rien ne change (vérifié sur 64 photos variées).
+   « Auto » ne s'arrête pas tant qu'une teinte isolée n'a pas sa couleur (`auto_count` :
+   le gain d'un bonnet de 5 % sur l'erreur restait sous le seuil).
 3. Les couleurs plus proches que `merge` (0,03, à peine distinguables côte à côte) sont
    fusionnées ; celles sous `min_share` (2 %) sont retirées, les parts recalculées.
 

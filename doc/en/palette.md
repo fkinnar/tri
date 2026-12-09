@@ -35,6 +35,8 @@ Images come in tri's working space (Rec.2020 primaries, sRGB curve, see
    place of the colour cheapest to remove, then k-means runs again. Also applies to the
    large view, "Auto" and perceived colours; without an isolated hue nothing changes
    (checked on 64 varied photos).
+   "Auto" does not stop while an isolated hue has no colour (`auto_count`: a 5 % hat's
+   gain on the error stayed under the threshold).
 3. Colours closer than `merge` (0.03, barely distinguishable side by side) are merged;
    those under `min_share` (2 %) are removed, shares computed again.
 
