@@ -42,7 +42,7 @@ Images come in tri's working space (Rec.2020 primaries, sRGB curve, see
 the hat's hue but light and barely saturated, went with the khaki sweater, closer in
 OKLab; the eye sorts it with the red. The colours view's k-means therefore run in a space
 where **hue** counts first: full as soon as the colour leaves the greys (chroma beyond
-`mono_chroma`, ramp `family_ramp`), plus `family_chroma` times the chroma, lightness
+`family_grey`, 0.015, ramp `family_ramp`), plus `family_chroma` times the chroma, lightness
 counted `family_lightness` times (0.5); greys have no hue there (their noise no longer
 splits them). On the portrait: 2 colours, violet and khaki; 3, plus red (hat and skin); 4,
 the skin apart; 5, black. Rendered colours are the OKLab mean of each one's points. An
@@ -55,10 +55,16 @@ there (`auto_count`). The box's **"Shadows"** checkbox (`shadow_space`, trial of
 without hue reservation.
 The large view's **perceived colours** (`posterize_perceived`) also go through the
 families (k-means weighted by salience, plus the start by halves).
-"Auto" then drops its crumbs (`drop_crumbs`): a colour under `min_share` (the mixed pixels
+"Auto" then drops its crumbs (`drop_crumbs`): a colour under `crumbs` (the mixed pixels
 of an edge, in JPEG) gives its pixels to the nearest kept colour; settling ambiguous
 pixels (`settle_ambiguous`) only serves in the shadows space (with families, it gave the
 skin back to khaki).
+Greys stop at `family_grey` (0.015, feedback of 2026-12-09: at 0.03 a pale wooden table,
+0.028, passed for grey and "Auto" saw one colour on a pale photo; at 0.01 the noise of
+blacks came before the skin again). With families, "Auto" adds a colour while a
+`distinct_share` part of the points has a hue more than `family_gap` (0.4, families
+space) from its colour's; its crumbs are under `crumbs` (1%: at 2%, a 2% sweater
+vanished).
 3. Colours closer than `merge` (0.03, barely distinguishable side by side) are merged;
    those under `min_share` (2 %) are removed, shares computed again.
 

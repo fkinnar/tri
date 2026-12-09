@@ -245,9 +245,19 @@ pub struct PaletteSettings {
     pub family_lightness: f32,
     /// Familles de teintes : poids du chroma (saturation) en plus de la teinte.
     pub family_chroma: f32,
-    /// Familles de teintes : chroma au-delà des gris (`mono_chroma`) à partir duquel la
+    /// Familles de teintes : chroma au-delà des gris (`family_grey`) à partir duquel la
     /// teinte compte à moitié (elle compte pleinement un peu au-delà).
     pub family_ramp: f32,
+    /// Familles de teintes : chroma sous lequel une couleur est un gris, sans teinte (retour
+    /// du 09/12/2026 : à 0,03, une table de bois pâle, 0,028, passait pour grise ; à 0,01,
+    /// le bruit des noirs repassait devant la peau).
+    pub family_grey: f32,
+    /// Familles de teintes, « Auto » : écart de teinte (dans l'espace des familles, une
+    /// teinte franche comptant 1) au-delà duquel un point n'est pas rendu par sa couleur.
+    pub family_gap: f32,
+    /// « Auto » : part de l'image sous laquelle une couleur est une miette, rendue à la
+    /// plus proche (retour du 09/12/2026 : à 2 %, un pull de 2 % disparaissait).
+    pub crumbs: f32,
     /// Vue en grand de l'interface ([`posterize_shaded`]) et « Auto » : couleurs choisies
     /// dans l'espace des ombres ([`to_shade`], le calcul du 06/12/2026) plutôt que par
     /// familles de teintes. Essai (retour du 09/12/2026), case « Ombres » de la boîte.
@@ -291,6 +301,9 @@ impl Default for PaletteSettings {
             family_lightness: 0.5,
             family_chroma: 0.5,
             family_ramp: 0.02,
+            family_grey: 0.015,
+            family_gap: 0.4,
+            crumbs: 0.01,
             shadow_space: false,
         }
     }
@@ -1373,7 +1386,7 @@ fn member_means(
 /// Espace des **familles de teintes** de la vue par palette (retour du 09/12/2026 : une
 /// peau rosée allait avec le pull kaki, plus proche en clarté et en saturation, quand
 /// l'œil la range avec le bonnet rouge, de même teinte) : la teinte d'abord, pleine dès
-/// que la couleur sort des gris (chroma au-delà de `mono_chroma`, rampe `family_ramp`),
+/// que la couleur sort des gris (chroma au-delà de `family_grey`, rampe `family_ramp`),
 /// plus `family_chroma` fois le chroma ; la clarté comptée `family_lightness` fois. Les
 /// gris n'ont plus de teinte (leur bruit ne les sépare pas).
 fn to_family(p: [f32; 3], settings: &PaletteSettings) -> [f32; 3] {
@@ -1382,7 +1395,7 @@ fn to_family(p: [f32; 3], settings: &PaletteSettings) -> [f32; 3] {
     if c <= 1e-6 {
         return [l, 0.0, 0.0];
     }
-    let over = (c - settings.mono_chroma).max(0.0);
+    let over = (c - settings.family_grey).max(0.0);
     let r = over / (over + settings.family_ramp.max(1e-6)) + settings.family_chroma * c;
     [l, r * p[1] / c, r * p[2] / c]
 }
@@ -2249,7 +2262,7 @@ pub fn auto_colours(
     drop_crumbs(image, &posterized, &swatches, settings)
 }
 
-/// « Auto » sans miettes (retour du 09/12/2026) : les couleurs de moins de `min_share` de
+/// « Auto » sans miettes (retour du 09/12/2026) : les couleurs de moins de `crumbs` de
 /// l'image (les pixels mêlés d'un bord, en JPEG) rendent leurs pixels à la couleur gardée
 /// la plus proche de leur vraie couleur ([`view_distance`]). Rien de retiré s'il ne reste
 /// aucune couleur.
@@ -2261,7 +2274,7 @@ pub fn drop_crumbs(
 ) -> (Bitmap, Vec<Swatch>) {
     let n = (posterized.width * posterized.height) as usize;
     let kept: Vec<usize> = (0..swatches.len())
-        .filter(|&i| swatches[i].share >= settings.min_share)
+        .filter(|&i| swatches[i].share >= settings.crumbs)
         .collect();
     if kept.is_empty()
         || kept.len() == swatches.len()
@@ -2355,6 +2368,19 @@ pub fn auto_count(
         let centres: Vec<[f32; 3]> = swatches.iter().map(|s| space(s.oklab)).collect();
         let plain: Vec<[f32; 3]> = swatches.iter().map(|s| s.oklab).collect();
         let members: Vec<usize> = pixels.iter().map(|&p| nearest(&centres, p)).collect();
+        // Par familles : un point dont la teinte est loin de celle de sa couleur (un pull
+        // mauve sourd parmi des gris, retour du 09/12/2026).
+        if family {
+            let far = pixels
+                .iter()
+                .zip(&members)
+                .filter(|&(p, &m)| {
+                    let c = centres[m];
+                    (p[1] - c[1]).hypot(p[2] - c[2]) >= settings.family_gap
+                })
+                .count();
+            return far as f32 / pixels.len().max(1) as f32;
+        }
         isolated(&flat, &plain, &members, settings).len() as f32 / flat.len().max(1) as f32
     };
     let max = max.clamp(1, 16);
@@ -3012,6 +3038,42 @@ mod tests {
         // Une image sans teinte isolée ne change pas.
         let plain = bands(&colours[..90]);
         assert_eq!(posterize(&plain, 3, &s).1, posterize(&plain, 3, &off).1);
+    }
+
+    #[test]
+    fn a_pale_photo_keeps_its_few_colours() {
+        // Retour du 09/12/2026 : mur blanc, table de bois pâle (chroma ~0,03), pull mauve
+        // sourd (2 à 3 %) ; « Auto » par familles n'en voyait qu'une couleur, la table
+        // passant pour grise et le pull pour une miette.
+        // Les valeurs mesurées sur la photo (OKLab : clarté, chroma, teinte).
+        let measured = |l: f32, c: f32, h: f32| {
+            let h = h.to_radians();
+            Swatch {
+                oklab: [l, c * h.cos(), c * h.sin()],
+                share: 0.0,
+            }
+            .working()
+        };
+        let image = bands(&[
+            (measured(0.942, 0.005, -62.0), 50),
+            (measured(0.875, 0.005, -45.0), 22),
+            (measured(0.832, 0.028, 50.0), 25),
+            (measured(0.468, 0.048, 0.0), 3),
+        ]);
+        let s = PaletteSettings::default();
+        let warm = |w: &Swatch| {
+            let (hue, chroma) = w.hue_chroma();
+            chroma > 0.015 && (10.0..90.0).contains(&hue)
+        };
+        let dark = |w: &Swatch| w.oklab[0] < 0.6;
+        let (_, auto) = auto_colours(&image, 8, &s, 0.4, 0.38, 200);
+        assert!(auto.iter().any(warm), "la table : {auto:?}");
+        assert!(auto.iter().any(dark), "le pull : {auto:?}");
+        let (_, three) = posterize_shaded(&image, 3, &s);
+        assert!(
+            three.iter().any(warm) && three.iter().any(dark),
+            "{three:?}"
+        );
     }
 
     #[test]

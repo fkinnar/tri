@@ -44,7 +44,7 @@ voir [colour.md](colour.md)) ; OKLab est calculé depuis la lumière linéaire.
 rosée, de la teinte du bonnet mais claire et peu saturée, allait avec le pull kaki, plus
 proche en OKLab ; l'œil la range avec le rouge. Les k-moyennes de la vue en couleurs se
 font donc dans un espace où la **teinte** compte d'abord : pleine dès que la couleur sort
-des gris (chroma au-delà de `mono_chroma`, rampe `family_ramp`), plus `family_chroma`
+des gris (chroma au-delà de `family_grey`, 0,015, rampe `family_ramp`), plus `family_chroma`
 fois le chroma, la clarté comptée `family_lightness` fois (0,5) ; les gris n'y ont pas de
 teinte (leur bruit ne les sépare plus). Sur le portrait : 2 couleurs, violet et kaki ; 3,
 plus le rouge (bonnet et peau) ; 4, la peau à part ; 5, le noir. Les couleurs rendues sont
@@ -58,10 +58,16 @@ ombres du 06/12/2026 (`to_shade`), pour comparer. « Masses » à clarté renfor
 teinte.
 Les **couleurs perçues** de la vue en grand (`posterize_perceived`) passent aussi par les
 familles (k-moyennes pondérées par la saillance, départ par moitiés en plus).
-« Auto » retire ensuite ses miettes (`drop_crumbs`) : une couleur sous `min_share` (les
+« Auto » retire ensuite ses miettes (`drop_crumbs`) : une couleur sous `crumbs` (les
 pixels mêlés d'un bord, en JPEG) rend ses pixels à la couleur gardée la plus proche ; le
 rattachement des pixels ambigus (`settle_ambiguous`) ne sert plus que dans l'espace des
 ombres (par familles, il rendait la peau au kaki).
+Les gris s'arrêtent à `family_grey` (0,015, retour du 09/12/2026 : à 0,03, une table de
+bois pâle, 0,028, passait pour grise et « Auto » ne voyait qu'une couleur sur une photo
+pâle ; à 0,01, le bruit des noirs repassait devant la peau). En familles, « Auto » ajoute
+une couleur tant qu'une part `distinct_share` des points a une teinte à plus de
+`family_gap` (0,4, espace des familles) de celle de sa couleur ; ses miettes sont sous
+`crumbs` (1 % : à 2 %, un pull de 2 % disparaissait).
 3. Les couleurs plus proches que `merge` (0,03, à peine distinguables côte à côte) sont
    fusionnées ; celles sous `min_share` (2 %) sont retirées, les parts recalculées.
 

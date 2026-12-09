@@ -888,9 +888,23 @@ distinct_gap = 0.1
 family_lightness = 0.5
 # Familles de teintes : poids de la saturation en plus de la teinte.
 family_chroma = 0.5
-# Familles de teintes : saturation au-delà des gris (mono_chroma) où la teinte compte à
+# Familles de teintes : saturation au-delà des gris (family_grey) où la teinte compte à
 # moitié ; elle compte pleinement un peu au-delà. Les gris n'ont pas de teinte.
 family_ramp = 0.02
+# Familles de teintes : saturation sous laquelle une couleur est un gris, sans teinte.
+#
+# 0,03 rangeait une table de bois pâle (0,028) avec les gris ; 0,01 laissait le bruit des
+# noirs passer devant une peau.
+family_grey = 0.015
+# Familles de teintes, « Auto » : écart de teinte au-delà duquel un point n'a pas sa couleur.
+#
+# Mesuré dans l'espace des familles (une teinte franche compte 1) : « Auto » ajoute une
+# couleur tant qu'une part `distinct_share` de l'image en est là.
+family_gap = 0.4
+# « Auto » : part de l'image sous laquelle une couleur est une miette, rendue à la plus proche.
+#
+# Les pixels mêlés d'un bord, en JPEG ; 2 % emportait un pull de 2 %.
+crumbs = 0.01
 # Couleurs en grand de l'interface et « Auto » : choisies dans l'espace des ombres.
 #
 # Essai (case « Ombres » de la boîte des couleurs) : le calcul du 06/12/2026, qui amplifie
