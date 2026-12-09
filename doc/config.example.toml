@@ -910,6 +910,21 @@ family_light_gap = 0.35
 #
 # Les pixels mêlés d'un bord, en JPEG ; 2 % emportait un pull de 2 %.
 crumbs = 0.01
+# Recherches de couleur : poids de l'écart de clarté.
+#
+# La distance des recherches sépare clarté, saturation et teinte, la teinte et la
+# saturation comptant plus (un ocre pipeté ne retrouve plus des peaux orangées) ; l'écart de
+# teinte suit la saturation, deux gris voisins restent voisins.
+colour_lightness = 1.0
+# Recherches de couleur : poids de l'écart de saturation (chroma d'OKLab).
+colour_chroma = 8.0
+# Recherches de couleur : poids de l'écart de teinte.
+colour_hue = 20.0
+# Recherches de couleur : adoucissement des écarts de saturation et de teinte des couleurs saturées.
+#
+# Divisés par 1 + cette valeur × le chroma moyen, comme CIEDE2000 : deux bleus très saturés
+# à deux degrés l'un de l'autre restent voisins.
+colour_damping = 12.0
 # Couleurs en grand de l'interface et « Auto » : choisies dans l'espace des ombres.
 #
 # Essai (case « Ombres » de la boîte des couleurs) : le calcul du 06/12/2026, qui amplifie

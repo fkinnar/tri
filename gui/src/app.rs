@@ -7391,7 +7391,11 @@ impl TriApp {
                 p,
                 weight,
             )),
-            (None, Some(q)) => p.colours_cost(q, weight, self.settings.palette.colour_coverage),
+            (None, Some(q)) => p.colours_cost(
+                q,
+                &self.settings.palette,
+                self.settings.palette.colour_coverage,
+            ),
             (None, None) => Some(0.0),
         };
         // Noir et blanc et couleur ne se mélangent pas (retour du 21/11/2026) : une

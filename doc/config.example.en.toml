@@ -903,6 +903,21 @@ family_light_gap = 0.35
 #
 # The mixed pixels of an edge, in JPEG; 2% took away a 2% sweater.
 crumbs = 0.01
+# Colour searches: weight of the lightness gap.
+#
+# The search distance separates lightness, saturation and hue, hue and saturation counting
+# more (a picked ochre no longer finds orange skins); the hue gap follows saturation, two
+# neighbouring greys stay close.
+colour_lightness = 1.0
+# Colour searches: weight of the saturation gap (OKLab chroma).
+colour_chroma = 8.0
+# Colour searches: weight of the hue gap.
+colour_hue = 20.0
+# Colour searches: softening of the saturation and hue gaps of saturated colours.
+#
+# Divided by 1 + this value × the mean chroma, as in CIEDE2000: two very saturated blues two
+# degrees apart stay close.
+colour_damping = 12.0
 # Large colours in the interface and "Auto": chosen in the shadows space.
 #
 # Trial ("Shadows" checkbox of the colours box): the computation of 2026-12-06, which

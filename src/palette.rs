@@ -262,6 +262,15 @@ pub struct PaletteSettings {
     /// « Auto » : part de l'image sous laquelle une couleur est une miette, rendue à la
     /// plus proche (retour du 09/12/2026 : à 2 %, un pull de 2 % disparaissait).
     pub crumbs: f32,
+    /// Recherches de couleur ([`search_distance`]) : poids de l'écart de clarté.
+    pub colour_lightness: f32,
+    /// Recherches de couleur : poids de l'écart de saturation (chroma d'OKLab).
+    pub colour_chroma: f32,
+    /// Recherches de couleur : poids de l'écart de teinte (proportionnel à la saturation).
+    pub colour_hue: f32,
+    /// Recherches de couleur : adoucissement des écarts de saturation et de teinte quand la
+    /// saturation monte (comme CIEDE2000).
+    pub colour_damping: f32,
     /// Vue en grand de l'interface ([`posterize_shaded`]) et « Auto » : couleurs choisies
     /// dans l'espace des ombres ([`to_shade`], le calcul du 06/12/2026) plutôt que par
     /// familles de teintes. Essai (retour du 09/12/2026), case « Ombres » de la boîte.
@@ -309,6 +318,10 @@ impl Default for PaletteSettings {
             family_gap: 0.4,
             family_light_gap: 0.35,
             crumbs: 0.01,
+            colour_lightness: 1.0,
+            colour_chroma: 8.0,
+            colour_hue: 20.0,
+            colour_damping: 12.0,
             shadow_space: false,
         }
     }
@@ -397,15 +410,12 @@ impl Coverage {
         self.total == 0
     }
 
-    /// Part des pixels à moins de `radius` de `oklab` (teinte et saturation comptées
-    /// `chroma_weight` fois).
-    pub fn share_within(&self, oklab: [f32; 3], radius: f32, chroma_weight: f32) -> f32 {
+    /// Part des pixels à moins de `radius` de `oklab` ([`search_distance`]).
+    pub fn share_within(&self, oklab: [f32; 3], radius: f32, settings: &PaletteSettings) -> f32 {
         let near: u32 = self
             .bins
             .iter()
-            .filter(|(bin, _)| {
-                weighted_distance(cover_centre(*bin), oklab, chroma_weight) <= radius
-            })
+            .filter(|(bin, _)| search_distance(cover_point(*bin, oklab), oklab, settings) <= radius)
             .map(|&(_, n)| u32::from(n))
             .sum();
         near as f32 / self.total.max(1) as f32
@@ -446,19 +456,19 @@ impl Coverage {
 
     /// Distance à `oklab` en deçà de laquelle se trouve au moins `min_share` de l'image
     /// (les miettes plus petites ne comptent pas) ; `None` sans point.
-    pub fn reach(&self, oklab: [f32; 3], chroma_weight: f32, min_share: f32) -> Option<f32> {
+    pub fn reach(
+        &self,
+        oklab: [f32; 3],
+        settings: &PaletteSettings,
+        min_share: f32,
+    ) -> Option<f32> {
         if self.is_empty() {
             return None;
         }
         let mut near: Vec<(f32, u16)> = self
             .bins
             .iter()
-            .map(|&(bin, n)| {
-                (
-                    weighted_distance(cover_centre(bin), oklab, chroma_weight),
-                    n,
-                )
-            })
+            .map(|&(bin, n)| (search_distance(cover_point(bin, oklab), oklab, settings), n))
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         let wanted = (min_share.max(0.0) * self.total as f32).max(1.0);
@@ -484,6 +494,24 @@ fn cover_bin([l, a, b]: [f32; 3]) -> u16 {
     ((l * COVER_AB + a) * COVER_AB + b) as u16
 }
 
+/// Le point de la case `bin` de [`Coverage`] d'où une recherche mesure la distance à
+/// `oklab` : à mi-chemin entre son centre et son point le plus proche de `oklab` (retour du
+/// 09/12/2026 : la teinte et la saturation comptant plusieurs fois, l'écart dû aux cases
+/// passait la tolérance de départ, une couleur pipetée ne retrouvait plus sa photo ; le
+/// point le plus proche, lui, laissait entrer des couleurs lointaines).
+fn cover_point(bin: u16, oklab: [f32; 3]) -> [f32; 3] {
+    let centre = cover_centre(bin);
+    let half = [
+        0.5 / COVER_L as f32,
+        COVER_AB_MAX / COVER_AB as f32,
+        COVER_AB_MAX / COVER_AB as f32,
+    ];
+    std::array::from_fn(|i| {
+        let nearest = oklab[i].clamp(centre[i] - half[i], centre[i] + half[i]);
+        (centre[i] + nearest) / 2.0
+    })
+}
+
 /// Centre d'une case de [`Coverage`].
 fn cover_centre(bin: u16) -> [f32; 3] {
     let bin = u32::from(bin);
@@ -497,16 +525,15 @@ fn cover_centre(bin: u16) -> [f32; 3] {
 }
 
 impl Palette {
-    /// Part de l'image dont la couleur est à moins de `radius` de `oklab` (distance OKLab,
-    /// teinte et saturation comptées `chroma_weight` fois, comme [`distance`]) : « contient
-    /// assez de ce bleu ».
-    pub fn share_near(&self, oklab: [f32; 3], radius: f32, chroma_weight: f32) -> f32 {
+    /// Part de l'image dont la couleur est à moins de `radius` de `oklab`
+    /// ([`search_distance`]) : « contient assez de ce bleu ».
+    pub fn share_near(&self, oklab: [f32; 3], radius: f32, settings: &PaletteSettings) -> f32 {
         if !self.coverage.is_empty() {
-            return self.coverage.share_within(oklab, radius, chroma_weight);
+            return self.coverage.share_within(oklab, radius, settings);
         }
         self.swatches
             .iter()
-            .filter(|s| weighted_distance(s.oklab, oklab, chroma_weight) <= radius)
+            .filter(|s| search_distance(s.oklab, oklab, settings) <= radius)
             .map(|s| s.share)
             .sum()
     }
@@ -580,9 +607,10 @@ impl Palette {
     pub fn colours_cost(
         &self,
         query: &ColourQuery,
-        chroma_weight: f32,
+        settings: &PaletteSettings,
         min_share: f32,
     ) -> Option<f32> {
+        let chroma_weight = settings.chroma_weight;
         // Couleur moyenne : la teinte et la saturation surtout, la clarté peu (une photo à
         // dominante bleue mais sombre reste « bleue en moyenne »).
         if let Some(lightness) = query.mean {
@@ -602,7 +630,7 @@ impl Palette {
                 Some(_) => query.radius * (1.0 + query.widen * rank as f32),
                 None => query.radius,
             };
-            let d = self.nearest(oklab, chroma_weight, min_share)?;
+            let d = self.nearest(oklab, settings, min_share)?;
             if d > radius {
                 return None;
             }
@@ -612,7 +640,7 @@ impl Palette {
             let cost = match query.hierarchy {
                 None => d,
                 Some(_) => {
-                    let share = self.share_near(oklab, radius, chroma_weight);
+                    let share = self.share_near(oklab, radius, settings);
                     (1.0 - share) + query.proximity * d / radius.max(1e-6)
                 }
             };
@@ -628,15 +656,20 @@ impl Palette {
     /// Distance de la couleur de la palette la plus proche de `oklab` (comptée comme
     /// [`distance`]), parmi celles d'au moins `min_share` de l'image ; `None` s'il n'y en a
     /// aucune. « Contient cette couleur » : plus elle est petite, plus l'image la contient.
-    pub fn nearest(&self, oklab: [f32; 3], chroma_weight: f32, min_share: f32) -> Option<f32> {
+    pub fn nearest(
+        &self,
+        oklab: [f32; 3],
+        settings: &PaletteSettings,
+        min_share: f32,
+    ) -> Option<f32> {
         // La vraie part des pixels proches (couverture), sinon les couleurs de la palette.
         if !self.coverage.is_empty() {
-            return self.coverage.reach(oklab, chroma_weight, min_share);
+            return self.coverage.reach(oklab, settings, min_share);
         }
         self.swatches
             .iter()
             .filter(|s| s.share >= min_share)
-            .map(|s| weighted_distance(s.oklab, oklab, chroma_weight))
+            .map(|s| search_distance(s.oklab, oklab, settings))
             .min_by(f32::total_cmp)
     }
 
@@ -927,6 +960,26 @@ fn hue_range(hues: &mut [f32]) -> f32 {
         largest_gap = largest_gap.max(w[1] - w[0]);
     }
     360.0 - largest_gap
+}
+
+/// Distance des recherches de couleur (« contient cette couleur », retour du 09/12/2026 :
+/// un ocre pipeté retrouvait des portraits sans jaune, leurs ombres de peau orangées étant
+/// proches en OKLab) : l'écart de clarté, de saturation (chroma) et de **teinte** séparés,
+/// comptés `colour_lightness`, `colour_chroma` et `colour_hue` fois, ces deux derniers
+/// adoucis quand la saturation monte (divisés par 1 + `colour_damping` × le chroma moyen,
+/// comme CIEDE2000 : deux bleus très saturés à deux degrés l'un de l'autre restent
+/// voisins). L'écart de teinte est proportionnel à la saturation : deux gris voisins
+/// restent voisins (les familles de teintes, essayées d'abord, les séparaient : 0,22).
+pub fn search_distance(a: [f32; 3], b: [f32; 3], settings: &PaletteSettings) -> f32 {
+    let (ca, cb) = (a[1].hypot(a[2]), b[1].hypot(b[2]));
+    let dab2 = (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2);
+    let dc = ca - cb;
+    let dh2 = (dab2 - dc * dc).max(0.0);
+    let soften = 1.0 + settings.colour_damping * (ca + cb) / 2.0;
+    ((settings.colour_lightness * (a[0] - b[0])).powi(2)
+        + (settings.colour_chroma * dc / soften).powi(2)
+        + (settings.colour_hue / soften).powi(2) * dh2)
+        .sqrt()
 }
 
 /// Distance dans OKLab, a et b comptés `chroma_weight` fois.
@@ -3706,12 +3759,15 @@ mod tests {
             ],
         };
         let target = [0.5, -0.1, 0.0];
-        assert_eq!(p.nearest(target, 1.0, 0.0), Some(0.0));
+        let s = PaletteSettings::default();
+        assert_eq!(p.nearest(target, &s, 0.0), Some(0.0));
+        // La miette ignorée : la couleur restante, de teinte opposée, est loin.
+        let far = p.nearest(target, &s, 0.02).unwrap();
         assert!(
-            (p.nearest(target, 1.0, 0.02).unwrap() - 0.2).abs() < 1e-6,
+            (far - search_distance([0.5, 0.1, 0.0], target, &s)).abs() < 1e-6,
             "la miette ignorée"
         );
-        assert_eq!(Palette::default().nearest(target, 1.0, 0.0), None);
+        assert_eq!(Palette::default().nearest(target, &s, 0.0), None);
     }
 
     #[test]
@@ -3721,8 +3777,13 @@ mod tests {
             &PaletteSettings::default(),
         );
         let blue = working_to_oklab([45, 65, 195]);
-        assert!((p.share_near(blue, 0.05, 1.0) - 0.3).abs() < 0.03);
-        assert_eq!(p.share_near(srgb_to_oklab([0, 255, 0]), 0.05, 2.0), 0.0);
+        let s = PaletteSettings::default();
+        // Un bleu voisin, dans la tolérance de départ : ses 30 %.
+        assert!((p.share_near(blue, s.colour_radius, &s) - 0.3).abs() < 0.03);
+        assert_eq!(
+            p.share_near(srgb_to_oklab([0, 255, 0]), s.colour_radius, &s),
+            0.0
+        );
     }
 
     #[test]
@@ -3741,18 +3802,18 @@ mod tests {
         let s = PaletteSettings::default();
         let palette = extract(&image, &s);
         let picked = working_to_oklab(skin_shadow);
-        let reach = palette
-            .nearest(picked, s.chroma_weight, s.colour_min_share)
-            .unwrap();
-        assert!(reach < 0.04, "trouvée : {reach}");
+        let reach = palette.nearest(picked, &s, s.colour_min_share).unwrap();
+        // Trouvée dans la tolérance de départ (les cases de la couverture laissent un petit
+        // écart, que la teinte et la saturation, comptées plus, agrandissent).
+        assert!(reach < s.colour_radius, "trouvée : {reach}");
         assert!(
-            (palette.share_near(picked, 0.05, s.chroma_weight) - 0.05).abs() < 0.02,
+            (palette.share_near(picked, 0.05, &s) - 0.05).abs() < 0.02,
             "5 % de l'image"
         );
         // Une couleur absente reste loin ; une miette sous la part minimale ne compte pas.
         let blue = working_to_oklab([30, 60, 200]);
-        assert!(palette.nearest(blue, s.chroma_weight, 0.02).unwrap() > 0.3);
-        assert!(palette.nearest(picked, s.chroma_weight, 0.2).unwrap() > reach);
+        assert!(palette.nearest(blue, &s, 0.02).unwrap() > 0.3);
+        assert!(palette.nearest(picked, &s, 0.2).unwrap() > reach);
     }
 
     #[test]
@@ -3806,6 +3867,46 @@ mod tests {
     }
 
     #[test]
+    fn an_ochre_finds_ochre_backgrounds_not_warm_skin() {
+        // Retour du 09/12/2026 (vidéo) : l'ocre d'un fond pipeté (#8a651c) retrouvait des
+        // portraits au fond violet, sans jaune : leurs ombres de peau orangées, la barbe, le
+        // bord du bonnet étaient proches en OKLab. La teinte et la saturation comptent plus.
+        let srgb = |c: [u8; 3]| {
+            Swatch {
+                oklab: srgb_to_oklab(c),
+                share: 0.0,
+            }
+            .working()
+        };
+        let s = PaletteSettings::default();
+        let ochre = srgb_to_oklab([0x8a, 0x65, 0x1c]);
+        let yellow_back = bands(&[
+            (srgb([0x8a, 0x65, 0x1c]), 30),
+            (srgb([0x50, 0x3a, 0x10]), 20),
+            (srgb([0x15, 0x18, 0x25]), 40),
+            (srgb([0xc8, 0xa0, 0x90]), 10),
+        ]);
+        let violet_back = bands(&[
+            (srgb([0x52, 0x3b, 0x61]), 40),
+            (srgb([0xa0, 0x70, 0x5a]), 15),
+            (srgb([0xd5, 0xa5, 0x90]), 10),
+            (srgb([0x8a, 0x85, 0x80]), 15),
+            (srgb([0x5e, 0x47, 0x43]), 10),
+            (srgb([0xa0, 0x2f, 0x34]), 10),
+        ]);
+        let reach = |image: &Bitmap, s: &PaletteSettings| {
+            extract(image, s)
+                .nearest(ochre, s, s.colour_coverage)
+                .unwrap()
+        };
+        assert!(reach(&yellow_back, &s) < s.colour_radius, "le fond ocre");
+        assert!(
+            reach(&violet_back, &s) > s.colour_radius_max,
+            "ni au bout du curseur"
+        );
+    }
+
+    #[test]
     fn a_small_highlight_is_found_with_the_colour_coverage() {
         // Retour du 21/11/2026 (vidéo) : un reflet orangé pipeté sur une photo violette ne
         // la retrouvait pas : moins de 2 % de l'image.
@@ -3815,17 +3916,11 @@ mod tests {
         let palette = extract(&image, &s);
         let picked = working_to_oklab(highlight);
         assert!(
-            palette
-                .nearest(picked, s.chroma_weight, s.colour_min_share)
-                .unwrap()
-                > s.colour_radius,
+            palette.nearest(picked, &s, s.colour_min_share).unwrap() > s.colour_radius,
             "à 2 %, pas trouvé"
         );
         assert!(
-            palette
-                .nearest(picked, s.chroma_weight, s.colour_coverage)
-                .unwrap()
-                < 0.04,
+            palette.nearest(picked, &s, s.colour_coverage).unwrap() < s.colour_radius,
             "à 0,5 %, trouvé"
         );
     }
@@ -3867,8 +3962,7 @@ mod tests {
             widen: s.colour_widen,
             mean,
         };
-        let cost =
-            |p: &Palette, q: &ColourQuery| p.colours_cost(q, s.chroma_weight, s.colour_coverage);
+        let cost = |p: &Palette, q: &ColourQuery| p.colours_cost(q, &s, s.colour_coverage);
         let ordinary = query(skin, None);
         assert!(cost(&blue_cast, &ordinary).is_some() && cost(&portrait, &ordinary).is_some());
         let mean = Some(s.mean_lightness);
@@ -3898,9 +3992,7 @@ mod tests {
         // Un bleu un peu à côté : à 1,1 fois la tolérance.
         let mut off = working_to_oklab(blue);
         off[0] += 0.08;
-        let d = palette
-            .nearest(off, s.chroma_weight, s.colour_coverage)
-            .unwrap();
+        let d = palette.nearest(off, &s, s.colour_coverage).unwrap();
         let radius = d / 1.1;
         let query = |hierarchy| ColourQuery {
             colours: vec![red, off],
@@ -3910,7 +4002,7 @@ mod tests {
             widen: s.colour_widen,
             mean: None,
         };
-        let cost = |q: &ColourQuery| palette.colours_cost(q, s.chroma_weight, s.colour_coverage);
+        let cost = |q: &ColourQuery| palette.colours_cost(q, &s, s.colour_coverage);
         assert!(cost(&query(None)).is_none(), "absolue : trop loin");
         assert!(
             cost(&query(Some(s.colour_hierarchy))).is_some(),
@@ -4001,7 +4093,7 @@ mod tests {
             widen: s.colour_widen,
             mean: None,
         };
-        let cost = |q: &ColourQuery| palette.colours_cost(q, s.chroma_weight, s.colour_coverage);
+        let cost = |q: &ColourQuery| palette.colours_cost(q, &s, s.colour_coverage);
         assert!(cost(&query(&[red, blue], None)).is_some());
         assert!(
             cost(&query(&[red, green], None)).is_none(),
@@ -4010,7 +4102,7 @@ mod tests {
         // Une couleur seule : sa distance, comme avant.
         assert_eq!(
             cost(&query(&[red], None)),
-            palette.nearest(working_to_oklab(red), s.chroma_weight, s.colour_coverage)
+            palette.nearest(working_to_oklab(red), &s, s.colour_coverage)
         );
     }
 
@@ -4030,10 +4122,7 @@ mod tests {
             widen: s.colour_widen,
             mean: None,
         };
-        let cost = |p: &Palette, q: &ColourQuery| {
-            p.colours_cost(q, s.chroma_weight, s.colour_coverage)
-                .unwrap()
-        };
+        let cost = |p: &Palette, q: &ColourQuery| p.colours_cost(q, &s, s.colour_coverage).unwrap();
         let red_first = query(&[red, blue], Some(s.colour_hierarchy));
         assert!(cost(&mostly_red, &red_first) < cost(&mostly_blue, &red_first));
         let blue_first = query(&[blue, red], Some(s.colour_hierarchy));
@@ -4106,7 +4195,7 @@ mod tests {
             .min_by(|a, b| a.share.total_cmp(&b.share))
             .unwrap()
             .oklab;
-        let near = |p: &Palette| p.nearest(orange, s.chroma_weight, s.colour_coverage);
+        let near = |p: &Palette| p.nearest(orange, &s, s.colour_coverage);
         assert!(near(seen).unwrap() < near(&p).unwrap_or(f32::INFINITY));
         // Une grande image est réduite d'abord (`perceived_side`) : même palette, à peu près.
         let big = Bitmap {
@@ -4118,7 +4207,7 @@ mod tests {
                 .collect(),
         };
         let from_big = extract_perceived(&big, &s);
-        let orange_big = from_big.nearest(orange, s.chroma_weight, s.colour_coverage);
+        let orange_big = from_big.nearest(orange, &s, s.colour_coverage);
         assert!(orange_big.is_some_and(|d| d < 0.05), "{from_big:?}");
         // Les grandes couleurs, à peu près les mêmes (la réduction peut ajouter une petite
         // couleur de bord, entre les deux).

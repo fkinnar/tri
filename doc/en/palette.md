@@ -95,9 +95,21 @@ kept at the end, those without a possible palette removed. Slider start and end:
 
 ## Share of a colour (`Palette::share_near`)
 
-The share of the image whose colour is within an OKLab radius of a given colour: "has
-enough of this blue". Measured like the distances between palettes (hue and saturation
-`chroma_weight` times). "Contains this colour" uses `Palette::nearest` instead: the distance of the closest
+The share of the image whose colour is within a radius of a given colour: "has enough of
+this blue". Search distance (`search_distance`, feedback of 2026-12-09: a picked ochre
+found portraits on a violet background, without yellow, their orange skin shadows and
+beard being close in OKLab): the lightness, saturation and hue gaps separated, counted
+`colour_lightness` (1), `colour_chroma` (8) and `colour_hue` (20) times, the last two
+softened as saturation rises (divided by 1 + `colour_damping` (12) × the mean chroma, as in
+CIEDE2000: without it, two very saturated blues two degrees apart were 0.095 apart). The
+hue gap is proportional to saturation: two neighbouring greys stay close (0.045; the
+hue-families space, tried first, set them 0.22 apart and an almost grey colour no longer
+found its photo). Same tolerance scales: a lighter, darker or brighter ochre stays at
+0.12–0.26; an orange skin goes from 0.13 to 0.50, a grey beard from 0.2 to 0.45, orange
+from 0.17 to 0.53: out even at the slider's end (0.4). Coverage bins are measured from a
+point halfway between their centre and their point nearest the searched colour
+(`cover_point`): from the centre, their gap, magnified by these weights, exceeded the
+starting tolerance. "Contains this colour" uses `Palette::nearest` instead: the distance of the closest
 palette colour, specks under `colour_min_share` (0.02) ignored; tolerance `colour_radius`
 (0.1), `colour_radius_max` (0.4).
 

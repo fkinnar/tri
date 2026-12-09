@@ -98,9 +98,22 @@ et bout du curseur : `similar_threshold` (0,12), `similar_max` (0,5).
 
 ## Part d'une couleur (`Palette::share_near`)
 
-La part de l'image dont la couleur est à moins d'un rayon OKLab d'une couleur donnée :
-« contient assez de ce bleu ». Comptée comme les distances entre palettes (teinte et
-saturation `chroma_weight` fois). « Contient cette couleur » utilise plutôt `Palette::nearest` : la distance de la couleur
+La part de l'image dont la couleur est à moins d'un rayon d'une couleur donnée :
+« contient assez de ce bleu ». Distance des recherches (`search_distance`, retour du
+09/12/2026 : un ocre pipeté retrouvait des portraits au fond violet, sans jaune, leurs
+ombres de peau orangées et leur barbe étant proches en OKLab) : les écarts de clarté, de
+saturation et de teinte séparés, comptés `colour_lightness` (1), `colour_chroma` (8) et
+`colour_hue` (20) fois, ces deux derniers adoucis quand la saturation monte (divisés par
+1 + `colour_damping` (12) × le chroma moyen, comme CIEDE2000 : sans cela, deux bleus très
+saturés à deux degrés l'un de l'autre étaient à 0,095). L'écart de teinte est
+proportionnel à la saturation : deux gris voisins restent voisins (0,045 ; l'espace des
+familles de teintes, essayé d'abord, les séparait à 0,22 et une couleur presque grise ne
+retrouvait plus sa photo). Mêmes échelles de tolérance : un ocre plus clair, plus sombre
+ou plus vif reste à 0,12–0,26 ; une peau orangée passe de 0,13 à 0,50, une barbe grise de
+0,2 à 0,45, l'orange de 0,17 à 0,53 : dehors même au bout du curseur (0,4). Les cases de la
+couverture se mesurent depuis un point à mi-chemin entre leur centre et leur point le plus
+proche de la couleur cherchée (`cover_point`) : depuis le centre, leur écart, amplifié par
+ces poids, dépassait la tolérance de départ. « Contient cette couleur » utilise plutôt `Palette::nearest` : la distance de la couleur
 de la palette la plus proche, miettes sous `colour_min_share` (0,02) ignorées ; tolérance
 `colour_radius` (0,1), `colour_radius_max` (0,4).
 
