@@ -871,6 +871,15 @@ perceived_side = 512
 # une étude de valeurs (une chemise claire sous une lumière violette va avec le visage
 # plutôt qu'avec le fond). Le mode « masses » a son curseur.
 posterize_lightness = 1.0
+# Teintes isolées : part de l'image au-delà de laquelle une teinte saturée, loin de toutes
+# les couleurs choisies, en reçoit une.
+#
+# Sans elle, une petite tache très colorée (un bonnet rouge, 5 % de l'image) se fond dans la
+# couleur voisine la plus présente. 0 : jamais.
+distinct_share = 0.02
+# Teintes isolées : écart de teinte et de saturation (a, b d'OKLab) au-delà duquel une
+# couleur n'est pas rendue par la couleur choisie la plus proche.
+distinct_gap = 0.1
 
 [index]
 # Noter les palettes dans l'index de recherche de tous les dossiers.

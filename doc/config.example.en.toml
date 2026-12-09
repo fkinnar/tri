@@ -864,6 +864,15 @@ perceived_side = 512
 # shirt under violet light goes with the face rather than the background). The "masses"
 # mode has its slider.
 posterize_lightness = 1.0
+# Isolated hues: share of the image above which a saturated hue, far from all the chosen
+# colours, gets one.
+#
+# Without it, a small, very colourful patch (a red hat, 5% of the image) melts into the
+# most present nearby colour. 0: never.
+distinct_share = 0.02
+# Isolated hues: hue and saturation gap (OKLab a, b) above which a colour is not rendered
+# by the nearest chosen colour.
+distinct_gap = 0.1
 
 [index]
 # Record the palettes in the search index of all folders.

@@ -29,6 +29,14 @@ voir [colour.md](colour.md)) ; OKLab est calculé depuis la lumière linéaire.
    proche de la moyenne, puis chaque fois le point situé au milieu, en cumul, des
    distances au carré aux centres déjà pris (une version déterministe de
    k-moyennes++).
+   **Teintes isolées** (`keep_distinct_hues`, retour du 09/12/2026) : les k-moyennes
+   comptent des surfaces ; un bonnet rouge (5 % de l'image) coûtait moins fondu dans le
+   brun des ombres que deux tons de pull confondus, et disparaissait. Tant que des points
+   saturés (chroma d'au moins `mono_toned_chroma`), d'une même teinte, à plus de
+   `distinct_gap` (0,1 en a, b) de leur couleur et pesant au moins `distinct_share` (2 %)
+   de l'image restent, ils prennent la place de la couleur la moins coûteuse à retirer,
+   puis les k-moyennes reprennent. Vaut aussi pour la vue en grand, « Auto » et les
+   couleurs perçues ; sans teinte isolée, rien ne change (vérifié sur 64 photos variées).
 3. Les couleurs plus proches que `merge` (0,03, à peine distinguables côte à côte) sont
    fusionnées ; celles sous `min_share` (2 %) sont retirées, les parts recalculées.
 

@@ -27,6 +27,14 @@ Images come in tri's working space (Rec.2020 primaries, sRGB curve, see
    randomness** (same image, same palette, from one run to the next): the point nearest
    the mean, then each time the point halfway, cumulatively, through the squared
    distances to the centres already taken (a deterministic k-means++).
+   **Isolated hues** (`keep_distinct_hues`, feedback of 2026-12-09): k-means counts
+   areas; a red hat (5 % of the image) cost less melted into the brown of the shadows than
+   two sweater tones merged, and vanished. While saturated points (chroma at least
+   `mono_toned_chroma`) of one hue, more than `distinct_gap` (0.1 in a, b) from their
+   colour and weighing at least `distinct_share` (2 %) of the image remain, they take the
+   place of the colour cheapest to remove, then k-means runs again. Also applies to the
+   large view, "Auto" and perceived colours; without an isolated hue nothing changes
+   (checked on 64 varied photos).
 3. Colours closer than `merge` (0.03, barely distinguishable side by side) are merged;
    those under `min_share` (2 %) are removed, shares computed again.
 
