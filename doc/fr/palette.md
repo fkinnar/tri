@@ -51,6 +51,8 @@ plus le rouge (bonnet et peau) ; 4, la peau à part ; 5, le noir. Les couleurs r
 la moyenne OKLab des points de chacune. Départ supplémentaire par moitiés le long de l'axe
 principal (`halves_centres`) : celui par le point le plus éloigné prenait un pixel isolé.
 « Masses » (clarté comptée plus) et « Auto » gardent leurs espaces.
+« Masses » garde les familles tant que sa clarté n'est pas renforcée (`masses_lightness`
+= 1, défaut) ; renforcée, c'est une étude de valeurs en OKLab, sans réservation de teinte.
 3. Les couleurs plus proches que `merge` (0,03, à peine distinguables côte à côte) sont
    fusionnées ; celles sous `min_share` (2 %) sont retirées, les parts recalculées.
 

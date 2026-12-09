@@ -49,6 +49,8 @@ the skin apart; 5, black. Rendered colours are the OKLab mean of each one's poin
 extra start by halves along the principal axis (`halves_centres`): the farthest-point
 start took an isolated pixel. "Masses" (lightness counted more) and "Auto" keep their
 spaces.
+"Masses" keeps the families while its lightness is not raised (`masses_lightness` = 1,
+the default); raised, it is a value study in OKLab, without hue reservation.
 3. Colours closer than `merge` (0.03, barely distinguishable side by side) are merged;
    those under `min_share` (2 %) are removed, shares computed again.
 

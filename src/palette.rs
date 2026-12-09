@@ -1536,11 +1536,13 @@ fn posterize_in(
         if family {
             return cluster_best_halves(points, k.min(16), settings.iterations);
         }
-        let centres = if shade {
-            cluster_best_split(points, k.min(16), settings.iterations)
-        } else {
-            cluster_best(points, None, k.min(16), settings.iterations)
-        };
+        // « Masses » à clarté renforcée : une étude de valeurs, sans réservation de teinte
+        // (ses couleurs viennent de la répartition sans ce poids, une masse de clarté n'est
+        // pas une teinte : le rouge réservé s'y posait sur une autre masse).
+        if !shade {
+            return cluster_best(points, None, k.min(16), settings.iterations);
+        }
+        let centres = cluster_best_split(points, k.min(16), settings.iterations);
         keep_distinct_hues(points, None, centres, settings, &samples)
     };
     let spaced: Vec<[f32; 3]> = samples.iter().map(|&p| up.apply(space(p))).collect();
@@ -1561,8 +1563,7 @@ fn posterize_in(
     // La clarté pesant plus : les couleurs de la répartition sans ce poids.
     // (jamais en familles : leur poids de clarté est le sien).
     let centres = steady_colours(centres, settings, || {
-        let centres = cluster_best(&samples, None, k.min(16), settings.iterations);
-        keep_distinct_hues(&samples, None, centres, settings, &samples)
+        cluster_best(&samples, None, k.min(16), settings.iterations)
     });
     let colours: Vec<[u8; 3]> = centres
         .iter()
