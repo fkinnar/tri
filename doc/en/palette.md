@@ -47,10 +47,16 @@ counted `family_lightness` times (0.5); greys have no hue there (their noise no 
 splits them). On the portrait: 2 colours, violet and khaki; 3, plus red (hat and skin); 4,
 the skin apart; 5, black. Rendered colours are the OKLab mean of each one's points. An
 extra start by halves along the principal axis (`halves_centres`): the farthest-point
-start took an isolated pixel. "Masses" (lightness counted more) and "Auto" keep their
-spaces.
-"Masses" keeps the families while its lightness is not raised (`masses_lightness` = 1,
-the default); raised, it is a value study in OKLab, without hue reservation.
+start took an isolated pixel. In the interface, the large view (manual and "Auto",
+`posterize_shaded`) and "Masses" also go through the families; "Auto" measures its error
+there (`auto_count`). The box's **"Shadows"** checkbox (`shadow_space`, trial of
+2026-12-09) goes back to the shadows space of 2026-12-06 (`to_shade`), to compare.
+"Masses" with raised lightness (`masses_lightness` > 1) is a value study: shadows space,
+without hue reservation.
+"Auto" then drops its crumbs (`drop_crumbs`): a colour under `min_share` (the mixed pixels
+of an edge, in JPEG) gives its pixels to the nearest kept colour; settling ambiguous
+pixels (`settle_ambiguous`) only serves in the shadows space (with families, it gave the
+skin back to khaki).
 3. Colours closer than `merge` (0.03, barely distinguishable side by side) are merged;
    those under `min_share` (2 %) are removed, shares computed again.
 

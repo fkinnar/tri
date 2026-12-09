@@ -884,6 +884,11 @@ family_chroma = 0.5
 # Hue families: saturation beyond the greys (mono_chroma) where hue counts half; it counts
 # fully a little beyond. Greys have no hue.
 family_ramp = 0.02
+# Large colours in the interface and "Auto": chosen in the shadows space.
+#
+# Trial ("Shadows" checkbox of the colours box): the computation of 2026-12-06, which
+# boosts the hues of dark areas, rather than hue families.
+shadow_space = false
 
 [index]
 # Record the palettes in the search index of all folders.

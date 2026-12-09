@@ -50,9 +50,16 @@ teinte (leur bruit ne les sépare plus). Sur le portrait : 2 couleurs, violet et
 plus le rouge (bonnet et peau) ; 4, la peau à part ; 5, le noir. Les couleurs rendues sont
 la moyenne OKLab des points de chacune. Départ supplémentaire par moitiés le long de l'axe
 principal (`halves_centres`) : celui par le point le plus éloigné prenait un pixel isolé.
-« Masses » (clarté comptée plus) et « Auto » gardent leurs espaces.
-« Masses » garde les familles tant que sa clarté n'est pas renforcée (`masses_lightness`
-= 1, défaut) ; renforcée, c'est une étude de valeurs en OKLab, sans réservation de teinte.
+Dans l'interface, la vue en grand (manuel et « Auto », `posterize_shaded`) et « Masses »
+passent aussi par les familles ; « Auto » y mesure son erreur (`auto_count`). La case
+**« Ombres »** de la boîte (`shadow_space`, essai du 09/12/2026) revient à l'espace des
+ombres du 06/12/2026 (`to_shade`), pour comparer. « Masses » à clarté renforcée
+(`masses_lightness` > 1) est une étude de valeurs : espace des ombres, sans réservation de
+teinte.
+« Auto » retire ensuite ses miettes (`drop_crumbs`) : une couleur sous `min_share` (les
+pixels mêlés d'un bord, en JPEG) rend ses pixels à la couleur gardée la plus proche ; le
+rattachement des pixels ambigus (`settle_ambiguous`) ne sert plus que dans l'espace des
+ombres (par familles, il rendait la peau au kaki).
 3. Les couleurs plus proches que `merge` (0,03, à peine distinguables côte à côte) sont
    fusionnées ; celles sous `min_share` (2 %) sont retirées, les parts recalculées.
 

@@ -891,6 +891,11 @@ family_chroma = 0.5
 # Familles de teintes : saturation au-delà des gris (mono_chroma) où la teinte compte à
 # moitié ; elle compte pleinement un peu au-delà. Les gris n'ont pas de teinte.
 family_ramp = 0.02
+# Couleurs en grand de l'interface et « Auto » : choisies dans l'espace des ombres.
+#
+# Essai (case « Ombres » de la boîte des couleurs) : le calcul du 06/12/2026, qui amplifie
+# les teintes des zones sombres, plutôt que les familles de teintes.
+shadow_space = false
 
 [index]
 # Noter les palettes dans l'index de recherche de tous les dossiers.

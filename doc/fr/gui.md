@@ -416,7 +416,7 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   23/11/2026 : dessous, la boîte était déséquilibrée), un curseur à crans : 0
   l'image telle quelle, 1 sa couleur moyenne (la dominante), n l'image en n couleurs (chaque
   pixel remplacé par la plus proche, `palette::posterize`), jusqu'à `[gui.colours_view]
-  max` (8) ; **N&B** au choix (`<leader> c g`, `core.colours.grey`, à la place des fausses couleurs
+  max` (8) ; case **« Ombres »** (essai du 09/12/2026, `[colours] shadow_space`, `set_shadow_space` : les couleurs choisies dans l'espace des ombres plutôt que par familles de teintes, manuel et « Auto », images calculées oubliées ; voir `palette.md`) ; **N&B** au choix (`<leader> c g`, `core.colours.grey`, à la place des fausses couleurs
   depuis le 24/11/2026, « en moins criard » : chaque couleur en gris selon sa clarté, du
   noir au blanc à pas égaux selon le nombre de couleurs, `palette::grey_levels`, la bande des
   proportions coupée en deux en légende, à la même hauteur, chaque gris au-dessus de sa couleur (06/12/2026 :

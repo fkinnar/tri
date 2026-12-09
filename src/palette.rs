@@ -248,6 +248,10 @@ pub struct PaletteSettings {
     /// Familles de teintes : chroma au-delà des gris (`mono_chroma`) à partir duquel la
     /// teinte compte à moitié (elle compte pleinement un peu au-delà).
     pub family_ramp: f32,
+    /// Vue en grand de l'interface ([`posterize_shaded`]) et « Auto » : couleurs choisies
+    /// dans l'espace des ombres ([`to_shade`], le calcul du 06/12/2026) plutôt que par
+    /// familles de teintes. Essai (retour du 09/12/2026), case « Ombres » de la boîte.
+    pub shadow_space: bool,
 }
 
 impl Default for PaletteSettings {
@@ -287,6 +291,7 @@ impl Default for PaletteSettings {
             family_lightness: 0.5,
             family_chroma: 0.5,
             family_ramp: 0.02,
+            shadow_space: false,
         }
     }
 }
@@ -1482,7 +1487,30 @@ pub fn posterize_shaded(
     k: usize,
     settings: &PaletteSettings,
 ) -> (Bitmap, Vec<Swatch>) {
-    posterize_in(bitmap, k, settings, true)
+    posterize_in(bitmap, k, settings, uses_shade(settings))
+}
+
+/// Vrai si la vue en grand et « Auto » choisissent leurs couleurs dans l'espace des ombres
+/// : demandé (`shadow_space`), ou la clarté renforcée (« Masses », une étude de valeurs) ;
+/// sinon par familles de teintes ([`to_family`], retour du 09/12/2026).
+fn uses_shade(settings: &PaletteSettings) -> bool {
+    settings.shadow_space || (settings.posterize_lightness - 1.0).abs() >= 1e-3
+}
+
+/// Un point OKLab dans l'espace où la vue en grand choisit ses couleurs ([`uses_shade`]) :
+/// les retouches qui suivent ([`merge_soft`], [`settle_ambiguous`]) jugent là aussi (retour
+/// du 09/12/2026 : jugée dans les ombres, la peau choisie par familles revenait au kaki).
+fn view_space(p: [f32; 3], settings: &PaletteSettings) -> [f32; 3] {
+    if uses_shade(settings) {
+        to_shade(p)
+    } else {
+        to_family(p, settings)
+    }
+}
+
+/// Écart de deux couleurs (OKLab) dans l'espace de la vue en grand ([`view_space`]).
+fn view_distance(x: [f32; 3], y: [f32; 3], settings: &PaletteSettings) -> f32 {
+    oklab_distance(view_space(x, settings), view_space(y, settings))
 }
 
 /// OKLab vers l'espace de [`shade_distance`] (`a`, `b` rapportés à la clarté), et retour.
@@ -2013,10 +2041,15 @@ pub fn settle_ambiguous(
     posterized: &Bitmap,
     swatches: &[Swatch],
     ratio: f32,
+    settings: &PaletteSettings,
 ) -> (Bitmap, Vec<Swatch>) {
     let (w, h) = (posterized.width as usize, posterized.height as usize);
     let n = w * h;
-    if n == 0
+    // Par familles de teintes, les quasi-noirs n'ont pas de teinte : rien d'ambigu à
+    // rattacher, et la peau, entre le rouge et le kaki, y perdait sa couleur (retour du
+    // 09/12/2026). Seulement dans l'espace des ombres.
+    if !uses_shade(settings)
+        || n == 0
         || swatches.len() < 2
         || image.width != posterized.width
         || image.height != posterized.height
@@ -2031,14 +2064,17 @@ pub fn settle_ambiguous(
         .enumerate()
         .map(|(i, &c)| (c, i as u8))
         .collect();
-    let centres: Vec<[f32; 3]> = swatches.iter().map(|s| to_shade(s.oklab)).collect();
+    let centres: Vec<[f32; 3]> = swatches
+        .iter()
+        .map(|s| view_space(s.oklab, settings))
+        .collect();
     // Les deux couleurs les plus proches de chaque vraie couleur, et si elle est sûre.
     let mut memo: std::collections::HashMap<[u8; 3], (u8, u8, bool)> =
         std::collections::HashMap::new();
     let mut choice = Vec::with_capacity(n);
     for &rgb in image.data[..n * 3].as_chunks::<3>().0 {
         let c = *memo.entry(rgb).or_insert_with(|| {
-            let p = to_shade(working_to_oklab(rgb));
+            let p = view_space(working_to_oklab(rgb), settings);
             let mut d: Vec<(f32, u8)> = centres
                 .iter()
                 .enumerate()
@@ -2157,7 +2193,73 @@ pub fn auto_colours(
 ) -> (Bitmap, Vec<Swatch>) {
     let k = auto_count(image, max, settings, gain, side);
     let (posterized, swatches) = posterize_shaded(image, k, settings);
-    merge_soft(image, &posterized, &swatches, soft)
+    let (posterized, swatches) = merge_soft(image, &posterized, &swatches, soft, settings);
+    drop_crumbs(image, &posterized, &swatches, settings)
+}
+
+/// « Auto » sans miettes (retour du 09/12/2026) : les couleurs de moins de `min_share` de
+/// l'image (les pixels mêlés d'un bord, en JPEG) rendent leurs pixels à la couleur gardée
+/// la plus proche de leur vraie couleur ([`view_distance`]). Rien de retiré s'il ne reste
+/// aucune couleur.
+pub fn drop_crumbs(
+    image: &Bitmap,
+    posterized: &Bitmap,
+    swatches: &[Swatch],
+    settings: &PaletteSettings,
+) -> (Bitmap, Vec<Swatch>) {
+    let n = (posterized.width * posterized.height) as usize;
+    let kept: Vec<usize> = (0..swatches.len())
+        .filter(|&i| swatches[i].share >= settings.min_share)
+        .collect();
+    if kept.is_empty()
+        || kept.len() == swatches.len()
+        || image.data.len() < n * 3
+        || posterized.data.len() < n * 3
+    {
+        return (posterized.clone(), swatches.to_vec());
+    }
+    let index: std::collections::HashMap<[u8; 3], usize> = swatches
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.working(), i))
+        .collect();
+    let mut counts = vec![0usize; swatches.len()];
+    let mut data = Vec::with_capacity(n * 3);
+    let real = image.data[..n * 3].as_chunks::<3>().0;
+    for (px, rgb) in posterized.data[..n * 3].as_chunks::<3>().0.iter().zip(real) {
+        let mut i = index.get(px).copied().unwrap_or(kept[0]);
+        if !kept.contains(&i) {
+            let p = working_to_oklab(*rgb);
+            i = *kept
+                .iter()
+                .min_by(|&&a, &&b| {
+                    view_distance(p, swatches[a].oklab, settings).total_cmp(&view_distance(
+                        p,
+                        swatches[b].oklab,
+                        settings,
+                    ))
+                })
+                .unwrap_or(&kept[0]);
+        }
+        counts[i] += 1;
+        data.extend_from_slice(&swatches[i].working());
+    }
+    let mut out: Vec<Swatch> = kept
+        .iter()
+        .map(|&i| Swatch {
+            oklab: swatches[i].oklab,
+            share: counts[i] as f32 / n.max(1) as f32,
+        })
+        .collect();
+    out.sort_by(|a, b| b.share.total_cmp(&a.share));
+    (
+        Bitmap {
+            width: posterized.width,
+            height: posterized.height,
+            data,
+        },
+        out,
+    )
 }
 
 /// Règle 1 d'[`auto_colours`] seule : le nombre de couleurs au coude.
@@ -2169,15 +2271,25 @@ pub fn auto_count(
     side: u32,
 ) -> usize {
     let small = image.clone().fit(side.max(16));
-    let pixels: Vec<[f32; 3]> = small
+    // L'espace où « Auto » répartit ([`posterize_shaded`]) : l'erreur s'y mesure.
+    let family = !uses_shade(settings);
+    let space = |p: [f32; 3]| {
+        if family {
+            to_family(p, settings)
+        } else {
+            to_shade(p)
+        }
+    };
+    let flat: Vec<[f32; 3]> = small
         .data
         .as_chunks::<3>()
         .0
         .iter()
-        .map(|&p| to_shade(working_to_oklab(p)))
+        .map(|&p| working_to_oklab(p))
         .collect();
+    let pixels: Vec<[f32; 3]> = flat.iter().map(|&p| space(p)).collect();
     let error = |swatches: &[Swatch]| -> f64 {
-        let centres: Vec<[f32; 3]> = swatches.iter().map(|s| to_shade(s.oklab)).collect();
+        let centres: Vec<[f32; 3]> = swatches.iter().map(|s| space(s.oklab)).collect();
         pixels
             .iter()
             .map(|&p| f64::from(oklab_distance(p, centres[nearest(&centres, p)]).powi(2)))
@@ -2187,9 +2299,8 @@ pub fn auto_count(
     // Part des points d'une teinte que la palette ne rend pas (retour du 09/12/2026 : un
     // bonnet rouge, 5 % de l'image, gagnait trop peu sur l'erreur pour une couleur de plus,
     // et « Auto » s'arrêtait avant lui).
-    let flat: Vec<[f32; 3]> = pixels.iter().map(|&p| from_shade(p)).collect();
     let unrendered = |swatches: &[Swatch]| -> f32 {
-        let centres: Vec<[f32; 3]> = swatches.iter().map(|s| to_shade(s.oklab)).collect();
+        let centres: Vec<[f32; 3]> = swatches.iter().map(|s| space(s.oklab)).collect();
         let plain: Vec<[f32; 3]> = swatches.iter().map(|s| s.oklab).collect();
         let members: Vec<usize> = pixels.iter().map(|&p| nearest(&centres, p)).collect();
         isolated(&flat, &plain, &members, settings).len() as f32 / flat.len().max(1) as f32
@@ -2223,6 +2334,7 @@ pub fn merge_soft(
     posterized: &Bitmap,
     swatches: &[Swatch],
     soft: f32,
+    settings: &PaletteSettings,
 ) -> (Bitmap, Vec<Swatch>) {
     let (w, h) = (posterized.width as usize, posterized.height as usize);
     let n = w * h;
@@ -2270,7 +2382,7 @@ pub fn merge_soft(
                     let (a, b) = (a.min(b), a.max(b));
                     count[a * m + b] += 1;
                     let (before, after) = (i - reach * step, j + reach * step);
-                    sum[a * m + b] += f64::from(shade_distance(real[before], real[after]));
+                    sum[a * m + b] += f64::from(view_distance(real[before], real[after], settings));
                 }
             }
         }
@@ -2292,7 +2404,11 @@ pub fn merge_soft(
             if c < least {
                 continue;
             }
-            let gap = f64::from(shade_distance(swatches[a].oklab, swatches[b].oklab));
+            let gap = f64::from(view_distance(
+                swatches[a].oklab,
+                swatches[b].oklab,
+                settings,
+            ));
             if gap > 0.0 && sum[a * m + b] / (c as f64) < f64::from(soft) * gap {
                 let (ra, rb) = (root(&mut group, a), root(&mut group, b));
                 group[rb] = ra;
@@ -2847,6 +2963,24 @@ mod tests {
     }
 
     #[test]
+    fn auto_leaves_no_crumbs() {
+        // Retour du 09/12/2026 : les pixels mêlés d'un bord (JPEG) gardaient leur couleur
+        // en « Auto », une miette de 0,4 % ; rendus à la couleur la plus proche.
+        let image = bands(&[
+            ([30, 60, 160], 130),
+            ([120, 70, 110], 1),
+            ([220, 120, 40], 69),
+        ]);
+        let s = PaletteSettings::default();
+        let (_, swatches) = auto_colours(&image, 8, &s, 0.4, 0.38, 200);
+        assert!(
+            swatches.iter().all(|w| w.share >= s.min_share),
+            "{swatches:?}"
+        );
+        assert_eq!(swatches.len(), 2);
+    }
+
+    #[test]
     fn colours_are_split_by_hue_family_first() {
         // Retour du 09/12/2026 (même photo, valeurs mesurées) : la peau, de la teinte du
         // bonnet mais peu saturée et claire, allait avec le pull kaki. Rangé par familles,
@@ -2946,7 +3080,21 @@ mod tests {
             px(10) != px(60)
         };
         let (shaded, sw) = posterize_shaded(&bitmap, 4, &settings);
+        assert!(
+            apart(&shaded),
+            "familles : bleu nuit et jaune séparés {sw:?}"
+        );
+        // La case « Ombres » (essai) : le calcul du 06/12/2026, qui les séparait aussi.
+        let shadows = PaletteSettings {
+            shadow_space: true,
+            ..settings
+        };
+        let (shaded, sw) = posterize_shaded(&bitmap, 4, &shadows);
         assert!(apart(&shaded), "ombres : bleu nuit et jaune séparés {sw:?}");
+        assert_eq!(
+            posterize_shaded(&bitmap, 4, &shadows).0.data,
+            posterize_in(&bitmap, 4, &shadows, true).0.data
+        );
         // OKLab les mettait ensemble ; la vue en couleurs (familles de teintes, retour du
         // 09/12/2026) les sépare aussi.
         let (plain, _) = posterize(&bitmap, 4, &settings);
@@ -3044,6 +3192,11 @@ mod tests {
         // Idée de l'utilisateur, 06/12/2026 : le bord sombre d'un fond jaune, vignetté,
         // prenait le bleu nuit du pull ; entouré de jaune, il doit tirer vers le jaune.
         let (navy, yellow, dark) = ([5u8, 12, 21], [48u8, 34, 13], [9u8, 9, 10]);
+        // Jugé dans l'espace des ombres, celui du réglage d'alors.
+        let shadows = PaletteSettings {
+            shadow_space: true,
+            ..PaletteSettings::default()
+        };
         let swatches = [
             Swatch {
                 oklab: working_to_oklab(navy),
@@ -3084,7 +3237,7 @@ mod tests {
         let at =
             |b: &Bitmap, y: u32| b.data[(y * w * 3) as usize..(y * w * 3 + 3) as usize].to_vec();
         assert_eq!(at(&posterized, 12), swatches[0].working().to_vec());
-        let (out, _) = settle_ambiguous(&image, &posterized, &swatches, 0.5);
+        let (out, _) = settle_ambiguous(&image, &posterized, &swatches, 0.5, &shadows);
         assert_eq!(
             at(&out, 12),
             swatches[1].working().to_vec(),
@@ -3096,7 +3249,7 @@ mod tests {
             "le pull : bleu nuit"
         );
         // À 1, chaque pixel est sûr : rien ne change.
-        let (same, _) = settle_ambiguous(&image, &posterized, &swatches, 1.0);
+        let (same, _) = settle_ambiguous(&image, &posterized, &swatches, 1.0, &shadows);
         assert_eq!(same.data, posterized.data);
     }
 

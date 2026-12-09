@@ -2634,12 +2634,14 @@ fn posterized_image(
     if let Some(soft) = soft
         && !perceived
     {
-        (bitmap, swatches) = tri::palette::merge_soft(&image, &bitmap, &swatches, soft);
+        (bitmap, swatches) = tri::palette::merge_soft(&image, &bitmap, &swatches, soft, &settings);
+        (bitmap, swatches) = tri::palette::drop_crumbs(&image, &bitmap, &swatches, &settings);
     }
     // Les pixels ambigus (noirs, ombres, vignetage) rattachés à leur voisinage (idée du
     // 06/12/2026 : le bord sombre d'un fond jaune prenait le bleu du pull).
     if !perceived && swatches.len() >= 2 {
-        (bitmap, swatches) = tri::palette::settle_ambiguous(&image, &bitmap, &swatches, settle);
+        (bitmap, swatches) =
+            tri::palette::settle_ambiguous(&image, &bitmap, &swatches, settle, &settings);
     }
     // Puis les taches reprises par leur masse, les bords lissés : au lissage choisi, ou
     // au plus fort qui garde toutes les couleurs (« Auto »).
@@ -25772,6 +25774,16 @@ impl TriApp {
                         // sous 2 couleurs, dit par sa bulle.
                         ui.checkbox(&mut perceived, t!("palette-view-perceived"))
                             .on_hover_text(t!("palette-view-perceived-tip"));
+                        // Essai (retour du 09/12/2026) : l'espace des ombres au lieu des
+                        // familles de teintes, pour comparer sans recompiler.
+                        let mut shadows = self.settings.palette.shadow_space;
+                        if ui
+                            .checkbox(&mut shadows, t!("palette-view-shadows"))
+                            .on_hover_text(t!("palette-view-shadows-tip"))
+                            .changed()
+                        {
+                            self.set_shadow_space(shadows);
+                        }
                         ui.checkbox(&mut grey, t!("palette-view-grey"))
                             .on_hover_text(t!("palette-view-grey-tip"));
                         // Le mode « masses » et ses curseurs (idée du 24/11/2026).
@@ -26058,6 +26070,18 @@ impl TriApp {
         self.palette_view_masses_auto = false;
         self.palette_view_masses = true;
         self.palette_view_masses_smooth = (self.palette_view_masses_smooth + by).clamp(0.0, max);
+    }
+
+    /// Couleurs en grand choisies dans l'espace des ombres, ou par familles de teintes
+    /// (`[colours] shadow_space`, essai) : les images déjà calculées ne valent plus.
+    fn set_shadow_space(&mut self, on: bool) {
+        self.settings.palette.shadow_space = on;
+        self.palette_view_cache.clear();
+        self.palette_view_shown = None;
+        self.palette_view_rx = None;
+        self.colours_images.clear();
+        self.colours_image_shown = None;
+        self.colours_image_rx = None;
     }
 
     /// Le cran en clé : le nombre choisi, ou « Auto » et son écart de fusion.
@@ -39635,6 +39659,7 @@ mod tests {
         h.state_mut().palette_view = true;
         h.run_steps(2);
         assert!(h.query_all_by_label(&t!("palette-view-auto")).count() >= 1);
+        assert!(h.query_all_by_label(&t!("palette-view-shadows")).count() >= 1);
         for key in [Key::B, Key::C, Key::A] {
             let m = if key == Key::B {
                 Modifiers::CTRL
