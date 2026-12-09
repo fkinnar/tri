@@ -1670,6 +1670,44 @@ fn posterize_perceived(
         );
     }
     let (up, down) = lightness_scale(settings);
+    // Par familles de teintes, comme la vue mesurée (retour du 09/12/2026 : les couleurs
+    // perçues gardaient l'ancien calcul) ; « Ombres » ou « Masses » renforcées : OKLab.
+    let family = !uses_shade(settings) && k > 1;
+    let space = |p: [f32; 3]| {
+        if family {
+            to_family(p, settings)
+        } else {
+            up.apply(p)
+        }
+    };
+    if family {
+        let fam: Vec<[f32; 3]> = points.iter().map(|&p| to_family(p, settings)).collect();
+        let k = k.min(16);
+        let cost = |centres: &[[f32; 3]]| -> f64 {
+            fam.iter()
+                .zip(&weights)
+                .map(|(p, &w)| {
+                    f64::from(w)
+                        * f64::from(oklab_distance(*p, centres[nearest(centres, *p)]).powi(2))
+                })
+                .sum()
+        };
+        let best = cluster_best(&fam, Some(&weights), k, settings.iterations);
+        let halves = cluster_from(
+            &fam,
+            Some(&weights),
+            halves_centres(&fam, k, settings.iterations),
+            settings.iterations,
+        )
+        .0;
+        let scaled = if halves.len() == k && cost(&halves) < cost(&best) {
+            halves
+        } else {
+            best
+        };
+        let centres = member_means(&fam, &scaled, &points, Some(&weights));
+        return finish_perceived(bitmap, &perceived, &scaled, centres, space, to_bitmap);
+    }
     let scaled = if k <= 1 {
         let total: f32 = weights.iter().sum::<f32>().max(1e-6);
         let mut m = [0.0f32; 3];
@@ -1690,10 +1728,24 @@ fn posterize_perceived(
         let centres = cluster_best(&points, Some(&weights), k.min(16), settings.iterations);
         keep_distinct_hues(&points, Some(&weights), centres, settings, &points)
     });
+    finish_perceived(bitmap, &perceived, &scaled, centres, space, to_bitmap)
+}
+
+/// Fin de [`posterize_perceived`] : chaque pixel perçu prend la couleur de son centre
+/// le plus proche (dans `space`), parts comptées.
+fn finish_perceived(
+    bitmap: &Bitmap,
+    perceived: &[[f32; 3]],
+    scaled: &[[f32; 3]],
+    centres: Vec<[f32; 3]>,
+    space: impl Fn([f32; 3]) -> [f32; 3],
+    to_bitmap: impl Fn(&[[f32; 3]]) -> Vec<u8>,
+) -> (Bitmap, Vec<Swatch>) {
+    let n = perceived.len();
     let mut counts = vec![0usize; centres.len()];
     let mut out = Vec::with_capacity(n);
-    for p in &perceived {
-        let i = nearest(&scaled, up.apply(*p));
+    for p in perceived {
+        let i = nearest(scaled, space(*p));
         counts[i] += 1;
         out.push(centres[i]);
     }
@@ -1704,7 +1756,7 @@ fn posterize_perceived(
         .filter(|(_, c)| *c > 0)
         .map(|(oklab, c)| Swatch {
             oklab,
-            share: c as f32 / n as f32,
+            share: c as f32 / n.max(1) as f32,
         })
         .collect();
     swatches.sort_by(|a, b| b.share.total_cmp(&a.share));
@@ -3040,6 +3092,14 @@ mod tests {
         let (out, _) = posterize(&image, 3, &s);
         let (hat, skin, sweater) = (88, 95, 70);
         assert_eq!(out.pixel(skin, 5), out.pixel(hat, 5), "peau avec le bonnet");
+        assert_ne!(out.pixel(skin, 5), out.pixel(sweater, 5));
+        // En couleurs perçues aussi (même retour : elles gardaient l'ancien calcul).
+        let (out, _) = posterize_with(&image, 3, &s, true);
+        assert_eq!(
+            out.pixel(skin, 5),
+            out.pixel(hat, 5),
+            "perçues : peau avec le bonnet"
+        );
         assert_ne!(out.pixel(skin, 5), out.pixel(sweater, 5));
     }
 

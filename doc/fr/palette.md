@@ -56,6 +56,8 @@ passent aussi par les familles ; « Auto » y mesure son erreur (`auto_count`). 
 ombres du 06/12/2026 (`to_shade`), pour comparer. « Masses » à clarté renforcée
 (`masses_lightness` > 1) est une étude de valeurs : espace des ombres, sans réservation de
 teinte.
+Les **couleurs perçues** de la vue en grand (`posterize_perceived`) passent aussi par les
+familles (k-moyennes pondérées par la saillance, départ par moitiés en plus).
 « Auto » retire ensuite ses miettes (`drop_crumbs`) : une couleur sous `min_share` (les
 pixels mêlés d'un bord, en JPEG) rend ses pixels à la couleur gardée la plus proche ; le
 rattachement des pixels ambigus (`settle_ambiguous`) ne sert plus que dans l'espace des

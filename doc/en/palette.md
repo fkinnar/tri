@@ -53,6 +53,8 @@ there (`auto_count`). The box's **"Shadows"** checkbox (`shadow_space`, trial of
 2026-12-09) goes back to the shadows space of 2026-12-06 (`to_shade`), to compare.
 "Masses" with raised lightness (`masses_lightness` > 1) is a value study: shadows space,
 without hue reservation.
+The large view's **perceived colours** (`posterize_perceived`) also go through the
+families (k-means weighted by salience, plus the start by halves).
 "Auto" then drops its crumbs (`drop_crumbs`): a colour under `min_share` (the mixed pixels
 of an edge, in JPEG) gives its pixels to the nearest kept colour; settling ambiguous
 pixels (`settle_ambiguous`) only serves in the shadows space (with families, it gave the
