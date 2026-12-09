@@ -255,6 +255,10 @@ pub struct PaletteSettings {
     /// Familles de teintes, « Auto » : écart de teinte (dans l'espace des familles, une
     /// teinte franche comptant 1) au-delà duquel un point n'est pas rendu par sa couleur.
     pub family_gap: f32,
+    /// Familles de teintes, « Auto » : écart de clarté (L d'OKLab) au-delà duquel un point
+    /// n'est pas rendu par sa couleur (retour du 09/12/2026 : un chien presque noir, 7 %,
+    /// la clarté ne comptant qu'à moitié, restait fondu dans les clairs).
+    pub family_light_gap: f32,
     /// « Auto » : part de l'image sous laquelle une couleur est une miette, rendue à la
     /// plus proche (retour du 09/12/2026 : à 2 %, un pull de 2 % disparaissait).
     pub crumbs: f32,
@@ -303,6 +307,7 @@ impl Default for PaletteSettings {
             family_ramp: 0.02,
             family_grey: 0.015,
             family_gap: 0.4,
+            family_light_gap: 0.35,
             crumbs: 0.01,
             shadow_space: false,
         }
@@ -2367,23 +2372,7 @@ pub fn auto_count(
     // bonnet rouge, 5 % de l'image, gagnait trop peu sur l'erreur pour une couleur de plus,
     // et « Auto » s'arrêtait avant lui).
     let unrendered = |swatches: &[Swatch]| -> f32 {
-        let centres: Vec<[f32; 3]> = swatches.iter().map(|s| space(s.oklab)).collect();
-        let plain: Vec<[f32; 3]> = swatches.iter().map(|s| s.oklab).collect();
-        let members: Vec<usize> = pixels.iter().map(|&p| nearest(&centres, p)).collect();
-        // Par familles : un point dont la teinte est loin de celle de sa couleur (un pull
-        // mauve sourd parmi des gris, retour du 09/12/2026).
-        if family {
-            let far = pixels
-                .iter()
-                .zip(&members)
-                .filter(|&(p, &m)| {
-                    let c = centres[m];
-                    (p[1] - c[1]).hypot(p[2] - c[2]) >= settings.family_gap
-                })
-                .count();
-            return far as f32 / pixels.len().max(1) as f32;
-        }
-        isolated(&flat, &plain, &members, settings).len() as f32 / flat.len().max(1) as f32
+        unrendered_share(&flat, &pixels, swatches, settings, family, &space)
     };
     let max = max.clamp(1, 16);
     let mut k = 1;
@@ -2403,6 +2392,38 @@ pub fn auto_count(
         previous = now;
     }
     k
+}
+
+/// Part des points (`flat` en OKLab, `pixels` dans l'espace de « Auto », `space`) que la
+/// palette `swatches` ne rend pas : par familles (`family`), une teinte à plus de
+/// `family_gap` de celle de sa couleur, ou une clarté à plus de `family_light_gap` de la
+/// sienne (retour du 09/12/2026 : un pull mauve sourd parmi des gris, un chien presque noir
+/// parmi des clairs) ; sinon une teinte isolée ([`isolated`]).
+fn unrendered_share(
+    flat: &[[f32; 3]],
+    pixels: &[[f32; 3]],
+    swatches: &[Swatch],
+    settings: &PaletteSettings,
+    family: bool,
+    space: &impl Fn([f32; 3]) -> [f32; 3],
+) -> f32 {
+    let centres: Vec<[f32; 3]> = swatches.iter().map(|s| space(s.oklab)).collect();
+    let plain: Vec<[f32; 3]> = swatches.iter().map(|s| s.oklab).collect();
+    let members: Vec<usize> = pixels.iter().map(|&p| nearest(&centres, p)).collect();
+    if family {
+        let far = pixels
+            .iter()
+            .zip(&members)
+            .zip(flat)
+            .filter(|&((p, &m), f)| {
+                let c = centres[m];
+                (p[1] - c[1]).hypot(p[2] - c[2]) >= settings.family_gap
+                    || (f[0] - plain[m][0]).abs() >= settings.family_light_gap
+            })
+            .count();
+        return far as f32 / pixels.len().max(1) as f32;
+    }
+    isolated(flat, &plain, &members, settings).len() as f32 / flat.len().max(1) as f32
 }
 
 /// Les couleurs voisines qui se fondent l'une dans l'autre fusionnées ([`auto_colours`],
@@ -3075,6 +3096,34 @@ mod tests {
         assert!(
             three.iter().any(warm) && three.iter().any(dark),
             "{three:?}"
+        );
+    }
+
+    #[test]
+    fn a_point_far_from_its_colour_in_lightness_is_unrendered() {
+        // Retour du 09/12/2026 : un chien presque noir (7 %) fondu dans les clairs, la
+        // clarté ne comptant qu'à moitié dans les familles ; « Auto » le voit sans couleur.
+        let s = PaletteSettings::default();
+        let space = |p: [f32; 3]| to_family(p, &s);
+        let light = [0.75, 0.02, 0.0];
+        let dog = [0.28, 0.012, 0.0];
+        let flat: Vec<[f32; 3]> = std::iter::repeat_n(light, 93)
+            .chain(std::iter::repeat_n(dog, 7))
+            .collect();
+        let pixels: Vec<[f32; 3]> = flat.iter().map(|&p| space(p)).collect();
+        let one = [Swatch {
+            oklab: [0.72, 0.02, 0.0],
+            share: 1.0,
+        }];
+        let share = unrendered_share(&flat, &pixels, &one, &s, true, &space);
+        assert!((share - 0.07).abs() < 1e-6, "{share}");
+        let off = PaletteSettings {
+            family_light_gap: 9.0,
+            ..s
+        };
+        assert_eq!(
+            unrendered_share(&flat, &pixels, &one, &off, true, &space),
+            0.0
         );
     }
 

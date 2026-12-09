@@ -901,6 +901,11 @@ family_grey = 0.015
 # Mesuré dans l'espace des familles (une teinte franche compte 1) : « Auto » ajoute une
 # couleur tant qu'une part `distinct_share` de l'image en est là.
 family_gap = 0.4
+# Familles de teintes, « Auto » : écart de clarté au-delà duquel un point n'a pas sa couleur.
+#
+# La clarté ne comptant qu'à moitié dans les familles, un chien presque noir (7 %) restait
+# fondu dans les clairs.
+family_light_gap = 0.35
 # « Auto » : part de l'image sous laquelle une couleur est une miette, rendue à la plus proche.
 #
 # Les pixels mêlés d'un bord, en JPEG ; 2 % emportait un pull de 2 %.

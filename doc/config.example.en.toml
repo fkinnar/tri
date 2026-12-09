@@ -894,6 +894,11 @@ family_grey = 0.015
 # Measured in the families space (a clear hue counts 1): "Auto" adds a colour while a
 # `distinct_share` part of the image is there.
 family_gap = 0.4
+# Hue families, "Auto": lightness gap beyond which a point does not get its colour.
+#
+# With lightness counting half in the families, an almost black dog (7%) stayed melted
+# into the light colours.
+family_light_gap = 0.35
 # "Auto": share of the image under which a colour is a crumb, given to the nearest one.
 #
 # The mixed pixels of an edge, in JPEG; 2% took away a 2% sweater.

@@ -66,7 +66,9 @@ Greys stop at `family_grey` (0.015, feedback of 2026-12-09: at 0.03 a pale woode
 0.028, passed for grey and "Auto" saw one colour on a pale photo; at 0.01 the noise of
 blacks came before the skin again). With families, "Auto" adds a colour while a
 `distinct_share` part of the points has a hue more than `family_gap` (0.4, families
-space) from its colour's; its crumbs are under `crumbs` (1%: at 2%, a 2% sweater
+space) from its colour's, or a lightness more than `family_light_gap` (0.35, OKLab; feedback of 2026-12-09: an
+almost black dog, 7%, stayed melted into the light colours; at 0.3, a sweater's stripes
+added colours) from its colour's (`unrendered_share`); its crumbs are under `crumbs` (1%: at 2%, a 2% sweater
 vanished).
 3. Colours closer than `merge` (0.03, barely distinguishable side by side) are merged;
    those under `min_share` (2 %) are removed, shares computed again.

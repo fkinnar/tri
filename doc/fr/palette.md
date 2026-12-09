@@ -69,7 +69,9 @@ Les gris s'arrêtent à `family_grey` (0,015, retour du 09/12/2026 : à 0,03, un
 bois pâle, 0,028, passait pour grise et « Auto » ne voyait qu'une couleur sur une photo
 pâle ; à 0,01, le bruit des noirs repassait devant la peau). En familles, « Auto » ajoute
 une couleur tant qu'une part `distinct_share` des points a une teinte à plus de
-`family_gap` (0,4, espace des familles) de celle de sa couleur ; ses miettes sont sous
+`family_gap` (0,4, espace des familles) de celle de sa couleur, ou une clarté à plus de `family_light_gap` (0,35, OKLab ; retour du 09/12/2026 : un chien
+presque noir, 7 %, restait fondu dans les clairs ; à 0,3, les rayures d'un pull ajoutaient
+des couleurs) de la sienne (`unrendered_share`) ; ses miettes sont sous
 `crumbs` (1 % : à 2 %, un pull de 2 % disparaissait).
 3. Les couleurs plus proches que `merge` (0,03, à peine distinguables côte à côte) sont
    fusionnées ; celles sous `min_share` (2 %) sont retirées, les parts recalculées.
