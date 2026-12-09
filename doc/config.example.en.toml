@@ -1657,6 +1657,11 @@ masses_area_per_smooth = 1.25
 masses_lightness = 1.0
 # "Masses" mode, "Auto": side of the image where the smoothing is searched (pixels).
 masses_auto_side = 400
+# Simplified colours box: no "Perceived colours" nor "Shadows", strongest smoothing.
+#
+# Both unticked, and masses smoothing at its strongest (masses_smooth_max), without its
+# slider or its "Auto"; their shortcuts are hidden. false: the full box.
+simple = true
 # "Auto": minimum gain of one more colour (share).
 #
 # From 1 to max colours, one more colour is kept while it reduces the gap between the image

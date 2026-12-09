@@ -1679,6 +1679,11 @@ masses_area_per_smooth = 1.25
 masses_lightness = 1.0
 # Mode « masses », « Auto » : côté de l'image où le lissage est cherché (pixels).
 masses_auto_side = 400
+# Boîte des couleurs simplifiée : sans « Couleurs perçues » ni « Ombres », lissage au plus fort.
+#
+# Décochées, et le lissage des masses au plus fort (masses_smooth_max), sans son curseur ni
+# son « Auto » ; leurs raccourcis sont cachés. false : la boîte complète.
+simple = true
 # « Auto » : gain minimal d'une couleur de plus (part).
 #
 # De 1 à max couleurs, une couleur de plus est gardée tant qu'elle réduit l'écart entre

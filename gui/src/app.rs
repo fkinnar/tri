@@ -2762,6 +2762,11 @@ impl TriApp {
         self.analysis_views.clear();
         self.analysis_texture = None;
         tri::media::set_check_threads(new.gui.folders.sidecar_check_threads);
+        crate::actions::set_simple_colours(new.gui.palette_view.simple);
+        if new.gui.palette_view.simple != self.gui.palette_view.simple {
+            self.help_lines = None;
+            self.help_widths = None;
+        }
         self.gui = new.gui;
         self.settings.i18n = new.i18n;
         self.settings.files = new.files;
@@ -2984,6 +2989,8 @@ impl TriApp {
         // Outils des analyses retirées dans les réglages (#564) : hors de l'aide, des
         // barres et du clavier.
         crate::actions::set_removed_tools(&settings.engine().analysis());
+        // Boîte des couleurs simplifiée : ses réglages absents, raccourcis compris.
+        crate::actions::set_simple_colours(settings.gui.palette_view.simple);
         let gui = settings.gui.clone();
         let data = settings.engine().data_dir();
         // Le dossier du lancement (en argument, sinon le dernier) est lu comme un dossier
@@ -25772,17 +25779,21 @@ impl TriApp {
                         // coché au cran 3 restait sur la photo au cran 0, sans pouvoir le
                         // décocher). N&B au cran 0 : la photo en gris ; masses : sans effet
                         // sous 2 couleurs, dit par sa bulle.
-                        ui.checkbox(&mut perceived, t!("palette-view-perceived"))
-                            .on_hover_text(t!("palette-view-perceived-tip"));
-                        // Essai (retour du 09/12/2026) : l'espace des ombres au lieu des
-                        // familles de teintes, pour comparer sans recompiler.
-                        let mut shadows = self.settings.palette.shadow_space;
-                        if ui
-                            .checkbox(&mut shadows, t!("palette-view-shadows"))
-                            .on_hover_text(t!("palette-view-shadows-tip"))
-                            .changed()
-                        {
-                            self.set_shadow_space(shadows);
+                        // Boîte simplifiée (`[gui.colours_view] simple`, défaut, retour du
+                        // 09/12/2026) : sans couleurs perçues ni « Ombres ».
+                        if !self.gui.palette_view.simple {
+                            ui.checkbox(&mut perceived, t!("palette-view-perceived"))
+                                .on_hover_text(t!("palette-view-perceived-tip"));
+                            // Essai (retour du 09/12/2026) : l'espace des ombres au lieu
+                            // des familles de teintes, pour comparer sans recompiler.
+                            let mut shadows = self.settings.palette.shadow_space;
+                            if ui
+                                .checkbox(&mut shadows, t!("palette-view-shadows"))
+                                .on_hover_text(t!("palette-view-shadows-tip"))
+                                .changed()
+                            {
+                                self.set_shadow_space(shadows);
+                            }
                         }
                         ui.checkbox(&mut grey, t!("palette-view-grey"))
                             .on_hover_text(t!("palette-view-grey-tip"));
@@ -25860,6 +25871,10 @@ impl TriApp {
         ui.horizontal(|ui| {
             ui.checkbox(&mut self.palette_view_masses, t!("palette-view-masses"))
                 .on_hover_text(t!("palette-view-masses-tip"));
+            // Boîte simplifiée : le lissage au plus fort, sans réglage.
+            if s.simple {
+                return;
+            }
             let on = self.palette_view_masses;
             ui.add_enabled(
                 on,
@@ -25919,7 +25934,7 @@ impl TriApp {
             level,
             self.palette_view_step(),
             self.palette_view_grey,
-            self.palette_view_perceived,
+            self.colours_perceived(),
             self.masses_key(),
         );
         if let Some((_, t)) = self.colours_images.iter().find(|(k, _)| *k == wanted) {
@@ -25933,7 +25948,7 @@ impl TriApp {
         let pending = self.colours_image_rx.is_some();
         if !pending && let Some(engine) = &self.engine {
             let (cache, preview) = (engine.cache.clone(), engine.preview);
-            let settings = self.settings.palette;
+            let settings = self.colours_settings();
             let settle = self.gui.palette_view.settle_ratio;
             let (_, _, k, grey, perceived, masses) = wanted.clone();
             let file = file.clone();
@@ -26003,7 +26018,7 @@ impl TriApp {
             source,
             self.palette_view_step(),
             self.palette_view_grey,
-            self.palette_view_perceived,
+            self.colours_perceived(),
             self.masses_key(),
         ))
     }
@@ -26014,6 +26029,22 @@ impl TriApp {
     /// étant retiré sans qu'on le voie).
     fn colours_visible(&self) -> bool {
         self.palette_view || (self.mode == Mode::View && self.colours_on_image)
+    }
+
+    /// Couleurs perçues en effet : cochées, et pas la boîte simplifiée
+    /// (`[gui.colours_view] simple`, retour du 09/12/2026 : elles tombaient presque
+    /// toujours à côté).
+    fn colours_perceived(&self) -> bool {
+        self.palette_view_perceived && !self.gui.palette_view.simple
+    }
+
+    /// Réglages des couleurs en effet : la boîte simplifiée n'a pas « Ombres ».
+    fn colours_settings(&self) -> tri::palette::PaletteSettings {
+        let mut settings = self.settings.palette;
+        if self.gui.palette_view.simple {
+            settings.shadow_space = false;
+        }
+        settings
     }
 
     /// Couleurs perçues, N&B et masses, dans cet ordre.
@@ -26104,8 +26135,13 @@ impl TriApp {
         let s = &self.gui.palette_view;
         (self.palette_view_masses && (self.palette_view_auto || self.palette_view_k >= 2)).then(
             || MassesKey {
-                smooth: (!self.palette_view_masses_auto)
-                    .then(|| self.palette_view_masses_smooth.to_bits()),
+                // Boîte simplifiée : le lissage au plus fort.
+                smooth: if s.simple {
+                    Some(s.masses_smooth_max.to_bits())
+                } else {
+                    (!self.palette_view_masses_auto)
+                        .then(|| self.palette_view_masses_smooth.to_bits())
+                },
                 max: s.masses_smooth_max.to_bits(),
                 area: s.masses_area_per_smooth.to_bits(),
                 lightness: s.masses_lightness.to_bits(),
@@ -26198,7 +26234,7 @@ impl TriApp {
             return;
         };
         let (cache, preview) = (engine.cache.clone(), engine.preview);
-        let settings = self.settings.palette;
+        let settings = self.colours_settings();
         let settle = self.gui.palette_view.settle_ratio;
         let (path, source, k, grey, perceived, masses) = wanted.clone();
         let _ = path;
@@ -39279,6 +39315,9 @@ mod tests {
             })
         });
         let (mut h, _dir) = harness_images(vec![("specked.jpg", specked)]);
+        // La boîte complète (`[gui.colours_view] simple = false`).
+        h.state_mut().gui.palette_view.simple = false;
+        crate::actions::set_simple_colours(false);
         h.run_steps(3);
         choose_palette(&mut h, Some(SourceKind::Camera));
         h.state_mut().palette_view = true;
@@ -39604,12 +39643,51 @@ mod tests {
     }
 
     #[test]
+    fn the_simple_colours_box_hides_what_it_does_not_have() {
+        // Retour du 09/12/2026 : boîte simplifiée par défaut, sans couleurs perçues ni
+        // « Ombres », le lissage des masses au plus fort ; leurs raccourcis cachés.
+        use tri::palette::SourceKind;
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        assert!(h.state().gui.palette_view.simple, "par défaut");
+        choose_palette(&mut h, Some(SourceKind::Camera));
+        h.state_mut().palette_view = true;
+        h.run_steps(2);
+        assert!(h.query_all_by_label(&t!("palette-view-auto")).count() >= 1);
+        assert!(h.query_by_label(&t!("palette-view-perceived")).is_none());
+        assert!(h.query_by_label(&t!("palette-view-shadows")).is_none());
+        for action in [
+            Action::ColoursPerceived,
+            Action::ColoursMassesAuto,
+            Action::ColoursSmoothMore,
+            Action::ColoursSmoothLess,
+        ] {
+            assert!(!action.available(), "{action:?} caché");
+        }
+        assert!(Action::ColoursMasses.available());
+        // `<leader> c p` ne fait rien ; les masses au lissage le plus fort.
+        h.state_mut().palette_view_perceived = true;
+        assert!(!h.state().colours_perceived(), "jamais en effet");
+        h.state_mut().palette_view_masses = true;
+        h.state_mut().palette_view_k = 3;
+        h.state_mut().palette_view_auto = false;
+        let max = h.state().gui.palette_view.masses_smooth_max;
+        assert_eq!(
+            h.state().masses_key().and_then(|m| m.smooth),
+            Some(max.to_bits())
+        );
+    }
+
+    #[test]
     fn one_colours_computation_at_a_time() {
         // Retour du 06/12/2026 (plantage en faisant glisser le lissage) : chaque valeur
         // lançait son calcul sans arrêter les autres. Un seul à la fois ; la dernière
         // valeur demandée part ensuite.
         use tri::palette::SourceKind;
         let (mut h, _dir) = harness();
+        // La boîte complète (`[gui.colours_view] simple = false`).
+        h.state_mut().gui.palette_view.simple = false;
+        crate::actions::set_simple_colours(false);
         h.run_steps(3);
         choose_palette(&mut h, Some(SourceKind::Camera));
         h.state_mut().palette_view = true;
@@ -39654,6 +39732,9 @@ mod tests {
             }
         });
         let (mut h, _dir) = harness_images(vec![("bands.jpg", bands)]);
+        // La boîte complète (`[gui.colours_view] simple = false`).
+        h.state_mut().gui.palette_view.simple = false;
+        crate::actions::set_simple_colours(false);
         h.run_steps(3);
         choose_palette(&mut h, Some(SourceKind::Camera));
         h.state_mut().palette_view = true;
