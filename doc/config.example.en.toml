@@ -1673,8 +1673,8 @@ masses_lightness = 1.0
 masses_auto_side = 400
 # Simplified colours box: no "Perceived colours" nor "Shadows", strongest smoothing.
 #
-# Both unticked, and masses smoothing at its strongest (masses_smooth_max), without its
-# slider or its "Auto"; their shortcuts are hidden. false: the full box.
+# Both unticked, and masses smoothing at the strongest that keeps every colour ("Auto"),
+# without its slider or checkbox; their shortcuts are hidden. false: the full box.
 simple = true
 # "Auto": minimum gain of one more colour (share).
 #

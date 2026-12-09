@@ -24,7 +24,10 @@ voir [colour.md](colour.md)) ; OKLab est calculé depuis la lumière linéaire.
 
 1. Une grille d'au plus `side × side` points est lue dans l'image (96 × 96 par défaut) :
    la palette ne dépend pas des détails.
-2. **k-moyennes** à `colors` centres (6), `iterations` passes (12). Départ **sans
+2. **k-moyennes par familles de teintes** (`to_family`, comme la vue en grand, retour du
+   09/12/2026 : le panneau et les recherches gardaient l'ancien calcul ; version 5 du
+   calcul, réglages des familles dans la clé du cache), départs de `cluster_best_halves`,
+   les couleurs moyennes de leurs points ; miettes sous `crumbs`. Avant : 2. **k-moyennes** à `colors` centres (6), `iterations` passes (12). Départ **sans
    hasard** (même image, même palette, d'un lancement à l'autre) : le point le plus
    proche de la moyenne, puis chaque fois le point situé au milieu, en cumul, des
    distances au carré aux centres déjà pris (une version déterministe de

@@ -27,7 +27,7 @@ use crate::bitmap::Bitmap;
 use crate::colour;
 
 /// Version du calcul (dans la clé du cache : la changer recalcule tout).
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 /// Source d'une palette (décision de l'utilisateur, 21/11/2026) : trois usages, une
 /// palette par image et par source dans le cache.
@@ -731,9 +731,16 @@ pub fn extract(bitmap: &Bitmap, settings: &PaletteSettings) -> Palette {
     if samples.is_empty() {
         return Palette::default();
     }
-    let (centres, _) = cluster(&samples, k, settings.iterations);
-    let centres = keep_distinct_hues(&samples, None, centres, settings, &samples);
-    let (centres, counts) = cluster_counts(&samples, centres);
+    // Par familles de teintes, comme la vue en grand (retour du 09/12/2026 : le panneau et
+    // les recherches gardaient l'ancien calcul ; un pull mauve sourd parmi des gris n'y
+    // était pas).
+    let fam: Vec<[f32; 3]> = samples.iter().map(|&p| to_family(p, settings)).collect();
+    let scaled = cluster_best_halves(&fam, k, settings.iterations);
+    let centres = member_means(&fam, &scaled, &samples, None);
+    let mut counts = vec![0usize; scaled.len()];
+    for p in &fam {
+        counts[nearest(&scaled, *p)] += 1;
+    }
     let total = samples.len() as f32;
     let mut swatches: Vec<Swatch> = centres
         .into_iter()
@@ -745,7 +752,8 @@ pub fn extract(bitmap: &Bitmap, settings: &PaletteSettings) -> Palette {
         })
         .collect();
     merge_close(&mut swatches, settings.merge);
-    swatches.retain(|s| s.share >= settings.min_share);
+    // Les miettes comme en « Auto » (`crumbs`).
+    swatches.retain(|s| s.share >= settings.crumbs);
     let kept: f32 = swatches.iter().map(|s| s.share).sum();
     if kept > 0.0 {
         for s in &mut swatches {
@@ -1026,12 +1034,6 @@ pub fn working_to_oklab(rgb: [u8; 3]) -> [f32; 3] {
 /// Un pixel sRGB 8 bits (une couleur tapée `#rrggbb`), en OKLab.
 pub fn srgb_to_oklab(rgb: [u8; 3]) -> [f32; 3] {
     linear_srgb_to_oklab(rgb.map(|c| decode_srgb(f32::from(c) / 255.0)))
-}
-
-/// K-moyennes déterministes sur `samples` (OKLab) : `k` centres au plus, et le nombre de
-/// points de chacun.
-fn cluster(samples: &[[f32; 3]], k: usize, iterations: u32) -> (Vec<[f32; 3]>, Vec<usize>) {
-    cluster_weighted(samples, None, k, iterations)
 }
 
 /// [`cluster`], chaque point pesant `weights[i]` dans le calcul des centres (`None` : 1).
@@ -3486,9 +3488,14 @@ mod tests {
 
     #[test]
     fn tiny_specks_and_near_duplicates_are_dropped() {
-        // Deux rouges indiscernables fusionnent ; un point vert de 1 % disparaît.
+        // Deux rouges indiscernables fusionnent ; un point vert de 1 % disparaît sous un
+        // seuil des miettes (`crumbs`) de 2 %.
         let img = bands(&[([200, 40, 40], 60), ([201, 41, 40], 39), ([40, 200, 40], 1)]);
-        let p = extract(&img, &PaletteSettings::default());
+        let settings = PaletteSettings {
+            crumbs: 0.02,
+            ..PaletteSettings::default()
+        };
+        let p = extract(&img, &settings);
         assert_eq!(p.swatches.len(), 1, "{p:?}");
         assert!((p.swatches[0].share - 1.0).abs() < 1e-4);
     }

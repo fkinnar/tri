@@ -1695,8 +1695,8 @@ masses_lightness = 1.0
 masses_auto_side = 400
 # Boîte des couleurs simplifiée : sans « Couleurs perçues » ni « Ombres », lissage au plus fort.
 #
-# Décochées, et le lissage des masses au plus fort (masses_smooth_max), sans son curseur ni
-# son « Auto » ; leurs raccourcis sont cachés. false : la boîte complète.
+# Décochées, et le lissage des masses au plus fort qui garde toutes les couleurs (« Auto »),
+# sans son curseur ni sa case ; leurs raccourcis sont cachés. false : la boîte complète.
 simple = true
 # « Auto » : gain minimal d'une couleur de plus (part).
 #

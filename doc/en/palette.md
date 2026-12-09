@@ -23,7 +23,10 @@ Images come in tri's working space (Rec.2020 primaries, sRGB curve, see
 
 1. A grid of at most `side × side` points is read from the image (96 × 96 by default):
    the palette does not depend on details.
-2. **k-means** with `colors` centres (6), `iterations` passes (12). Started **without
+2. **k-means by hue family** (`to_family`, like the large view, feedback of 2026-12-09:
+   the panel and searches kept the old computation; computation version 5, family
+   settings in the cache key), starts from `cluster_best_halves`, each colour the mean of
+   its points; crumbs under `crumbs`. Before: 2. **k-means** with `colors` centres (6), `iterations` passes (12). Started **without
    randomness** (same image, same palette, from one run to the next): the point nearest
    the mean, then each time the point halfway, cumulatively, through the squared
    distances to the centres already taken (a deterministic k-means++).
