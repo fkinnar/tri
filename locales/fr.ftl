@@ -8,6 +8,7 @@ images-count = { $n ->
 
 # Messages généraux
 warning-prefix = attention : { $message }
+instance-shared = un autre tri utilise déjà le dossier de données { $dir } : réglages, index et état de la fenêtre sont partagés, et le dernier qui enregistre l'emporte. Pour un essai à part, lancez tri avec --config vers un fichier qui pose son propre [data] dir.
 
 ## Métadonnées
 

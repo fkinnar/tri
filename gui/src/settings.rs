@@ -319,6 +319,8 @@ pub struct GuiSettings {
     pub rating_bar: bool,
     /// Barre du haut : icône et nom de l'application à gauche (comme darktable).
     pub title_bar: bool,
+    /// Barre du haut : la version en petit à droite du nom (10/12/2026).
+    pub title_version: bool,
     /// Barre du haut : taille du nom (points ; l'icône un peu plus grande).
     pub title_bar_size: f32,
     /// Mode concentration : durée de l'indication « F11 pour en sortir » (ms).
@@ -414,6 +416,7 @@ impl Default for GuiSettings {
             window_save_ms: 1000,
             rating_bar: true,
             title_bar: true,
+            title_version: true,
             title_bar_size: 26.0,
             focus_mode_hint_ms: 3000,
             auto_advance: false,

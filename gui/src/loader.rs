@@ -42,8 +42,9 @@ pub type PeakingJob = (MediaFile, Level, tri::sharpness::SharpnessSettings);
 #[derive(Default)]
 struct State {
     wanted: Vec<(MediaFile, Level)>,
-    /// Après les images : la carte de netteté de l'image affichée.
-    peaking: Option<PeakingJob>,
+    /// Après les images : les cartes de netteté des images affichées (une en plein écran,
+    /// une par image en comparaison), dans l'ordre.
+    peaking: Vec<PeakingJob>,
     shutdown: bool,
 }
 
@@ -100,9 +101,10 @@ impl Loader {
         self.shared.wake.notify_one();
     }
 
-    /// Demande la carte de netteté d'une image (calculée après les images voulues) ; `None`
-    /// : plus besoin (une demande pas encore commencée est abandonnée).
-    pub fn want_peaking(&self, job: Option<PeakingJob>) {
+    /// Demande les cartes de netteté des images affichées (calculées après les images
+    /// voulues, dans l'ordre) ; vide : plus besoin (les demandes pas encore commencées sont
+    /// abandonnées).
+    pub fn want_peaking(&self, job: Vec<PeakingJob>) {
         let mut s = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
         s.peaking = job;
         drop(s);
@@ -162,8 +164,8 @@ fn run(
                     let (file, level) = s.wanted.remove(0);
                     break Job::Image(file, level);
                 }
-                if let Some(job) = s.peaking.take() {
-                    break Job::Peaking(job);
+                if !s.peaking.is_empty() {
+                    break Job::Peaking(s.peaking.remove(0));
                 }
                 s = shared.wake.wait(s).unwrap_or_else(|e| e.into_inner());
             }

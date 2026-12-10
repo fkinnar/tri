@@ -44,7 +44,8 @@ histogram, zoom and loupe, memory card offloading. Fully keyboard driven ("class
      (`winget install NASM.NASM`) and LibRaw through vcpkg
      (`vcpkg install libraw:x64-windows`), then `LIBRAW_DIR` and `LIBRAW_LIB`; build
      without HEIC. Step by step in [doc/en/build.md](doc/en/build.md#windows).
-3. `cargo build --release -p tri-gui`, then `target/release/tri-gui [folder|image] [--focus]`.
+3. `cargo build --release -p tri-gui`, then `target/release/tri-gui [folder|image] [--focus] [--label <text>]` (`--label`:
+   tell two `tri` open at the same time apart, in the title and next to the logo).
 
 Details (Windows, options, HEIC): [doc/en/build.md](doc/en/build.md).
 
