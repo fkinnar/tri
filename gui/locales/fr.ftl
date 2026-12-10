@@ -876,6 +876,10 @@ status-key-problems = { $n ->
    *[other] raccourcis : { $n } problèmes
 }
 status-invalid-config = configuration invalide : réglages par défaut
+status-data-shared = données partagées avec un autre tri
+instance-config = Configuration : { $path }
+instance-data = Données : { $path }
+instance-cache = Cache : { $path }
 status-show-offload = Afficher le déchargement
 tasks-global = { $n ->
         [one] 1 tâche en cours

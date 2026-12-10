@@ -687,7 +687,14 @@ system one ("cold" measurements, experiments).
   Dock and the taskbar; **top bar** with the **"t★ri" wordmark** on the left, like
   darktable (user's idea: cleaner than the icon followed by the name; letters tinted in
   the theme's text colour, yellow star, version on hover; `[gui] title_bar`,
-  `title_bar_size`). **Focus mode** (`F11`, `Ctrl+Shift+F`: on macOS, F11 shows the
+  `title_bar_size`). **Version and instance label** (2026-12-10, to tell two `tri`
+  open on the same machine apart): right of the logo, small, the version
+  (`Build::short`: a published version's number, a nightly build's date, a personal
+  build's branch and commit, read by `build.rs`; commit date on hover; `[gui]
+  title_version`); `tri-gui --label <text>` adds the text to the window title ("tri —
+  text", `window_title`) and in a pill whose colour comes from the text (`label_colour`,
+  in gamma space so white text stays readable). Data shared with another `tri`: said in
+  the status bar, see `instance.md`. **Focus mode** (`F11`, `Ctrl+Shift+F`: on macOS, F11 shows the
   desktop): system full screen, all bars and panels hidden (not closed: they come back
   as they were), a hint on how to leave it for a few seconds at the top
   (`focus_mode_hint_ms`). Esc does not leave it: it is used to go back to the grid.

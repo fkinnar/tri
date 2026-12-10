@@ -1277,6 +1277,12 @@ rating_bar = true
 # Barre du haut : icône et nom de l'application à gauche, comme Darktable (masquée, comme
 # tout le reste, en mode concentration : <core.view.focus_mode>).
 title_bar = true
+# La version en petit à droite du nom, dans la barre du haut.
+#
+# Version publiée : son numéro ; build de nuit : sa date ; compilé soi-même : sa branche
+# et son commit. Pour distinguer deux tri ouverts sur la même machine, voir aussi
+# l'option `--label <texte>` de tri-gui.
+title_version = true
 # Taille du nom dans la barre du haut (points ; l'icône un peu plus grande), et durée de
 # l'indication pour en sortir en entrant en mode concentration (ms).
 title_bar_size = 26.0

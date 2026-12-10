@@ -277,6 +277,10 @@ pub struct Build {
     pub commit: Option<String>,
     /// Provenance : version publiée, build de nuit ou build personnel.
     pub channel: Channel,
+    /// Branche compilée (build personnel sur une branche).
+    pub branch: Option<String>,
+    /// Date du commit compilé, « AAAA-MM-JJ ».
+    pub date: Option<String>,
 }
 
 /// Provenance d'un binaire (`TRI_BUILD_CHANNEL` à la compilation, voir `build.rs`).
@@ -308,6 +312,26 @@ impl Build {
             version: env!("CARGO_PKG_VERSION").into(),
             commit: option_env!("TRI_COMMIT").map(str::to_string),
             channel: Channel::parse(option_env!("TRI_CHANNEL")),
+            branch: option_env!("TRI_BRANCH").map(str::to_string),
+            date: option_env!("TRI_COMMIT_DATE").map(str::to_string),
+        }
+    }
+
+    /// Texte court et discret, à côté du logo (10/12/2026, pour distinguer deux `tri`
+    /// lancés sur la même machine) : « 1.0.0-beta.3 » (version publiée), « nightly ·
+    /// 2026-12-10 », « feat/x · 1a2b3c4 » (build personnel : sa branche et son commit).
+    pub fn short(&self) -> String {
+        let commit = self.short_commit().unwrap_or("?");
+        match self.channel {
+            Channel::Release => self.version.clone(),
+            Channel::Nightly => match &self.date {
+                Some(date) => format!("nightly · {date}"),
+                None => format!("nightly · {commit}"),
+            },
+            Channel::Personal => match &self.branch {
+                Some(branch) => format!("{branch} · {commit}"),
+                None => format!("{} · {commit}", self.version),
+            },
         }
     }
 
@@ -587,11 +611,40 @@ mod tests {
     }
 
     #[test]
+    fn the_short_text_says_version_nightly_date_or_branch() {
+        let build = |channel, branch: Option<&str>, date: Option<&str>| Build {
+            version: "1.0.0-beta.3".into(),
+            commit: Some("abc1234def".into()),
+            channel,
+            branch: branch.map(str::to_string),
+            date: date.map(str::to_string),
+        };
+        assert_eq!(build(Channel::Release, None, None).short(), "1.0.0-beta.3");
+        assert_eq!(
+            build(Channel::Nightly, None, Some("2026-12-10")).short(),
+            "nightly · 2026-12-10"
+        );
+        assert_eq!(
+            build(Channel::Personal, Some("feat/x"), None).short(),
+            "feat/x · abc1234"
+        );
+        // Sans branche (tête détachée) : la version.
+        assert_eq!(
+            build(Channel::Personal, None, None).short(),
+            "1.0.0-beta.3 · abc1234"
+        );
+        // Ce binaire, compilé depuis ce dépôt : sa date de commit.
+        assert!(Build::current().date.is_some_and(|d| d.len() == 10));
+    }
+
+    #[test]
     fn the_issue_form_is_prefilled_with_version_and_system() {
         let build = Build {
             version: "1.0.0-alpha.4".into(),
             commit: Some("abc1234def".into()),
             channel: Channel::Personal,
+            branch: None,
+            date: None,
         };
         let url = issue_url(&build, &UpdateSettings::default());
         assert!(url.starts_with("https://github.com/fkinnar/tri/issues/new?template=bug.yml&"));
@@ -762,6 +815,8 @@ mod tests {
             version: "1.0.0-alpha.3".into(),
             commit: Some("abc1234def".into()),
             channel: Channel::Personal,
+            branch: None,
+            date: None,
         };
         assert_eq!(build.label(), "1.0.0-alpha.3 (abc1234)");
         assert_eq!(
