@@ -261,10 +261,11 @@ fn measure_one_hundred_thousand_palettes() {
         .count();
     let similar = start.elapsed();
     let colour = [0.6, 0.12, 0.05];
+    let settings = tri::palette::PaletteSettings::default();
     let start = Instant::now();
     let with_colour = all
         .iter()
-        .filter(|p| p.palette.coverage.share_within(colour, 0.1, 2.0) > 0.005)
+        .filter(|p| p.palette.coverage.share_within(colour, 0.1, &settings) > 0.005)
         .count();
     let colour_search = start.elapsed();
     println!(

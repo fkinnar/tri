@@ -1284,11 +1284,11 @@ fn palettes(
         let mut ranked: Vec<(f32, String, Vec<f32>)> = found
             .into_iter()
             .filter_map(|(name, p)| {
-                let cost = p.colours_cost(q, s.chroma_weight, s.colour_coverage)?;
+                let cost = p.colours_cost(q, s, s.colour_coverage)?;
                 let shares = q
                     .colours
                     .iter()
-                    .map(|&c| p.share_near(c, q.radius, s.chroma_weight))
+                    .map(|&c| p.share_near(c, q.radius, s))
                     .collect();
                 Some((cost, name, shares))
             })
