@@ -91,6 +91,51 @@ struct SendOrder {
     cut: Option<tri::export::Cut>,
 }
 
+impl TriApp {
+    /// Configuration, données et cache de cette instance, pour la bulle de son étiquette.
+    fn instance_paths(&self) -> String {
+        let show = |p: Option<&Path>| {
+            p.map(|p| p.display().to_string())
+                .unwrap_or_else(|| "—".into())
+        };
+        let data = self.settings.data_dir();
+        let cache = self.engine.as_ref().map(|e| e.cache.root().to_path_buf());
+        [
+            t!("instance-config", path = show(self.config_path.as_deref())),
+            t!("instance-data", path = show(data.as_deref())),
+            t!("instance-cache", path = show(cache.as_deref())),
+        ]
+        .join("\n")
+    }
+}
+
+/// Titre de la fenêtre : « tri », ou « tri — <étiquette> » avec `--label` (10/12/2026 :
+/// deux `tri` ouverts sur la même machine se distinguent dans le Dock, Cmd+Tab…).
+pub fn window_title(label: Option<&str>) -> String {
+    match label {
+        Some(label) => format!("tri — {label}"),
+        None => "tri".to_string(),
+    }
+}
+
+/// Couleur de la pastille d'une étiquette d'instance, tirée du texte (FNV-1a vers une
+/// teinte) : deux étiquettes différentes, deux couleurs, sans rien à régler ; assez
+/// sombre pour un texte blanc.
+fn label_colour(label: &str) -> Color32 {
+    let hash = label.bytes().fold(0x811c_9dc5_u32, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    });
+    let hue = (hash % 360) as f32 / 360.0;
+    // En espace gamma (perceptuel) : une valeur linéaire de 0,55 paraît bien plus claire.
+    egui::ecolor::HsvaGamma {
+        h: hue,
+        s: 0.65,
+        v: 0.5,
+        a: 1.0,
+    }
+    .into()
+}
+
 /// Retire de `root` les dossiers d'envoi plus vieux que `keep` (le système a fini de les
 /// lire : AirDrop copie en fond, après la main rendue).
 fn clean_sent(root: &Path, keep: Duration) {
@@ -1215,6 +1260,12 @@ pub struct TriApp {
     export_names: std::collections::BTreeMap<String, String>,
     /// Ce binaire : version distribuée ou build personnel (et son commit).
     build: tri::update::Build,
+    /// Étiquette de l'instance (`tri-gui --label <texte>`, 10/12/2026) : pour distinguer
+    /// deux `tri` ouverts sur la même machine.
+    instance_label: Option<String>,
+    /// Verrou du dossier de données (`tri.lock`, [`tri::instance`]) : tenu tant que
+    /// l'application tourne, ou la trace qu'un autre `tri` l'utilise déjà.
+    instance: Option<tri::instance::Claim>,
     /// Éjection en cours (dans un fil à part) : volume, et réponse du système à venir.
     /// Éjection (ou déconnexion d'un partage réseau, `true`) en cours.
     ejecting: Option<(PathBuf, Receiver<EjectResult>, bool)>,
@@ -1478,10 +1529,15 @@ pub struct TriApp {
     maximize_pending: bool,
     /// Couleur de la carte : indice dans `[gui.sharpness] colors` (`Ctrl+P`).
     peaking_color: usize,
-    /// Carte de netteté chargée (une seule : celle de l'image affichée).
-    peaking_texture: Option<((PathBuf, Level, u16), TextureHandle)>,
-    /// Carte demandée au chargeur, pas encore reçue.
-    peaking_asked: Option<(PathBuf, Level, u16)>,
+    /// Cartes de netteté chargées (image, niveau, seuil), la plus récente à la fin : celle
+    /// de l'image affichée, une par image en comparaison (10/12/2026) ; au plus
+    /// `[gui.compare] max` et un peu de marge.
+    peaking_textures: Vec<((PathBuf, Level, u16), TextureHandle)>,
+    /// Cartes demandées au chargeur, pas encore reçues.
+    peaking_asked: Vec<(PathBuf, Level, u16)>,
+    /// Cartes voulues pendant l'image en cours de dessin, pas encore chargées : envoyées
+    /// au chargeur une fois l'image dessinée ([`TriApp::flush_peaking`]).
+    peaking_frame: Vec<crate::loader::PeakingJob>,
     /// Images comparées côte à côte (`c`), dans l'ordre de la liste.
     compare: Vec<PathBuf>,
     /// Colonnes de la dernière disposition de la comparaison (navigation haut / bas).
@@ -2716,6 +2772,19 @@ impl TriApp {
         self
     }
 
+    /// Étiquette de cette instance (`--label`), montrée à côté du logo.
+    pub fn with_label(mut self, label: Option<String>) -> TriApp {
+        self.instance_label = label;
+        self
+    }
+
+    /// Le verrou du dossier de données ([`tri::instance::claim`]), gardé tant que
+    /// l'application tourne ; partagé avec un autre `tri` : dit dans la barre d'état.
+    pub fn with_instance(mut self, claim: Option<tri::instance::Claim>) -> TriApp {
+        self.instance = claim;
+        self
+    }
+
     /// Fichier de configuration que la fenêtre de réglages modifie.
     pub fn with_config(mut self, path: Option<PathBuf>) -> TriApp {
         self.config_path = path;
@@ -3064,6 +3133,8 @@ impl TriApp {
             export_folders: Default::default(),
             export_names: Default::default(),
             build: tri::update::Build::current(),
+            instance_label: None,
+            instance: None,
             ejecting: None,
             mounting: None,
             connecting: None,
@@ -3229,8 +3300,9 @@ impl TriApp {
             window_now: None,
             window_kept: None,
             maximize_pending: false,
-            peaking_texture: None,
-            peaking_asked: None,
+            peaking_textures: Vec::new(),
+            peaking_asked: Vec::new(),
+            peaking_frame: Vec::new(),
             compare: Vec::new(),
             compare_cols: 1,
             hint: None,
@@ -19595,13 +19667,17 @@ impl TriApp {
             let key = (loaded.path.clone(), loaded.level);
             if loaded.peaking {
                 let key = (loaded.path.clone(), loaded.level, loaded.threshold);
-                if self.peaking_asked.as_ref() == Some(&key) {
-                    self.peaking_asked = None;
-                }
-                self.peaking_texture = loaded.image.map(|image| {
+                self.peaking_asked.retain(|k| *k != key);
+                self.peaking_textures.retain(|(k, _)| *k != key);
+                if let Some(image) = loaded.image {
                     let name = format!("{}#netteté", loaded.path.display());
-                    (key, ctx.load_texture(name, image, TextureOptions::NEAREST))
-                });
+                    let texture = ctx.load_texture(name, image, TextureOptions::NEAREST);
+                    self.peaking_textures.push((key, texture));
+                    // Toutes celles d'une comparaison, et un peu de marge.
+                    let kept = self.gui.compare.max.max(1) + 3;
+                    let over = self.peaking_textures.len().saturating_sub(kept);
+                    self.peaking_textures.drain(..over);
+                }
                 continue;
             }
             self.wanted.retain(|w| *w != key);
@@ -20183,7 +20259,35 @@ impl TriApp {
         let painter = ui.painter();
         painter.image(letters.id(), rect, uv, ui.visuals().strong_text_color());
         painter.image(star.id(), rect, uv, Color32::WHITE);
-        response.on_hover_text(format!("tri {}", self.build.label()));
+        let tip = || match &self.build.date {
+            Some(date) => format!("tri {}\n{date}", self.build.label()),
+            None => format!("tri {}", self.build.label()),
+        };
+        response.on_hover_text(tip());
+        // Version en petit, discrète (10/12/2026) : distinguer deux `tri` ouverts.
+        if self.gui.title_version {
+            ui.label(egui::RichText::new(self.build.short()).small().weak())
+                .on_hover_text(tip());
+        }
+        // Étiquette de l'instance (`--label`), dans une pastille de sa couleur.
+        if let Some(label) = &self.instance_label {
+            let fill = label_colour(label);
+            egui::Frame::new()
+                .fill(fill)
+                .corner_radius(height / 4.0)
+                .inner_margin(egui::Margin::symmetric(8, 1))
+                .show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(label.as_str())
+                            .color(Color32::WHITE)
+                            .strong(),
+                    );
+                })
+                .response
+                // Où lit et écrit cette instance : vérifier d'un coup d'œil qu'une
+                // instance d'essai est bien isolée.
+                .on_hover_text(self.instance_paths());
+        }
     }
 
     /// Mode concentration : l'indication pour en sortir, en haut au centre, un moment.
@@ -22550,6 +22654,25 @@ impl TriApp {
         }
     }
 
+    /// Envoie au chargeur les cartes de netteté voulues pendant l'image qui vient d'être
+    /// dessinée ([`Self::peaking_overlay`]), si elles ont changé : en plein écran celle de
+    /// l'image, en comparaison une par image (10/12/2026) ; aucune : les demandes pas
+    /// encore commencées tombent.
+    fn flush_peaking(&mut self) {
+        let jobs = std::mem::take(&mut self.peaking_frame);
+        let keys: Vec<(PathBuf, Level, u16)> = jobs
+            .iter()
+            .map(|(f, l, s)| (f.path.clone(), *l, s.threshold))
+            .collect();
+        if keys == self.peaking_asked {
+            return;
+        }
+        if let Some(engine) = &self.engine {
+            engine.loader.want_peaking(jobs);
+        }
+        self.peaking_asked = keys;
+    }
+
     /// Carte de netteté de `file` sur l'image affichée (niveau `level`, en `rect` ; `uv` :
     /// la partie montrée, celle d'une version), en vue ajustée comme en 1:1 (retour du
     /// 21/10/2026 ; avant : en 1:1 seulement), au seuil du curseur de sévérité : dessinée si
@@ -22571,16 +22694,14 @@ impl TriApp {
             .filter(|&l| self.peaking && l != Level::Thumbnail)
             .map(|l| (file.path.clone(), l, sharpness.threshold));
         let Some(key) = wanted else {
-            if self.peaking_asked.take().is_some()
-                && let Some(engine) = &self.engine
-            {
-                engine.loader.want_peaking(None);
-            }
+            // Rien demandé pour cette image : les demandes en cours tombent
+            // ([`Self::flush_peaking`]).
             return Peaking::Computing;
         };
-        if let (Some((loaded, texture)), Some(rect)) = (&self.peaking_texture, rect)
-            && *loaded == key
-        {
+        if let Some((_, texture)) = self.peaking_textures.iter().find(|(k, _)| *k == key) {
+            let Some(rect) = rect else {
+                return Peaking::Shown;
+            };
             // Carte seule : noir sur blanc, sans la photo.
             let color = if self.peaking_map {
                 painter.rect_filled(rect, 0.0, Color32::WHITE);
@@ -22595,13 +22716,12 @@ impl TriApp {
             painter.image(texture.id(), rect, uv, color);
             return Peaking::Shown;
         }
-        if self.peaking_asked.as_ref() != Some(&key)
-            && let Some(engine) = &self.engine
+        if !self
+            .peaking_frame
+            .iter()
+            .any(|(f, l, s)| f.path == key.0 && *l == key.1 && s.threshold == key.2)
         {
-            engine
-                .loader
-                .want_peaking(Some((file.clone(), key.1, sharpness)));
-            self.peaking_asked = Some(key);
+            self.peaking_frame.push((file.clone(), key.1, sharpness));
         }
         self.view_waiting = true;
         Peaking::Computing
@@ -22735,6 +22855,25 @@ impl TriApp {
                     loupe_target = Some((index, image_rect.intersect(rect)));
                 }
                 painter.image(texture.id(), image_rect, uv, Color32::WHITE);
+                // Les couleurs sur l'image (`<leader> c v`), comme en plein écran, sur chaque
+                // image comparée (10/12/2026, idée de l'utilisateur) : une à la fois en fond,
+                // chacune gardée.
+                let developed = self.developed_level(&file.path);
+                if self.colours_on_image
+                    && (self.palette_view_k > 0
+                        || self.palette_view_auto
+                        || self.palette_view_perceived)
+                    && !crate::actions::removed(crate::actions::Tool::Palettes)
+                    && let Some(level) = view::pick(file.kind, source, false, developed, |l| {
+                        self.ready(index, l)
+                    })
+                {
+                    let (colours, computing) = self.colours_image(&ctx, &file, level);
+                    if let Some(colours) = colours {
+                        painter.image(colours.id(), image_rect, uv, Color32::WHITE);
+                    }
+                    waiting |= computing;
+                }
                 // Photo d'analyse en grand (`w`) à la place de la photo, quand elle est prête
                 // (un développé : celle du rendu, 07/12/2026).
                 let sensor = !matches!(shown, Some(Level::Developed(_)));
@@ -22746,6 +22885,13 @@ impl TriApp {
                         painter.image(analysis.id(), image_rect, uv, Color32::WHITE);
                     }
                     waiting |= computing;
+                }
+                // Carte de netteté (`p`) sur chaque image comparée (10/12/2026, #132), au
+                // seuil du curseur de sévérité.
+                if self.peaking {
+                    let peaking =
+                        self.peaking_overlay(&painter, &file, shown, Some(image_rect), uv);
+                    waiting |= peaking == Peaking::Computing;
                 }
                 self.draw_overlay(&ctx, &painter, Some(image_rect));
                 // Repères du capteur : faux sur un développé recadré.
@@ -25153,6 +25299,22 @@ impl TriApp {
                 )
                 .on_hover_text(self.key_warnings.join("\n"));
             }
+            // Un autre `tri` utilise le même dossier de données (10/12/2026) : tant que
+            // celui-ci tourne, dit en permanence, le détail au survol.
+            if self
+                .instance
+                .as_ref()
+                .is_some_and(tri::instance::Claim::is_shared)
+            {
+                ui.separator();
+                let dir = self
+                    .settings
+                    .data_dir()
+                    .map(|d| d.display().to_string())
+                    .unwrap_or_default();
+                ui.colored_label(self.gui.colors.error, t!("status-data-shared"))
+                    .on_hover_text(tri::t!("instance-shared", dir = dir));
+            }
             if let Some(warning) = &self.warning {
                 // Le message de toml tient sur plusieurs lignes (extrait du fichier) : résumé
                 // ici, détail au survol, en chasse fixe pour que le « ^^^ » reste aligné.
@@ -26048,7 +26210,8 @@ impl TriApp {
     /// 06/12/2026 : `c g`, `c v`, `c g` montrait l'image en couleurs, le N&B resté coché
     /// étant retiré sans qu'on le voie).
     fn colours_visible(&self) -> bool {
-        self.palette_view || (self.mode == Mode::View && self.colours_on_image)
+        self.palette_view
+            || (matches!(self.mode, Mode::View | Mode::Compare) && self.colours_on_image)
     }
 
     /// Couleurs perçues en effet : cochées, et pas la boîte simplifiée
@@ -26095,7 +26258,7 @@ impl TriApp {
         if self.palette_view {
             return;
         }
-        if self.mode != Mode::View {
+        if !matches!(self.mode, Mode::View | Mode::Compare) {
             self.palette_view = true;
             return;
         }
@@ -28185,8 +28348,9 @@ impl TriApp {
                 // Comparer (retour du 07/11/2026) : la sélection, sinon la pile, sinon tout ;
                 // allumé en comparaison, où il la quitte.
                 actions.push(Action::Compare);
-                // L'image au cran choisi (`<leader> c v`, 24/11/2026), en plein écran.
-                if self.mode == Mode::View {
+                // L'image au cran choisi (`<leader> c v`, 24/11/2026), en plein écran ; et en
+                // comparaison, sur chaque image (10/12/2026, #132).
+                if matches!(self.mode, Mode::View | Mode::Compare) {
                     actions.push(Action::ColoursOnImage);
                     // Témoins des modes d'affichage (07/12/2026, idée de l'utilisateur :
                     // `w` sans zone ne montrait rien) : allumés quand le mode l'est.
@@ -28200,7 +28364,7 @@ impl TriApp {
                 // Ce qui ne s'applique pas à la photo : grisé (développé recadré pour les
                 // zones, pas de collimateur connu).
                 let (analysable, has_focus, of_render) = match &file {
-                    Some(f) if self.mode == Mode::View => {
+                    Some(f) if matches!(self.mode, Mode::View | Mode::Compare) => {
                         let level = self.analysis_level(self.selected, f);
                         let analysable = level.is_some();
                         // Un développement : sa photo d'analyse est celle du rendu.
@@ -28398,7 +28562,7 @@ impl TriApp {
                 // avec les témoins des modes, il faisait passer la barre à la ligne) :
                 // sans le triangle, puis plus court, sinon absent (le clavier et la
                 // barre des filtres restent).
-                if self.mode == Mode::View && self.peaking {
+                if matches!(self.mode, Mode::View | Mode::Compare) && self.peaking {
                     let spacing = ui.spacing().item_spacing.x;
                     let room = ui.available_width() - self.gui.dialogs.spacing - 2.0 * spacing;
                     let full = self.gui.grid.blur_slider;
@@ -32996,7 +33160,8 @@ impl eframe::App for TriApp {
         // Les couleurs sur l'image (`<leader> c v`) ne survivent pas à la sortie du plein
         // écran (retour du 06/12/2026 : Entrée, `c v`, Échap, Entrée remontrait les
         // couleurs au lieu de la vraie image).
-        if self.mode != Mode::View && self.colours_on_image {
+        // La comparaison les montre aussi (10/12/2026).
+        if !matches!(self.mode, Mode::View | Mode::Compare) && self.colours_on_image {
             self.colours_on_image = false;
             self.colours_image_from = None;
         }
@@ -33014,7 +33179,8 @@ impl eframe::App for TriApp {
         if self.gui.title_bar && !self.focus_mode {
             egui::Panel::top("title").show(ui, |ui| {
                 bar_texts(ui);
-                self.title_bar(ui);
+                // Logo, version et étiquette de l'instance, sur une ligne.
+                ui.horizontal(|ui| self.title_bar(ui));
                 hand_over_clickable(ui);
             });
         }
@@ -33297,6 +33463,7 @@ impl eframe::App for TriApp {
                 let _deferred = DeferStamps::start();
                 self.grid(ui);
             }
+            self.flush_peaking();
             self.filter_toast(ui);
             self.filter_count_box(ui, whole);
             self.develop_toast(ui);
@@ -38114,6 +38281,8 @@ mod tests {
             version: "1.0.0".into(),
             commit: Some("c0ffee".into()),
             channel: tri::update::Channel::Personal,
+            branch: None,
+            date: None,
         };
         let ctx = h.ctx.clone();
         h.state_mut().perform(&ctx, Action::CheckUpdate);
@@ -39835,6 +40004,69 @@ mod tests {
         // Le bouton du bandeau, allumé : l'éteint.
         assert!(h.query_by_label(&Action::ColoursOnImage.label()).is_some());
         act(&mut h, Action::ColoursOnImage);
+        assert!(!h.state().colours_on_image);
+    }
+
+    #[test]
+    fn sharpness_exposure_and_colours_show_on_every_compared_image() {
+        // #132 (10/12/2026) : en comparaison, la carte de netteté (`p`), les zones (`w`) et
+        // les couleurs (`<leader> c v`) sur chaque image, avec leurs boutons dans le
+        // bandeau, comme en plein écran.
+        use tri::palette::SourceKind;
+        let image = |a: u8| {
+            image::RgbImage::from_fn(64, 48, move |x, y| {
+                image::Rgb(if (x / 8 + y / 8) % 2 == 0 {
+                    [a, 30, 30]
+                } else {
+                    [30, 40, 200]
+                })
+            })
+        };
+        let (mut h, _dir) = harness_images(vec![
+            ("a.jpg", image(200)),
+            ("b.jpg", image(150)),
+            ("c.jpg", image(100)),
+        ]);
+        h.state_mut().rating_bar = true;
+        h.run_steps(3);
+        choose_palette(&mut h, Some(SourceKind::Camera));
+        act(&mut h, Action::Compare);
+        h.run_steps(3);
+        assert_eq!(h.state().mode, Mode::Compare);
+        let compared = h.state().compare.clone();
+        assert_eq!(compared.len(), 3);
+        for action in [
+            Action::TogglePeaking,
+            Action::ToggleClipping,
+            Action::ColoursOnImage,
+        ] {
+            assert!(
+                h.query_by_label(&action.label()).is_some(),
+                "{} dans le bandeau",
+                action.label()
+            );
+        }
+        act(&mut h, Action::TogglePeaking);
+        assert!(h.state().peaking);
+        run_until(&mut h, |app| {
+            compared
+                .iter()
+                .all(|p| app.peaking_textures.iter().any(|((q, _, _), _)| q == p))
+        });
+        h.state_mut().palette_view_auto = false;
+        h.state_mut().palette_view_k = 2;
+        act(&mut h, Action::ColoursOnImage);
+        h.run_steps(2);
+        assert!(h.state().colours_on_image, "gardées en comparaison");
+        run_until(&mut h, |app| {
+            compared
+                .iter()
+                .all(|p| app.colours_images.iter().any(|((q, ..), _)| q == p))
+        });
+        // Retour à la grille : les couleurs s'éteignent, comme en quittant le plein écran.
+        act(&mut h, Action::Compare);
+        h.run_steps(2);
+        assert_eq!(h.state().mode, Mode::Grid);
         assert!(!h.state().colours_on_image);
     }
 
@@ -42683,6 +42915,39 @@ mod tests {
         assert_eq!(rows.iter().any(|(a, _)| *a == photos), photos.available());
     }
 
+    /// Deux `tri` sur la même machine (10/12/2026) : `--label` dans le titre et dans une
+    /// pastille à côté du logo, de couleur tirée du texte ; la version en petit.
+    #[test]
+    fn an_instance_label_and_the_version_show_next_to_the_logo() {
+        assert_eq!(window_title(None), "tri");
+        assert_eq!(window_title(Some("Claude")), "tri — Claude");
+        assert_eq!(label_colour("Claude"), label_colour("Claude"));
+        assert_ne!(label_colour("Claude"), label_colour("Fabrice"));
+        let (h, _dir) = harness();
+        let mut h = h;
+        h.state_mut().instance_label = Some("Claude".into());
+        h.run_steps(3);
+        assert!(h.query_by_label("Claude").is_some(), "la pastille");
+        let short = h.state().build.short();
+        assert!(h.query_by_label(&short).is_some(), "la version : {short}");
+        h.state_mut().gui.title_version = false;
+        h.run_steps(2);
+        assert!(h.query_by_label(&short).is_none(), "masquée par le réglage");
+        // La bulle de l'étiquette dit où lit et écrit l'instance.
+        let paths = h.state().instance_paths();
+        let data = h.state().settings.data_dir().unwrap();
+        assert!(paths.contains(&data.display().to_string()), "{paths}");
+        // Un autre `tri` sur les mêmes données : dit dans la barre d'état, en permanence.
+        let status = t!("status-data-shared");
+        assert!(h.query_by_label(&status).is_none());
+        let first = tri::instance::claim(&data);
+        h.state_mut().instance = Some(tri::instance::claim(&data));
+        assert!(h.state().instance.as_ref().unwrap().is_shared());
+        h.run_steps(2);
+        assert!(h.query_by_label(&status).is_some());
+        drop(first);
+    }
+
     #[test]
     fn airdrop_is_a_plugin_action_with_a_configurable_key() {
         let airdrop = Action::from_id("plugin.airdrop.send").expect("action du plugin");
@@ -43800,19 +44065,19 @@ mod tests {
         assert!(h.state().peaking);
         press(&mut h, Key::Enter, Modifiers::NONE);
         // En vue ajustée aussi (retour du 21/10/2026), sur l'image affichée.
-        run_until(&mut h, |s| s.peaking_texture.is_some());
+        run_until(&mut h, |s| !s.peaking_textures.is_empty());
         let threshold = h.state().settings.sharpness.threshold;
-        let ((path, _, t), _) = h.state().peaking_texture.clone().unwrap();
+        let ((path, _, t), _) = h.state().peaking_textures.last().cloned().unwrap();
         assert!(path.ends_with("img0.jpg"));
         assert_eq!(t, threshold, "au centre : le seuil des réglages");
         press(&mut h, Key::Z, Modifiers::NONE);
         press(&mut h, Key::Z, Modifiers::NONE);
         run_until(&mut h, |s| {
-            s.peaking_texture
-                .as_ref()
+            s.peaking_textures
+                .last()
                 .is_some_and(|((_, l, _), _)| *l == Level::Full)
         });
-        let (_, texture) = h.state().peaking_texture.clone().unwrap();
+        let (_, texture) = h.state().peaking_textures.last().cloned().unwrap();
         assert_eq!(
             texture.size(),
             [200, 150],
@@ -43825,8 +44090,8 @@ mod tests {
         );
         assert!(h.state().blur_strictness < 0.0);
         run_until(&mut h, |s| {
-            s.peaking_texture
-                .as_ref()
+            s.peaking_textures
+                .last()
                 .is_some_and(|((_, _, t), _)| *t < threshold)
         });
         leader(

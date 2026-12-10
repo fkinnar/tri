@@ -29,6 +29,7 @@ exists.
 | [jpeg.md](jpeg.md) | Module `tri::jpeg`: fast JPEG (libjpeg-turbo, pure Rust fallback) |
 | [exposure.md](exposure.md) | Module `tri::exposure`: histograms on the sensor data, clipped / blocked, mask |
 | [i18n.md](i18n.md) | Module `tri::i18n`: languages (Fluent), `.ftl` catalogs, plurals, `t!` |
+| [instance.md](instance.md) | Module `tri::instance`: two `tri` on the same machine (version next to the logo, `--label`, shared data reported) |
 | [index.md](index.md) | Module `tri::index`: palette search index across all folders (SQLite, fingerprints); `tri::locate`: finding a moved folder; `tri::roots`: watched roots |
 | [palette.md](palette.md) | Module `tri::palette`: colour palettes (OKLab, k-means), distances, share of a colour |
 | [similarity.md](similarity.md) | Module `tri::similarity`: fingerprints, distances, grouping into stacks (bursts, series) |

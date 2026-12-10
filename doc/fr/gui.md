@@ -650,7 +650,14 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   et Échap de là revient à la comparaison (16/11/2026 : Échap ramène toujours d'où l'on
   vient) ; Échap ou `c` revient à la grille. `z` : **1:1 lié**, au même point relatif de chaque
   image, déplacé ensemble (glisser n'importe laquelle, Maj + flèches) ; `b` change la
-  source de toutes ; `w` montre la photo d'analyse de chacune. Le moteur sert toutes les images comparées
+  source de toutes ; `w` montre la photo d'analyse de chacune. Depuis le 10/12/2026
+  (#132) : la **carte de netteté** (`p`, curseur de sévérité dans le bandeau) et les
+  **couleurs sur l'image** (`<leader> c v`) sur chacune aussi, et leurs boutons (zones,
+  netteté, collimateur, superposition, couleurs) dans le bandeau comme en plein écran. Le
+  chargeur calcule une carte par image (`Loader::want_peaking` prend une liste ; les
+  cartes voulues pendant une image sont envoyées une fois l'image dessinée,
+  `TriApp::flush_peaking`, gardées jusqu'à `[gui.compare] max` + 3) ; les couleurs, une à
+  la fois en fond, chacune gardée. Le moteur sert toutes les images comparées
   (`Scheduler::set_shown`), pas seulement l'image courante et ses voisines.
 - **« Comparaison limitée à N images »** (07/11/2026, idée de l'utilisateur) : au-delà de
   `[gui.compare] max`, une bulle le dit, réglable comme le repère de position
@@ -706,7 +713,15 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   `gui/assets`) pour la fenêtre, le Dock et la barre des tâches ; **barre du haut** avec
   le **mot-symbole « t★ri »** à gauche, comme darktable (idée de l'utilisateur : plus net
   que l'icône suivie du nom ; lettres teintées de la couleur du texte du thème, étoile
-  jaune, version au survol ; `[gui] title_bar`, `title_bar_size`). **Mode concentration** (`F11`, `Ctrl+Maj+F` : sur macOS, F11 montre
+  jaune, version au survol ; `[gui] title_bar`, `title_bar_size`). **Version et étiquette
+  d'instance** (10/12/2026, pour distinguer deux `tri` ouverts sur la même machine) : à
+  droite du logo, en petit, la version (`Build::short` : numéro d'une version publiée,
+  date d'un build de nuit, branche et commit d'un build personnel, lus par `build.rs` ;
+  date du commit au survol ; `[gui] title_version`) ; `tri-gui --label <texte>` ajoute
+  le texte au titre de la fenêtre (« tri — texte », `window_title`) et dans une pastille
+  dont la couleur est tirée du texte (`label_colour`, en espace gamma pour un texte blanc
+  lisible). Données partagées avec un autre `tri` : dit dans la barre d'état, voir
+  `instance.md`. **Mode concentration** (`F11`, `Ctrl+Maj+F` : sur macOS, F11 montre
   le bureau) : plein écran du système, toutes les barres et tous les panneaux masqués
   (pas fermés : ils reviennent tels quels), indication pour en sortir quelques secondes
   en haut (`focus_mode_hint_ms`). Échap n'en sort pas : il sert à revenir à la grille.

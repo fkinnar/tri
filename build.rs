@@ -60,6 +60,15 @@ fn build_info() {
         return; // archive des sources, pas de git : commit inconnu
     };
     println!("cargo:rustc-env=TRI_COMMIT={commit}");
+    // Branche et date du commit (10/12/2026) : un build personnel le dit à côté du logo,
+    // pour distinguer deux `tri` lancés sur la même machine. Pas de « date de build » :
+    // ce script ne repasse que quand HEAD bouge, elle serait souvent fausse.
+    if let Some(branch) = git(&["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD") {
+        println!("cargo:rustc-env=TRI_BRANCH={branch}");
+    }
+    if let Some(date) = git(&["log", "-1", "--format=%cs"]) {
+        println!("cargo:rustc-env=TRI_COMMIT_DATE={date}");
+    }
     // Tout déplacement de HEAD (commit, pull, checkout) écrit dans logs/HEAD.
     for path in ["HEAD", "logs/HEAD"] {
         if let Some(file) = git(&["rev-parse", "--git-path", path])
