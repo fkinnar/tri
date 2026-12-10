@@ -238,6 +238,20 @@ cloud = []
 darktable = "auto"
 # Haute qualité (--hq) : un peu plus fidèle, un peu plus lent.
 high_quality = false
+# Exports darktable en haute qualité (--hq) ; décoché : bien moins de mémoire.
+#
+# Coché : darktable calcule l'image en pleine définition puis la réduit (le plus fin,
+# mais 3 Go de mémoire pour un RAF de 26 Mpx). Décoché : darktable réduit tôt, et une
+# version n'est rendue qu'à la taille utile au préréglage ; à décocher si darktable est
+# arrêté par le système faute de mémoire.
+export_high_quality = true
+# Mémoire que darktable s'accorde : small (défaut) découpe l'image, même résultat.
+#
+# resourcelevel de darktable : mini, notebook, small, default, large, unrestricted, ou ""
+# (son propre réglage). En dessous de default, darktable découpe l'image en tuiles : même
+# résultat, plus lent, moins de mémoire. darktable ignore les autres programmes ouverts ;
+# avec plus, il risque d'être arrêté par le système.
+darktable_resources = "small"
 # Priorité des rendus par un logiciel de développement : 0 normale, 19 la plus basse.
 #
 # Priorité des rendus et exports par darktable, RapidRAW, RawTherapee, ART… : 0 normale,

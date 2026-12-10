@@ -2316,7 +2316,8 @@ fn export(settings: &EngineSettings, args: &Args, images: &[PathBuf]) -> AnyResu
             Ok(tri::develop::Darktable {
                 cli,
                 config_dir: settings.open_cache()?.root().join("darktable-export"),
-                high_quality: true,
+                high_quality: settings.develop.export_high_quality,
+                resources: settings.develop.darktable_resources.clone(),
             })
         })
         .transpose()?;

@@ -850,7 +850,7 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   des utilisateurs n'en ont aucun) : sans darktable, RapidRAW, RawTherapee ni ART, la
   fenêtre de réglages cache `[develop] default`, `[gui.grid] develop` et
   `develop_toast_ms`, `[gui.view] review_developments`, `[gui.colors] development_mark`,
-  `[develop] high_quality` sans darktable, et chaque `[sidecars.<logiciel>]` sans son
+  `[develop] high_quality`, `export_high_quality` et `darktable_resources` sans darktable, et chaque `[sidecars.<logiciel>]` sans son
   logiciel (`SettingsWindow::hidden`) ; les chemins des logiciels restent, pour en
   indiquer un installé ailleurs. La section « Vue » du panneau n'a alors pas de
   « Développements ».

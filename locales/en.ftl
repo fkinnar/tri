@@ -425,6 +425,7 @@ develop-unavailable = { $engine } not found ([develop] { $id } setting)
 develop-rapidraw-open = interface open: the command line export does not run at the same time, close it and try again
 develop-greycard-no-version = this version is no longer in the .gcd (removed in Greycard?)
 develop-rapidraw-black = all-black image: RapidRAW's interface is probably open, close it and try again
+develop-killed = stopped by the system, probably out of memory: close other programs and try again
 develop-failed = { $engine }: { $error }
 develop-darktable-unknown-modules = this development uses modules this darktable ({ $version }) does not know: { $modules }. It was made with a newer darktable; install an up-to-date version (Flatpak, AppImage) or set it in the settings (Develop).
 export-no-profile = no development to apply (no profile, or a profile holding only ratings)

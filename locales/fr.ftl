@@ -426,6 +426,7 @@ develop-unavailable = { $engine } introuvable (réglage [develop] { $id })
 develop-rapidraw-open = interface ouverte : l'export en ligne de commande ne tourne pas en même temps, fermez-la puis recommencez
 develop-greycard-no-version = cette version n'est plus dans le .gcd (retirée dans Greycard ?)
 develop-rapidraw-black = image toute noire : l'interface de RapidRAW est sans doute ouverte, fermez-la puis recommencez
+develop-killed = arrêté par le système, sans doute faute de mémoire : fermez d'autres programmes puis recommencez
 develop-failed = { $engine } : { $error }
 develop-darktable-unknown-modules = ce développement utilise des modules que ce darktable ({ $version }) ne connaît pas : { $modules }. Il a été fait avec un darktable plus récent ; installez une version à jour (Flatpak, AppImage) ou indiquez-la dans les réglages (Développement).
 export-no-profile = pas de développement à appliquer (pas de profil, ou un profil qui ne porte que des notes)
