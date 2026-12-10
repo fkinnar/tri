@@ -659,7 +659,9 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   `TriApp::flush_peaking`, gardées jusqu'à `[gui.compare] max` + 3) ; les couleurs, une à
   la fois en fond, chacune gardée. **Loupe** (retour du 10/12/2026) : sur l'image sous la
   loupe, zones, couleurs et netteté vont dans la loupe seulement, comme en plein écran ;
-  pointeur sur aucune image, la loupe au clavier va sur l'image active. Le moteur sert toutes les images comparées
+  pointeur sur aucune image, la loupe au clavier va sur l'image active ; menée au clavier
+  (ouverte ou déplacée par les touches), elle reste sur son image où que soit le pointeur,
+  jusqu'à ce que la souris bouge. Le moteur sert toutes les images comparées
   (`Scheduler::set_shown`), pas seulement l'image courante et ses voisines.
 - **« Comparaison limitée à N images »** (07/11/2026, idée de l'utilisateur) : au-delà de
   `[gui.compare] max`, une bulle le dit, réglable comme le repère de position
