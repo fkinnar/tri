@@ -610,6 +610,16 @@ fn choices(section: &str, key: &str) -> Option<&'static [&'static str]> {
             .get(id)
             .is_some_and(|p| p.bits >= 16);
         return match key {
+            // HEIC : là où le système l'écrit (macOS), ou pour le préréglage fourni qui l'a
+            // par défaut (« Partage » : sa valeur reste dans la liste partout).
+            "format"
+                if tri::export::Format::Heic.available()
+                    || tri::export::Profiles::default()
+                        .get(id)
+                        .is_some_and(|p| p.format == tri::export::Format::Heic) =>
+            {
+                Some(&["jpeg", "tiff", "png", "heic"])
+            }
             "format" => Some(&["jpeg", "tiff", "png"]),
             "color" if deep => Some(&tri::export::COLORS),
             "color" => Some(&tri::export::COLORS_8BIT),
@@ -3825,8 +3835,14 @@ mod tests {
                     let mut text = format!("[{}]\n{} = \"{choice}\"\n", section.name, entry.key);
                     // JPEG d'un profil d'export en ProPhoto : masqué tant que l'espace n'a pas
                     // changé (`fits`) ; accepté avec un espace 8 bits.
-                    if section.name.starts_with("export.profiles.") && *choice == "jpeg" {
+                    if section.name.starts_with("export.profiles.")
+                        && matches!(*choice, "jpeg" | "heic")
+                    {
                         text.push_str("color = \"srgb\"\n");
+                    }
+                    // HEIC : 8 bits seulement (un profil TIFF 16 bits change aussi ses bits).
+                    if section.name.starts_with("export.profiles.") && *choice == "heic" {
+                        text.push_str("bits = 8\n");
                     }
                     assert!(tri::settings::parse::<AppSettings>(&text).is_ok(), "{text}");
                 }

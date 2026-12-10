@@ -64,6 +64,12 @@ pub enum Format {
     Tiff,
     /// PNG (8 ou 16 bits).
     Png,
+    /// HEIC (8 bits), encodé par macOS (`sips`, ImageIO : l'encodeur HEVC du système, rien
+    /// de breveté livré avec `tri`) à partir du JPEG fini, dont il garde les métadonnées
+    /// (date de prise de vue, appareil, notes). Environ 40 % plus léger qu'un JPEG à
+    /// qualité voisine : l'envoi par AirDrop ou vers Photos (10/12/2026). macOS seulement
+    /// ([`Format::available`]).
+    Heic,
 }
 
 impl Format {
@@ -73,7 +79,24 @@ impl Format {
             Format::Jpeg => "jpeg",
             Format::Tiff => "tiff",
             Format::Png => "png",
+            Format::Heic => "heic",
         }
+    }
+
+    /// Vrai si ce format peut être écrit sur cette machine (HEIC : macOS, par `sips`).
+    pub fn available(self) -> bool {
+        match self {
+            Format::Heic => cfg!(target_os = "macos") && Path::new(SIPS).is_file(),
+            _ => true,
+        }
+    }
+
+    /// Les formats proposés sur cette machine.
+    pub fn offered() -> Vec<Format> {
+        [Format::Jpeg, Format::Tiff, Format::Png, Format::Heic]
+            .into_iter()
+            .filter(|f| f.available())
+            .collect()
     }
 
     /// Extension des fichiers écrits.
@@ -82,9 +105,13 @@ impl Format {
             Format::Jpeg => "jpg",
             Format::Tiff => "tif",
             Format::Png => "png",
+            Format::Heic => "heic",
         }
     }
 }
+
+/// L'outil de conversion d'images de macOS (ImageIO), qui écrit le HEIC.
+const SIPS: &str = "/usr/bin/sips";
 
 /// Accentuation de sortie (idée de l'utilisateur, 19/10/2026, comme Lightroom) : compense
 /// la douceur due à la réduction (écran) ou à l'encre (tirage). Appliquée après la
@@ -333,10 +360,12 @@ impl Profile {
                 ..Profile::base("web")
             },
             // Partage (AirDrop, retour du 30/11/2026 : un RAW partait tel quel, illisible
-            // à l'arrivée) : JPEG sRGB pleine taille, ce que lit tout téléphone ; un JPEG
-            // déjà en sRGB part sans recompression.
+            // à l'arrivée) : sRGB pleine taille ; en HEIC depuis le 10/12/2026 (AirDrop et
+            // Photos, macOS seulement : tout appareil Apple le lit, ~40 % plus léger qu'un
+            // JPEG) ; un JPEG sRGB est converti directement, le reste passe par un TIFF sans perte.
             Profile {
-                quality: 95,
+                format: Format::Heic,
+                quality: 80,
                 ..Profile::base("share")
             },
         ]
@@ -380,6 +409,7 @@ impl Profile {
             Format::Jpeg => self.bits == 8,
             Format::Png => matches!(self.bits, 8 | 16),
             Format::Tiff => matches!(self.bits, 8 | 16 | 32),
+            Format::Heic => self.bits == 8,
         };
         if !bits_ok {
             return Err(crate::t!(
@@ -387,6 +417,13 @@ impl Profile {
                 profile = self.id.as_str(),
                 bits = self.bits,
                 format = self.format.extension()
+            ));
+        }
+        if !self.format.available() {
+            return Err(crate::t!(
+                "export-format-unavailable",
+                profile = self.id.as_str(),
+                format = self.format.key()
             ));
         }
         if !(1..=100).contains(&self.quality) {
@@ -449,6 +486,8 @@ impl Profile {
             )],
             Format::Tiff => vec![format!("plugins/imageio/format/tiff/bpp={}", self.bits)],
             Format::Png => vec![format!("plugins/imageio/format/png/bpp={}", self.bits)],
+            // Jamais demandé à darktable : un HEIC part d'un TIFF ([`run`]).
+            Format::Heic => vec!["plugins/imageio/format/tiff/bpp=8".into()],
         };
         Ok((args, conf))
     }
@@ -654,17 +693,26 @@ impl ExportSettings {
             .0
             .iter()
             .filter(|p| p.applies_to.allows(flat))
+            // Un format que cette machine n'écrit pas (HEIC hors macOS) : pas proposé.
+            .filter(|p| p.format.available())
             .collect()
     }
 
     /// Le profil des envois (`share_profile`) ; inconnu : le profil fourni « Partage »
-    /// (`share`), sinon un JPEG sRGB pleine taille.
+    /// (`share`), sinon un JPEG sRGB pleine taille. Un format que cette machine n'écrit
+    /// pas (HEIC hors macOS) devient un JPEG de qualité 95.
     pub fn share_profile(&self) -> Profile {
-        self.profiles
+        let mut profile = self
+            .profiles
             .get(&self.share_profile)
             .or_else(|| self.profiles.get("share"))
             .cloned()
-            .unwrap_or_else(|| Profile::base("share"))
+            .unwrap_or_else(|| Profile::base("share"));
+        if !profile.format.available() {
+            profile.format = Format::Jpeg;
+            profile.quality = 95;
+        }
+        profile
     }
 
     /// Position, dans [`ExportSettings::applicable`], du profil proposé par défaut
@@ -1332,6 +1380,9 @@ pub struct Request<'a> {
     /// Métadonnées de création posées sur les fichiers écrits (#277, le jeu de la clé
     /// `metadata` du profil ; jamais avec [`STRIP`]).
     pub iptc: Option<&'a crate::iptc::IptcSet>,
+    /// Export intermédiaire d'un HEIC ([`run`]) : un TIFF 8 bits, sauf un JPEG d'origine
+    /// gardé tel quel (sans recompression, ses métadonnées intactes), converti ensuite.
+    heic_step: bool,
 }
 
 impl<'a> Request<'a> {
@@ -1347,6 +1398,7 @@ impl<'a> Request<'a> {
             paired: None,
             render: crate::raw::RenderOptions::default(),
             iptc: None,
+            heic_step: false,
         }
     }
 
@@ -1652,11 +1704,100 @@ pub struct Split {
     pub greycard: Vec<PathBuf>,
 }
 
+/// Exporte `batch` comme [`export_batch`] ; un profil HEIC exporte d'abord en **TIFF 8
+/// bits** (sans perte : pas de JPEG recompressé en HEIC, retour du 10/12/2026 ; le HEIC
+/// en sort aussi plus léger), avec tout le reste du profil (rendu, version,
+/// accentuation, métadonnées) ; un JPEG d'origine que le profil copierait sans
+/// recompression est gardé tel quel (une seule compression avec perte, ses métadonnées
+/// intactes). Puis chaque fichier écrit est converti en HEIC par macOS ([`to_heic`]), qui
+/// garde ses métadonnées, et l'intermédiaire est retiré. Ainsi chaque logiciel de
+/// développement donne du HEIC sans rien savoir de ce format.
+pub fn run(
+    batch: &Batch,
+    renderers: Renderers<'_>,
+    req: &Request<'_>,
+    pair_suffix: &str,
+    cancel: &AtomicBool,
+    mut progress: impl FnMut(usize, usize, &Path),
+) -> Result<Report, DevelopError> {
+    if req.profile.format != Format::Heic {
+        return export_batch(batch, renderers, req, pair_suffix, cancel, progress);
+    }
+    req.profile.check().map_err(DevelopError::Other)?;
+    let tiff = Profile {
+        format: Format::Tiff,
+        bits: 8,
+        ..req.profile.clone()
+    };
+    let inner = Request {
+        profile: &tiff,
+        heic_step: true,
+        ..*req
+    };
+    // La progression nomme le fichier qui restera (le HEIC), pas l'intermédiaire.
+    let step = |done: usize, total: usize, path: &Path| {
+        progress(done, total, &path.with_extension(Format::Heic.extension()))
+    };
+    let mut report = export_batch(batch, renderers, &inner, pair_suffix, cancel, step)?;
+    let mut written = Vec::with_capacity(report.written.len());
+    for file in std::mem::take(&mut report.written) {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(DevelopError::Cancelled);
+        }
+        match to_heic(&file, req.profile.quality) {
+            Ok(heic) => written.push(heic),
+            Err(e) => {
+                report.errors.push((file.clone(), e));
+                report.failed += 1;
+            }
+        }
+    }
+    report.written = written;
+    // Tous réencodés en HEIC : aucun n'est resté tel quel.
+    report.passthrough = 0;
+    Ok(report)
+}
+
+/// Convertit l'image `source` (TIFF, JPEG…) en HEIC à côté (même nom, `.heic`, sans
+/// écraser), à la qualité `quality` (1 à 100), par `sips` (macOS) ; `source` est retirée
+/// une fois le HEIC écrit. Le chemin du HEIC.
+pub fn to_heic(source: &Path, quality: u8) -> Result<PathBuf, String> {
+    let dir = source.parent().unwrap_or(Path::new("."));
+    let stem = source
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let out = unique_path(dir, &stem, Format::Heic.extension());
+    let output = heic_command(source, &out, quality)
+        .stdout(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !output.status.success() || !out.is_file() {
+        let _ = std::fs::remove_file(&out);
+        let why = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(crate::t!("export-heic-failed", reason = why));
+    }
+    std::fs::remove_file(source).map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+/// La commande `sips` qui écrit `out` en HEIC depuis `input`.
+fn heic_command(input: &Path, out: &Path, quality: u8) -> Command {
+    let mut command = Command::new(SIPS);
+    command
+        .args(["-s", "format", "heic", "-s", "formatOptions"])
+        .arg(quality.clamp(1, 100).to_string())
+        .arg(input)
+        .arg("--out")
+        .arg(out);
+    command
+}
+
 /// Exporte `batch` : les RAW par `renderers` (chaque développement par son logiciel ;
 /// darktable passe par un TIFF temporaire s'il faut recadrer ou accentuer), puis les
 /// images déjà développées (copiées, converties ou réduites ; JPEG de paire suffixé de
 /// `pair_suffix`). Une progression, un bilan.
-pub fn run(
+fn export_batch(
     batch: &Batch,
     renderers: Renderers<'_>,
     req: &Request<'_>,
@@ -2113,7 +2254,7 @@ fn export_one(
             && cut.is_none()
             && !adjusted
             && profile.sharpen == Sharpen::None
-            && profile.format == Format::Jpeg
+            && (profile.format == Format::Jpeg || req.heic_step)
             && fits
             && origin_is(&developed.origin, &profile.color)
             && let Some(bytes) = &developed.jpeg
@@ -2236,7 +2377,28 @@ fn finish_one(
         let _ = std::fs::remove_file(&out);
         DevelopError::Other(e.to_string())
     })?;
+    // Écrite par `tri` : sans l'EXIF de la photo. Sa prise de vue en XMP (date surtout :
+    // Photos range par date), sauf pour un préréglage qui retire tout (10/12/2026).
+    if profile.metadata != STRIP {
+        stamp_capture(image, &out);
+    }
     Ok(out)
+}
+
+/// Pose sur `out` (écrit par `tri`) la prise de vue de la photo `image` (voir
+/// [`crate::metadata::Metadata::capture_xmp`]). Sans effet si elle est illisible : l'image
+/// exportée reste bonne.
+fn stamp_capture(image: &Path, out: &Path) {
+    let source = crate::media::source(image);
+    let file = crate::media::MediaFile {
+        path: source.to_path_buf(),
+        kind: kind_of(&source).unwrap_or(MediaKind::Flat),
+    };
+    if let Ok(meta) = crate::metadata::read(&file)
+        && crate::embedded::supports(out)
+    {
+        let _ = crate::embedded::rewrite(out, &|xml| meta.capture_xmp(xml));
+    }
 }
 
 /// Exporte `images` **par darktable, en passant par un TIFF 16 bits temporaire** (espace
@@ -2437,7 +2599,8 @@ fn write_image(
             }
             enc.write_image(&eight(), w, h, ExtendedColorType::Rgb8)
         }
-        Format::Tiff => {
+        // HEIC : jamais écrit ici, il part d'un TIFF fini ([`run`]) ; à défaut, un TIFF.
+        Format::Tiff | Format::Heic => {
             let mut enc = image::codecs::tiff::TiffEncoder::new(file);
             if let Some(icc) = icc {
                 enc.set_icc_profile(icc.to_vec()).map_err(unsupported)?;
@@ -2934,6 +3097,168 @@ mod tests {
             [("creator", "Ana Lima".to_string())]
         );
         assert!(crate::iptc::read(&jpg).is_empty(), "l'original intact");
+    }
+
+    /// Partage en HEIC (10/12/2026) : un JPEG d'origine est converti tel quel (une seule
+    /// compression avec perte), une autre image passe par un TIFF 8 bits (retour du
+    /// 10/12/2026 : pas de JPEG recompressé en HEIC) ; métadonnées de création gardées,
+    /// aucun intermédiaire laissé derrière, originaux intacts.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn the_share_preset_writes_heic_with_its_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let jpg = dir.path().join("photo.jpg");
+        let png = dir.path().join("dessin.png");
+        let pixels = image::RgbImage::from_fn(300, 200, |x, y| image::Rgb([x as u8, y as u8, 150]));
+        pixels.save(&jpg).unwrap();
+        pixels.save(&png).unwrap();
+        let set = crate::iptc::IptcSet {
+            creator: "Ana Lima".into(),
+            ..Default::default()
+        };
+        let share = Profiles::default().get("share").unwrap().clone();
+        assert_eq!((share.format, share.quality), (Format::Heic, 80));
+        let images = [jpg.clone(), png.clone()];
+        let batch = Batch::new(&images, false);
+        let mut steps = Vec::new();
+        let report = run(
+            &batch,
+            Renderers::new(Renderer::Local(Local::LibRaw)),
+            &Request::new(&share, "out").iptc(Some(&set)),
+            "-camera",
+            &AtomicBool::new(false),
+            |_, _, path| steps.push(path.to_path_buf()),
+        )
+        .unwrap();
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert_eq!(report.passthrough, 0, "tout réencodé en HEIC");
+        let names: Vec<String> = report
+            .written
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["photo.heic", "dessin.heic"]);
+        for heic in &report.written {
+            let bytes = std::fs::read(heic).unwrap();
+            assert_eq!(&bytes[4..12], b"ftypheic", "un vrai HEIC");
+            assert!(
+                bytes.windows(8).any(|w| w == b"Ana Lima"),
+                "le créateur posé avant la conversion est resté dans le HEIC"
+            );
+        }
+        let mut out: Vec<_> = std::fs::read_dir(report.written[0].parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        out.sort();
+        assert_eq!(
+            out,
+            ["dessin.heic", "photo.heic"],
+            "aucun intermédiaire laissé"
+        );
+        // La progression nomme les HEIC, pas les intermédiaires (TIFF, JPEG d'origine).
+        assert!(
+            steps
+                .iter()
+                .all(|p| p.extension().is_some_and(|e| e == "heic")),
+            "{steps:?}"
+        );
+        assert!(crate::iptc::read(&jpg).is_empty(), "l'original intact");
+    }
+
+    /// Une image réencodée par `tri` garde sa prise de vue (10/12/2026 : sans EXIF, Photos
+    /// la datait du jour de l'import) ; un préréglage qui retire tout n'en garde rien.
+    #[test]
+    fn a_reencoded_image_keeps_its_capture_date() {
+        let dir = tempfile::tempdir().unwrap();
+        let jpg = dir.path().join("photo.jpg");
+        std::fs::copy(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/exif.jpg"),
+            &jpg,
+        )
+        .unwrap();
+        let batch = Batch::new(std::slice::from_ref(&jpg), false);
+        let export = |profile: &Profile| {
+            let report = run(
+                &batch,
+                Renderers::new(Renderer::Local(Local::LibRaw)),
+                &Request::new(profile, profile.id.as_str()),
+                "-camera",
+                &AtomicBool::new(false),
+                |_, _, _| {},
+            )
+            .unwrap();
+            assert!(report.errors.is_empty(), "{:?}", report.errors);
+            assert_eq!(report.passthrough, 0, "réencodée");
+            report.written[0].clone()
+        };
+        let png = Profile {
+            format: Format::Png,
+            passthrough: false,
+            ..Profile::base("png")
+        };
+        let written = export(&png);
+        assert_eq!(
+            crate::metadata::exif_date(&written),
+            None,
+            "pas d'EXIF écrit"
+        );
+        assert_eq!(
+            crate::metadata::xmp_date(&written).as_deref(),
+            Some("2026-10-16 14:32:05")
+        );
+        let stripped = Profile {
+            metadata: STRIP.into(),
+            ..Profile::base("bare")
+        };
+        let written = export(&Profile {
+            passthrough: false,
+            ..stripped
+        });
+        assert_eq!(crate::metadata::xmp_date(&written), None);
+    }
+
+    #[test]
+    fn heic_is_offered_only_where_the_system_writes_it() {
+        let settings = ExportSettings::default();
+        let heic = Format::Heic.available();
+        assert_eq!(heic, cfg!(target_os = "macos"));
+        assert_eq!(Format::offered().contains(&Format::Heic), heic);
+        // Ailleurs : pas proposé à l'export, refusé par la vérification, et le partage
+        // reste en JPEG.
+        let share_listed = settings.applicable(false).iter().any(|p| p.id == "share");
+        assert_eq!(share_listed, heic);
+        let share = settings.share_profile();
+        if heic {
+            assert_eq!(share.format, Format::Heic);
+            assert!(share.check().is_ok());
+        } else {
+            assert_eq!((share.format, share.quality), (Format::Jpeg, 95));
+            let heic_profile = Profile {
+                format: Format::Heic,
+                ..Profile::base("x")
+            };
+            assert!(heic_profile.check().is_err());
+        }
+        let command = heic_command(Path::new("/a/b.jpg"), Path::new("/a/b.heic"), 0);
+        let args: Vec<_> = command
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            args,
+            [
+                "-s",
+                "format",
+                "heic",
+                "-s",
+                "formatOptions",
+                "1",
+                "/a/b.jpg",
+                "--out",
+                "/a/b.heic"
+            ]
+        );
     }
 
     #[test]

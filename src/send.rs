@@ -12,6 +12,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::export::Format;
+
 /// Un plugin d'envoi.
 pub trait Sender: Send + Sync {
     /// Nom court, dans l'identifiant de son action (`plugin.<nom>.send`).
@@ -25,22 +27,29 @@ pub trait Sender: Send + Sync {
     /// Envoie `files`. Peut ouvrir une fenêtre du système (AirDrop : choix du
     /// destinataire) et rendre la main avant la fin de l'envoi.
     fn send(&self, files: &[PathBuf]) -> Result<(), String>;
-    /// Vrai si `path` part tel quel ; sinon il est d'abord exporté (préréglage des
-    /// envois). Par défaut : un vrai JPEG (pas un développement), ce que lit tout
-    /// appareil (retour du 30/11/2026 : un RAF envoyé tel quel était illisible).
-    fn as_is(&self, path: &Path) -> bool {
-        is_plain_jpeg(path)
+    /// Vrai si `path` part tel quel ; sinon il est d'abord exporté avec le préréglage des
+    /// envois, au format `format`. Par défaut : un fichier déjà à ce format, pas un
+    /// développement (retour du 30/11/2026 : un RAF envoyé tel quel était illisible ;
+    /// 10/12/2026 : envoi en HEIC, un JPEG est converti).
+    fn as_is(&self, path: &Path, format: Format) -> bool {
+        is_already(path, format)
     }
 }
 
-/// Vrai pour un JPEG qui n'est pas un développement (`.jpg` / `.jpeg`, sans tenir compte
-/// de la casse).
-pub fn is_plain_jpeg(path: &Path) -> bool {
+/// Vrai pour un fichier déjà au format `format` (extension, sans tenir compte de la
+/// casse), qui n'est pas un développement.
+pub fn is_already(path: &Path, format: Format) -> bool {
+    let extensions: &[&str] = match format {
+        Format::Jpeg => &["jpg", "jpeg"],
+        Format::Heic => &["heic", "heif"],
+        Format::Tiff => &["tif", "tiff"],
+        Format::Png => &["png"],
+    };
     !crate::media::is_development(path)
         && path
             .extension()
             .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"))
+            .is_some_and(|e| extensions.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
 /// AirDrop, par la feuille de partage de macOS (`NSSharingService`) : le système montre
@@ -203,13 +212,16 @@ mod tests {
     }
 
     #[test]
-    fn only_plain_jpegs_leave_as_they_are() {
+    fn only_files_already_in_the_sending_format_leave_as_they_are() {
         for s in senders() {
-            assert!(s.as_is(Path::new("/x/DSCF0001.JPG")));
-            assert!(s.as_is(Path::new("/x/a.jpeg")));
-            assert!(!s.as_is(Path::new("/x/DSCF0001.RAF")));
-            assert!(!s.as_is(Path::new("/x/a.tif")));
-            assert!(!s.as_is(Path::new("/x/a.png")));
+            assert!(s.as_is(Path::new("/x/DSCF0001.JPG"), Format::Jpeg));
+            assert!(s.as_is(Path::new("/x/a.jpeg"), Format::Jpeg));
+            assert!(!s.as_is(Path::new("/x/DSCF0001.RAF"), Format::Jpeg));
+            assert!(!s.as_is(Path::new("/x/a.tif"), Format::Jpeg));
+            assert!(!s.as_is(Path::new("/x/a.png"), Format::Jpeg));
+            // Envoi en HEIC : un HEIC d'iPhone part tel quel, un JPEG est converti.
+            assert!(s.as_is(Path::new("/x/IMG_0001.HEIC"), Format::Heic));
+            assert!(!s.as_is(Path::new("/x/DSCF0001.JPG"), Format::Heic));
         }
     }
 

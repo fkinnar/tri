@@ -208,6 +208,7 @@ pub fn profile_summary(p: &Profile) -> String {
         Format::Jpeg => t!("export-format-jpeg", quality = p.quality),
         Format::Tiff => t!("export-format-tiff", bits = p.bits),
         Format::Png => t!("export-format-png", bits = p.bits),
+        Format::Heic => t!("export-format-heic", quality = p.quality),
     };
     let color = match p.color.trim() {
         "" => t!("export-color-image"),

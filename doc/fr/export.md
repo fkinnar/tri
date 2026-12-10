@@ -1,7 +1,7 @@
 # Module `tri::export` : exporter les images développées
 
 Décidé le 19/10/2026 avec l'utilisateur : première étape de l'« après-développement »
-(voir `CLAUDE.md`). On exporte des JPEG, TIFF ou PNG avec un **profil d'export** par
+(voir `CLAUDE.md`). On exporte des JPEG, TIFF, PNG ou HEIC (macOS) avec un **profil d'export** par
 usage. Les usages de l'utilisateur sont les profils fournis :
 
 - **Retouche** (`edit`) : TIFF 16 bits en ProPhoto, pleine définition, à destination d'un
@@ -93,10 +93,36 @@ X-T4, en JPEG 2048 px : 13,5 s en tout.
 | Retouche (`edit`) | TIFF 16 bits | ProPhoto linéaire | pleine | — | tout |
 | JPEG tel quel (`asis`) | JPEG | d'origine (`""`) | pleine | oui | images développées |
 | Web (`web`) | JPEG 90 | sRGB | 2048 px | oui | tout |
-| Partage (`share`) | JPEG 95 | sRGB | pleine | oui | tout |
+| Partage (`share`) | HEIC 80 (macOS ; ailleurs JPEG 95) | sRGB | pleine | oui (avant la conversion) | tout |
 
 « Partage » (30/11/2026) sert aux envois (`[export] share_profile`, voir `send.md`) :
-un RAW, un développement ou une version y part en JPEG sRGB pleine taille.
+un RAW, un développement ou une version y part en sRGB pleine taille.
+
+**HEIC** (10/12/2026, demandé pour diviser le temps de transfert) : `format = "heic"`,
+macOS seulement (`Format::available` ; ailleurs, ni proposé ni accepté, et « Partage »
+retombe en JPEG 95). `tri` n'embarque aucun encodeur HEVC (brevets, `licensing.md`) :
+l'export se fait d'abord en **TIFF 8 bits**, sans perte (retour du 10/12/2026 : pas de
+JPEG recompressé en HEIC, deux compressions avec perte), par n'importe quel moteur et
+avec tout le profil (version, accentuation, métadonnées de création) ; un **JPEG
+d'origine** que le profil copierait sans recompression est gardé tel quel (une seule
+compression avec perte de toute façon, métadonnées intactes). Puis `sips` (ImageIO,
+l'encodeur du système) convertit chaque fichier en HEIC à la qualité du profil
+(`to_heic`) et l'intermédiaire est retiré. ImageIO **garde les métadonnées** (date de
+prise de vue, appareil, orientation, notes, IPTC : vérifié avec ExifTool), ce qui compte
+pour Photos, qui range par date. Mesuré sur une photo X-T4 de jour en pleine taille :
+JPEG q95 13,5 Mo ; HEIC q80 depuis ce JPEG 8,5 Mo, **depuis un TIFF 7,4 Mo** (l'encodeur
+n'a plus d'artefacts JPEG à reproduire) ; conversion ≈ 0,2 s (encodeur matériel). Les
+crans de qualité de `sips` sont grossiers (80 et 85 donnent le même fichier).
+
+**Prise de vue sur les images écrites par `tri`** (10/12/2026) : une image que `tri`
+encode lui-même (rendu LibRaw, RapidRAW, RawTherapee / ART, darktable par TIFF) n'avait
+pas l'EXIF de la photo ; envoyée vers Photos, elle était datée du jour de l'import. Sa
+prise de vue est maintenant posée dans son XMP (`Metadata::capture_xmp`, `stamp_capture`
+dans `finish_one`) : `exif:DateTimeOriginal`, `xmp:CreateDate`, `tiff:Make` /
+`tiff:Model`, `exifEX:LensModel`, vitesse, ouverture, focale, ISO, seulement les champs
+absents. Les logiciels lisent ces champs, et macOS (ImageIO) en refait un **vrai EXIF**
+en convertissant en HEIC (vérifié à l'ExifTool sur un RAF rendu par LibRaw). Rien pour un
+préréglage `metadata = "strip"`.
 
 « JPEG tel quel » (demandé le 19/10/2026) : un JPEG est copié sans rien toucher (taille,
 espace : un JPEG Adobe RGB le reste ; pas de qualité affichée, c'est celle du fichier

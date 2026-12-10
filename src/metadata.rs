@@ -574,9 +574,151 @@ fn decimal_text(value: f64, decimals: usize) -> String {
     }
 }
 
+/// Propriétés XMP de la prise de vue posées sur une image exportée ([`Metadata::capture_xmp`]).
+mod capture {
+    use crate::xmp::{Property, Shape};
+
+    const fn text(uri: &'static str, prefix: &'static str, local: &'static str) -> Property {
+        Property {
+            uri,
+            local,
+            prefix,
+            shape: Shape::Text,
+        }
+    }
+
+    const EXIF: &str = "http://ns.adobe.com/exif/1.0/";
+    const TIFF: &str = "http://ns.adobe.com/tiff/1.0/";
+    const EXIF_EX: &str = "http://cipa.jp/exif/1.0/";
+    const XMP: &str = crate::xmp::ns::XMP;
+
+    pub const DATE: Property = text(EXIF, "exif", "DateTimeOriginal");
+    pub const CREATED: Property = text(XMP, "xmp", "CreateDate");
+    pub const MAKE: Property = text(TIFF, "tiff", "Make");
+    pub const MODEL: Property = text(TIFF, "tiff", "Model");
+    pub const LENS: Property = text(EXIF_EX, "exifEX", "LensModel");
+    pub const EXPOSURE: Property = text(EXIF, "exif", "ExposureTime");
+    pub const APERTURE: Property = text(EXIF, "exif", "FNumber");
+    pub const FOCAL: Property = text(EXIF, "exif", "FocalLength");
+    pub const ISO: Property = Property {
+        uri: EXIF,
+        local: "ISOSpeedRatings",
+        prefix: "exif",
+        shape: Shape::Seq,
+    };
+}
+
+impl Metadata {
+    /// Le paquet XMP `xml` avec la prise de vue de cette image (date, appareil, objectif,
+    /// exposition), aux champs XMP de l'EXIF (`exif:`, `tiff:`, `exifEX:`), seulement là où
+    /// le paquet n'en a pas. Pour une image exportée que `tri` écrit lui-même (rendu
+    /// LibRaw…), sans EXIF sinon (10/12/2026) : les logiciels lisent ces champs, et macOS
+    /// (ImageIO) en refait un vrai EXIF en convertissant en HEIC, ce qui date la photo dans
+    /// Photos.
+    pub fn capture_xmp(&self, xml: &str) -> Result<String, String> {
+        use capture::*;
+        let rational = |v: f32, den: u32| format!("{}/{den}", (v * den as f32).round() as u32);
+        let exposure = self.shutter.filter(|&s| s > 0.0).map(|s| {
+            if s < 1.0 {
+                format!("1/{}", (1.0 / s).round() as u32)
+            } else {
+                rational(s, 10)
+            }
+        });
+        let date = self.date.as_deref().map(|d| d.trim().replacen(' ', "T", 1));
+        let fields: [(crate::xmp::Property, Option<String>); 9] = [
+            (DATE, date.clone()),
+            (CREATED, date),
+            (MAKE, self.make.clone()),
+            (MODEL, self.model.clone()),
+            (LENS, self.lens.clone()),
+            (EXPOSURE, exposure),
+            (
+                APERTURE,
+                self.aperture.filter(|&a| a > 0.0).map(|a| rational(a, 10)),
+            ),
+            (
+                FOCAL,
+                self.focal.filter(|&f| f > 0.0).map(|f| rational(f, 10)),
+            ),
+            (
+                ISO,
+                self.iso
+                    .filter(|&i| i > 0.0)
+                    .map(|i| (i.round() as u32).to_string()),
+            ),
+        ];
+        let mut xml = xml.to_string();
+        let err = |e: crate::xmp::XmpError| e.to_string();
+        for (property, value) in fields {
+            let Some(value) = value.filter(|v| !v.trim().is_empty()) else {
+                continue;
+            };
+            if crate::xmp::read_property(&xml, property)
+                .map_err(err)?
+                .is_some()
+            {
+                continue;
+            }
+            xml = crate::xmp::apply_property(&xml, property, &[value]).map_err(err)?;
+        }
+        Ok(xml)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Prise de vue posée en XMP sur une image exportée (10/12/2026) : les champs absents
+    /// seulement, aux formats de l'XMP (date ISO, fractions).
+    #[test]
+    fn the_capture_goes_into_the_xmp_only_where_missing() {
+        let meta = Metadata {
+            make: Some("FUJIFILM".into()),
+            model: Some("X-T4".into()),
+            lens: Some("XF23mmF1.4 R".into()),
+            iso: Some(160.0),
+            shutter: Some(1.0 / 250.0),
+            aperture: Some(2.8),
+            focal: Some(23.0),
+            date: Some("2026-08-13 02:04:42".into()),
+            ..Metadata::default()
+        };
+        let packet = crate::xmp::NEW_PACKET.replace(
+            "rdf:about=\"\"",
+            "rdf:about=\"\" xmlns:tiff=\"http://ns.adobe.com/tiff/1.0/\" tiff:Model=\"Autre\"",
+        );
+        let xml = meta.capture_xmp(&packet).unwrap();
+        let get = |p| {
+            crate::xmp::read_property(&xml, p)
+                .unwrap()
+                .map(|v| v.join(","))
+        };
+        assert_eq!(get(capture::DATE).as_deref(), Some("2026-08-13T02:04:42"));
+        assert_eq!(
+            get(capture::CREATED).as_deref(),
+            Some("2026-08-13T02:04:42")
+        );
+        assert_eq!(get(capture::MAKE).as_deref(), Some("FUJIFILM"));
+        assert_eq!(
+            get(capture::MODEL).as_deref(),
+            Some("Autre"),
+            "déjà là : gardé"
+        );
+        assert_eq!(get(capture::LENS).as_deref(), Some("XF23mmF1.4 R"));
+        assert_eq!(get(capture::EXPOSURE).as_deref(), Some("1/250"));
+        assert_eq!(get(capture::APERTURE).as_deref(), Some("28/10"));
+        assert_eq!(get(capture::FOCAL).as_deref(), Some("230/10"));
+        assert_eq!(get(capture::ISO).as_deref(), Some("160"));
+        // Relu par `tri` comme une date de prise de vue.
+        assert_eq!(
+            normal_date(&get(capture::DATE).unwrap()).as_deref(),
+            Some("2026-08-13 02:04:42")
+        );
+        // Rien de connu : le paquet inchangé.
+        assert_eq!(Metadata::default().capture_xmp(&packet).unwrap(), packet);
+    }
 
     #[test]
     fn the_shooting_date_is_read_from_the_file_exif() {

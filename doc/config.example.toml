@@ -326,8 +326,10 @@ print_threshold = 3.0
 # Préréglages d'export : [export.profiles.<identifiant>], autant que voulu. Une clé absente
 # vient du préréglage fourni de même identifiant (edit, asis, web), sinon d'un JPEG sRGB.
 # name : nom affiché (vide : nom fourni traduit, sinon l'identifiant) ;
-# format : "jpeg", "tiff" ou "png" ; bits : 8 (JPEG), 8 ou 16 (PNG), 8, 16 ou 32 (TIFF) ;
-# quality : qualité JPEG (1 à 100) ;
+# format : "jpeg", "tiff", "png" ou "heic" (macOS seulement, encodé par le système à
+#   partir d'un TIFF sans perte, métadonnées gardées) ; bits : 8 (JPEG, HEIC), 8 ou 16 (PNG), 8, 16
+#   ou 32 (TIFF) ;
+# quality : qualité JPEG ou HEIC (1 à 100) ;
 # color : "srgb", "adobergb", "rec709", "rec2020", "prophoto" (ceux de Darktable ; les
 #   trois derniers linéaires), "display-p3", le chemin d'un profil .icc, ou "" (celui
 #   du développement) ;
@@ -406,11 +408,12 @@ sharpen = "screen"
 metadata = ""
 
 [export.profiles.share]
-# Partage (AirDrop, Photos) : JPEG sRGB pleine taille, ce que lit tout téléphone.
+# Partage (AirDrop, Photos) : HEIC sRGB pleine taille, encodé par macOS ; ~40 % plus
+# léger qu'un JPEG, lu par tout appareil Apple.
 name = ""
-format = "jpeg"
+format = "heic"
 bits = 8
-quality = 95
+quality = 80
 color = "srgb"
 intent = ""
 max_side = 0

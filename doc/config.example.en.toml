@@ -322,8 +322,10 @@ print_threshold = 3.0
 # from the built-in preset with the same identifier (edit, asis, web), otherwise from an
 # sRGB JPEG.
 # name: displayed name (empty: translated built-in name, otherwise the identifier);
-# format: "jpeg", "tiff" or "png"; bits: 8 (JPEG), 8 or 16 (PNG), 8, 16 or 32 (TIFF);
-# quality: JPEG quality (1 to 100);
+# format: "jpeg", "tiff", "png" or "heic" (macOS only, encoded by the system from a
+#   lossless TIFF, metadata kept); bits: 8 (JPEG, HEIC), 8 or 16 (PNG), 8, 16
+#   or 32 (TIFF);
+# quality: JPEG or HEIC quality (1 to 100);
 # color: "srgb", "adobergb", "rec709", "rec2020", "prophoto" (darktable's; the last
 #   three linear), "display-p3", the path of an .icc profile, or "" (the one of the
 #   development);
@@ -402,11 +404,12 @@ sharpen = "screen"
 metadata = ""
 
 [export.profiles.share]
-# Sharing (AirDrop, Photos): full-size sRGB JPEG, what any phone reads.
+# Sharing (AirDrop, Photos): full-size sRGB HEIC, encoded by macOS; ~40% lighter than a
+# JPEG, read by any Apple device.
 name = ""
-format = "jpeg"
+format = "heic"
 bits = 8
-quality = 95
+quality = 80
 color = "srgb"
 intent = ""
 max_side = 0

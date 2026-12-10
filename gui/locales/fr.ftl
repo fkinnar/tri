@@ -1141,6 +1141,7 @@ export-profile-asis = JPEG tel quel
 export-profile-web = Web
 export-profile-share = Partage
 export-format-jpeg = JPEG { $quality } %
+export-format-heic = HEIC { $quality } %
 export-format-tiff = TIFF { $bits } bits
 export-format-png = PNG { $bits } bits
 export-color-image = espace d'origine
