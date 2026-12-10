@@ -101,6 +101,24 @@ fn sendable_as_is(path: &Path) -> bool {
             .is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"))
 }
 
+impl TriApp {
+    /// Configuration, données et cache de cette instance, pour la bulle de son étiquette.
+    fn instance_paths(&self) -> String {
+        let show = |p: Option<&Path>| {
+            p.map(|p| p.display().to_string())
+                .unwrap_or_else(|| "—".into())
+        };
+        let data = self.settings.data_dir();
+        let cache = self.engine.as_ref().map(|e| e.cache.root().to_path_buf());
+        [
+            t!("instance-config", path = show(self.config_path.as_deref())),
+            t!("instance-data", path = show(data.as_deref())),
+            t!("instance-cache", path = show(cache.as_deref())),
+        ]
+        .join("\n")
+    }
+}
+
 /// Titre de la fenêtre : « tri », ou « tri — <étiquette> » avec `--label` (10/12/2026 :
 /// deux `tri` ouverts sur la même machine se distinguent dans le Dock, Cmd+Tab…).
 pub fn window_title(label: Option<&str>) -> String {
@@ -1255,6 +1273,9 @@ pub struct TriApp {
     /// Étiquette de l'instance (`tri-gui --label <texte>`, 10/12/2026) : pour distinguer
     /// deux `tri` ouverts sur la même machine.
     instance_label: Option<String>,
+    /// Verrou du dossier de données (`tri.lock`, [`tri::instance`]) : tenu tant que
+    /// l'application tourne, ou la trace qu'un autre `tri` l'utilise déjà.
+    instance: Option<tri::instance::Claim>,
     /// Éjection en cours (dans un fil à part) : volume, et réponse du système à venir.
     /// Éjection (ou déconnexion d'un partage réseau, `true`) en cours.
     ejecting: Option<(PathBuf, Receiver<EjectResult>, bool)>,
@@ -2762,6 +2783,13 @@ impl TriApp {
         self
     }
 
+    /// Le verrou du dossier de données ([`tri::instance::claim`]), gardé tant que
+    /// l'application tourne ; partagé avec un autre `tri` : dit dans la barre d'état.
+    pub fn with_instance(mut self, claim: Option<tri::instance::Claim>) -> TriApp {
+        self.instance = claim;
+        self
+    }
+
     /// Fichier de configuration que la fenêtre de réglages modifie.
     pub fn with_config(mut self, path: Option<PathBuf>) -> TriApp {
         self.config_path = path;
@@ -3111,6 +3139,7 @@ impl TriApp {
             export_names: Default::default(),
             build: tri::update::Build::current(),
             instance_label: None,
+            instance: None,
             ejecting: None,
             mounting: None,
             connecting: None,
@@ -20253,7 +20282,11 @@ impl TriApp {
                             .color(Color32::WHITE)
                             .strong(),
                     );
-                });
+                })
+                .response
+                // Où lit et écrit cette instance : vérifier d'un coup d'œil qu'une
+                // instance d'essai est bien isolée.
+                .on_hover_text(self.instance_paths());
         }
     }
 
@@ -25223,6 +25256,22 @@ impl TriApp {
                     t!("status-key-problems", n = self.key_warnings.len()),
                 )
                 .on_hover_text(self.key_warnings.join("\n"));
+            }
+            // Un autre `tri` utilise le même dossier de données (10/12/2026) : tant que
+            // celui-ci tourne, dit en permanence, le détail au survol.
+            if self
+                .instance
+                .as_ref()
+                .is_some_and(tri::instance::Claim::is_shared)
+            {
+                ui.separator();
+                let dir = self
+                    .settings
+                    .data_dir()
+                    .map(|d| d.display().to_string())
+                    .unwrap_or_default();
+                ui.colored_label(self.gui.colors.error, t!("status-data-shared"))
+                    .on_hover_text(tri::t!("instance-shared", dir = dir));
             }
             if let Some(warning) = &self.warning {
                 // Le message de toml tient sur plusieurs lignes (extrait du fichier) : résumé
@@ -42757,6 +42806,19 @@ mod tests {
         h.state_mut().gui.title_version = false;
         h.run_steps(2);
         assert!(h.query_by_label(&short).is_none(), "masquée par le réglage");
+        // La bulle de l'étiquette dit où lit et écrit l'instance.
+        let paths = h.state().instance_paths();
+        let data = h.state().settings.data_dir().unwrap();
+        assert!(paths.contains(&data.display().to_string()), "{paths}");
+        // Un autre `tri` sur les mêmes données : dit dans la barre d'état, en permanence.
+        let status = t!("status-data-shared");
+        assert!(h.query_by_label(&status).is_none());
+        let first = tri::instance::claim(&data);
+        h.state_mut().instance = Some(tri::instance::claim(&data));
+        assert!(h.state().instance.as_ref().unwrap().is_shared());
+        h.run_steps(2);
+        assert!(h.query_by_label(&status).is_some());
+        drop(first);
     }
 
     #[test]

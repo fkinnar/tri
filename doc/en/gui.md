@@ -687,7 +687,8 @@ system one ("cold" measurements, experiments).
   build's branch and commit, read by `build.rs`; commit date on hover; `[gui]
   title_version`); `tri-gui --label <text>` adds the text to the window title ("tri —
   text", `window_title`) and in a pill whose colour comes from the text (`label_colour`,
-  in gamma space so white text stays readable). **Focus mode** (`F11`, `Ctrl+Shift+F`: on macOS, F11 shows the
+  in gamma space so white text stays readable). Data shared with another `tri`: said in
+  the status bar, see `instance.md`. **Focus mode** (`F11`, `Ctrl+Shift+F`: on macOS, F11 shows the
   desktop): system full screen, all bars and panels hidden (not closed: they come back
   as they were), a hint on how to leave it for a few seconds at the top
   (`focus_mode_hint_ms`). Esc does not leave it: it is used to go back to the grid.

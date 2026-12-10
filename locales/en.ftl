@@ -8,6 +8,7 @@ images-count = { $n ->
 
 # General messages
 warning-prefix = warning: { $message }
+instance-shared = another tri already uses the data folder { $dir }: settings, index and window state are shared, and the last one to save wins. For a separate trial, start tri with --config pointing to a file that sets its own [data] dir.
 
 ## Metadata
 

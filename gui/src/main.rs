@@ -132,6 +132,23 @@ fn main() -> eframe::Result {
     if let Some(warning) = &loaded_warning {
         tri::log::warning("settings", warning, "");
     }
+    // Un autre `tri` sur le même dossier de données (10/12/2026) : on continue, en le
+    // disant ; le verrou vit avec l'application.
+    let instance = settings
+        .engine()
+        .data_dir()
+        .map(|data| tri::instance::claim(&data));
+    if let Some(data) = settings.engine().data_dir()
+        && instance
+            .as_ref()
+            .is_some_and(tri::instance::Claim::is_shared)
+    {
+        tri::log::warning(
+            "instance",
+            &tri::t!("instance-shared", dir = data.display().to_string()),
+            "",
+        );
+    }
     if cache.is_some() {
         settings.cache.dir = cache;
     }
@@ -181,7 +198,8 @@ fn main() -> eframe::Result {
                 app::TriApp::new(dir, settings, loaded.warning)
                     .with_config(path)
                     .with_focus(focus)
-                    .with_label(label),
+                    .with_label(label)
+                    .with_instance(instance),
             ))
         }),
     )

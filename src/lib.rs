@@ -50,6 +50,7 @@ pub mod gcd;
 pub mod history;
 pub mod i18n;
 pub mod index;
+pub mod instance;
 pub mod io_watch;
 pub mod iptc;
 pub mod journal;

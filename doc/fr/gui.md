@@ -713,7 +713,8 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   date du commit au survol ; `[gui] title_version`) ; `tri-gui --label <texte>` ajoute
   le texte au titre de la fenêtre (« tri — texte », `window_title`) et dans une pastille
   dont la couleur est tirée du texte (`label_colour`, en espace gamma pour un texte blanc
-  lisible). **Mode concentration** (`F11`, `Ctrl+Maj+F` : sur macOS, F11 montre
+  lisible). Données partagées avec un autre `tri` : dit dans la barre d'état, voir
+  `instance.md`. **Mode concentration** (`F11`, `Ctrl+Maj+F` : sur macOS, F11 montre
   le bureau) : plein écran du système, toutes les barres et tous les panneaux masqués
   (pas fermés : ils reviennent tels quels), indication pour en sortir quelques secondes
   en haut (`focus_mode_hint_ms`). Échap n'en sort pas : il sert à revenir à la grille.
