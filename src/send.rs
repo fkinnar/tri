@@ -223,10 +223,19 @@ mod tests {
             .get_args()
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
-        assert_eq!(args[..3], ["-b", "com.apple.Photos", "/x/a.jpg"]);
+        // Chemins absolus (sous Windows, avec la lettre du lecteur courant).
+        let absolute = |p: &str| {
+            std::path::absolute(p)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        };
+        assert_eq!(args[..2], ["-b", "com.apple.Photos"]);
+        assert_eq!(args[2], absolute("/x/a.jpg"));
+        assert_eq!(args[3], absolute("-b.jpg"));
         assert!(
-            args[3].starts_with('/') && args[3].ends_with("/-b.jpg"),
-            "{args:?}"
+            !args[3].starts_with('-'),
+            "jamais lu comme une option : {args:?}"
         );
         let photos = sender("photos").expect("listé");
         assert_eq!(photos.name(), "Photos");
