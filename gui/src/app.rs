@@ -22765,6 +22765,12 @@ impl TriApp {
         // pointeur, dessinée après toutes les autres pour pouvoir déborder sur elles.
         let pointer = ctx.input(|i| i.pointer.hover_pos());
         let mut loupe_target = None;
+        let mut selected_target = None;
+        // Couches de l'image sous la loupe (zones, couleurs ; netteté : son image et son
+        // niveau), dessinées dans la loupe seulement, comme en plein écran (retour du
+        // 10/12/2026 : la loupe de la comparaison montrait la photo nue).
+        let mut loupe_layers: Vec<egui::TextureId> = Vec::new();
+        let mut loupe_peaking: Option<(MediaFile, Option<Level>)> = None;
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         for (&index, &rect) in panes.iter().zip(&rects) {
             let file = self.files[index].clone();
@@ -22854,7 +22860,13 @@ impl TriApp {
                 if pointer.is_some_and(|p| rect.contains(p)) {
                     loupe_target = Some((index, image_rect.intersect(rect)));
                 }
+                // Pointeur sur aucune image (le bandeau…) : la loupe au clavier va sur
+                // l'image active, comme en plein écran.
+                if index == self.selected {
+                    selected_target = Some((index, image_rect.intersect(rect)));
+                }
                 painter.image(texture.id(), image_rect, uv, Color32::WHITE);
+                let in_loupe = self.loupe_on && self.loupe_index == index;
                 // Les couleurs sur l'image (`<leader> c v`), comme en plein écran, sur chaque
                 // image comparée (10/12/2026, idée de l'utilisateur) : une à la fois en fond,
                 // chacune gardée.
@@ -22870,7 +22882,11 @@ impl TriApp {
                 {
                     let (colours, computing) = self.colours_image(&ctx, &file, level);
                     if let Some(colours) = colours {
-                        painter.image(colours.id(), image_rect, uv, Color32::WHITE);
+                        if in_loupe {
+                            loupe_layers.push(colours.id());
+                        } else {
+                            painter.image(colours.id(), image_rect, uv, Color32::WHITE);
+                        }
                     }
                     waiting |= computing;
                 }
@@ -22882,13 +22898,19 @@ impl TriApp {
                 {
                     let (analysis, computing) = self.analysis_view(&ctx, &file, index, level);
                     if let Some(analysis) = analysis {
-                        painter.image(analysis.id(), image_rect, uv, Color32::WHITE);
+                        if in_loupe {
+                            loupe_layers.push(analysis.id());
+                        } else {
+                            painter.image(analysis.id(), image_rect, uv, Color32::WHITE);
+                        }
                     }
                     waiting |= computing;
                 }
                 // Carte de netteté (`p`) sur chaque image comparée (10/12/2026, #132), au
-                // seuil du curseur de sévérité.
-                if self.peaking {
+                // seuil du curseur de sévérité ; sous la loupe, dans la loupe.
+                if self.peaking && in_loupe {
+                    loupe_peaking = Some((file.clone(), shown));
+                } else if self.peaking {
                     let peaking =
                         self.peaking_overlay(&painter, &file, shown, Some(image_rect), uv);
                     waiting |= peaking == Peaking::Computing;
@@ -22961,12 +22983,23 @@ impl TriApp {
             self.zoom = Some(c);
         }
         let painter = ui.painter_at(area);
-        match loupe_target {
-            Some((index, image_rect)) => {
-                self.loupe(&ctx, &painter, index, Some(image_rect));
+        let loupe = match loupe_target.or(selected_target) {
+            Some((index, image_rect)) => self.loupe(&ctx, &painter, index, Some(image_rect)),
+            None => self.loupe(&ctx, &painter, self.selected, None),
+        };
+        self.loupe_layers_drawn = 0;
+        if let Some((square, whole)) = loupe {
+            let inside = painter.with_clip_rect(square);
+            for texture in loupe_layers {
+                inside.image(texture, whole, uv, Color32::WHITE);
+                self.loupe_layers_drawn += 1;
             }
-            None => {
-                self.loupe(&ctx, &painter, self.selected, None);
+            if let Some((file, shown)) = loupe_peaking {
+                let peaking = self.peaking_overlay(&inside, &file, shown, Some(whole), uv);
+                if peaking == Peaking::Shown {
+                    self.loupe_layers_drawn += 1;
+                }
+                waiting |= peaking == Peaking::Computing;
             }
         }
         self.view_waiting = waiting;
@@ -44053,6 +44086,24 @@ mod tests {
         h.state_mut().perform(&ctx, Action::PanRight);
         run_until(&mut h, |app| app.loupe_layers_drawn == 2);
         // Loupe fermée : plus rien dedans, la carte revient sur toute l'image.
+        h.state_mut().perform(&ctx, Action::Loupe);
+        run_until(&mut h, |app| !app.loupe_on && app.loupe_layers_drawn == 0);
+    }
+
+    #[test]
+    fn in_comparison_the_overlays_go_into_the_loupe_too() {
+        // Retour du 10/12/2026 : en comparaison, la loupe montrait la photo nue (ni
+        // netteté, ni zones, ni couleurs) ; elle les montre comme en plein écran.
+        let (mut h, _dir) = harness_files(&["img0.jpg", "img1.jpg"], 200, 150);
+        h.run_steps(3);
+        let ctx = h.ctx.clone();
+        h.state_mut().perform(&ctx, Action::Compare);
+        run_until(&mut h, |app| app.mode == Mode::Compare);
+        h.state_mut().perform(&ctx, Action::TogglePeaking);
+        h.state_mut().perform(&ctx, Action::ToggleClipping);
+        h.state_mut().perform(&ctx, Action::Loupe);
+        h.state_mut().perform(&ctx, Action::PanRight);
+        run_until(&mut h, |app| app.loupe_layers_drawn == 2);
         h.state_mut().perform(&ctx, Action::Loupe);
         run_until(&mut h, |app| !app.loupe_on && app.loupe_layers_drawn == 0);
     }
