@@ -4,7 +4,7 @@
 
 > **Mise à jour le 10/12/2026.** La bêta 4 se termine par de petits morceaux ; deux
 > bêtas portent ensuite ce qui manque encore à tri pour la V1 (mots-clés et collections,
-> puis import automatique et styles). Les retours se font par les *issues* du dépôt ;
+> puis import automatique, styles et développements faits dans d'autres logiciels). Les retours se font par les *issues* du dépôt ;
 > chaque sujet ci-dessous a la sienne, en lien à côté de son nom.
 
 ## Déjà là (bêtas 1 à 3)
@@ -46,6 +46,7 @@ Linux (`.tar.gz`, `.deb`, AppImage) et Windows (`.msi`, `.zip`), et builds de nu
 | --- | --- |
 | Import automatique [#698](https://github.com/fkinnar/tri/issues/698) | Un dossier surveillé : les nouvelles photos sont importées avec les règles du déchargement tant que tri est ouvert ; aussi un shooting connecté simple (#380) |
 | Styles et copier-coller des réglages [#699](https://github.com/fkinnar/tri/issues/699), [#144](https://github.com/fkinnar/tri/issues/144) | Un seul mécanisme, par le logiciel de développement : tri sait lequel appeler pour un style, et colle les réglages d'une photo sur d'autres |
+| Développements d'autres logiciels [#643](https://github.com/fkinnar/tri/issues/643) | Une image exportée par Lightroom, Capture One ou tout autre outil, liée à son RAW (à la main, par convention de nom ou par ses métadonnées) et montrée comme un développement de cette photo, avec ses propres notes : tri pour ceux qui ne développent pas avec des logiciels open source |
 
 ## V1
 
@@ -65,7 +66,6 @@ marche à suivre est dans le README.
 | Sujet | Détail |
 | --- | --- |
 | Services de photos | Google Photos : envoi, import d'une sélection par le Picker [#547](https://github.com/fkinnar/tri/issues/547) ; parcours de la photothèque Photos de macOS par PhotoKit [#543](https://github.com/fkinnar/tri/issues/543) ; autres services, Immich d'abord (auto-hébergé, API complète) |
-| Développements liés [#643](https://github.com/fkinnar/tri/issues/643) | Une image exportée par un autre outil (Lightroom, Capture One…) liée à son RAW et montrée comme un développement |
 | Fusion de dossiers [#134](https://github.com/fkinnar/tri/issues/134) | Déplacer un dossier dans un dossier du même nom |
 | Déchargement [#136](https://github.com/fkinnar/tri/issues/136) | Gabarits de noms de dossier et de fichiers, cartes de plusieurs jours |
 | Filtres complexes [#138](https://github.com/fkinnar/tri/issues/138) | Fenêtre ou panneau dédié |
