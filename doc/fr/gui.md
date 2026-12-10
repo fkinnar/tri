@@ -650,7 +650,14 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   et Échap de là revient à la comparaison (16/11/2026 : Échap ramène toujours d'où l'on
   vient) ; Échap ou `c` revient à la grille. `z` : **1:1 lié**, au même point relatif de chaque
   image, déplacé ensemble (glisser n'importe laquelle, Maj + flèches) ; `b` change la
-  source de toutes ; `w` montre la photo d'analyse de chacune. Le moteur sert toutes les images comparées
+  source de toutes ; `w` montre la photo d'analyse de chacune. Depuis le 10/12/2026
+  (#132) : la **carte de netteté** (`p`, curseur de sévérité dans le bandeau) et les
+  **couleurs sur l'image** (`<leader> c v`) sur chacune aussi, et leurs boutons (zones,
+  netteté, collimateur, superposition, couleurs) dans le bandeau comme en plein écran. Le
+  chargeur calcule une carte par image (`Loader::want_peaking` prend une liste ; les
+  cartes voulues pendant une image sont envoyées une fois l'image dessinée,
+  `TriApp::flush_peaking`, gardées jusqu'à `[gui.compare] max` + 3) ; les couleurs, une à
+  la fois en fond, chacune gardée. Le moteur sert toutes les images comparées
   (`Scheduler::set_shown`), pas seulement l'image courante et ses voisines.
 - **« Comparaison limitée à N images »** (07/11/2026, idée de l'utilisateur) : au-delà de
   `[gui.compare] max`, une bulle le dit, réglable comme le repère de position

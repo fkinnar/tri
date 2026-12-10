@@ -624,7 +624,13 @@ system one ("cold" measurements, experiments).
   (2026-11-16: Esc always goes back to where you came from); Esc or `c` goes back to the
   grid. `z`: **linked
   1:1**, at the same relative point of each image, moved together (drag any of them,
-  Shift + arrows); `b` changes the source of all of them; `w` shows the analysis photo of each. The
+  Shift + arrows); `b` changes the source of all of them; `w` shows the analysis photo of each.
+  Since 2026-12-10 (#132): the **sharpness map** (`p`, strictness slider in the bar) and
+  the **colours on the image** (`<leader> c v`) on each one too, and their buttons
+  (zones, sharpness, focus point, overlay, colours) in the bar as in full screen. The
+  loader computes one map per image (`Loader::want_peaking` takes a list; the maps wanted
+  while drawing a frame are sent once it is drawn, `TriApp::flush_peaking`, kept up to
+  `[gui.compare] max` + 3); the colours one at a time in the background, each kept. The
   engine serves all compared images (`Scheduler::set_shown`), not just the current image
   and its neighbours.
 - **"Comparison limited to N images"** (2026-11-07, the user's idea): beyond
