@@ -26827,7 +26827,10 @@ impl TriApp {
                 // Retour du 30/11/2026 : un RAW partait tel quel (illisible à l'arrivée),
                 // une version sans son recadrage. Seuls des JPEG déjà développés partent
                 // tels quels ; le reste est d'abord exporté (`[export] share_profile`).
-                let as_is = self.shown_version().is_none() && paths.iter().all(|p| sender.as_is(p));
+                // Au format de ce préréglage (HEIC par défaut, 10/12/2026).
+                let format = self.settings.export.share_profile().format;
+                let as_is =
+                    self.shown_version().is_none() && paths.iter().all(|p| sender.as_is(p, format));
                 if !as_is {
                     self.send_by_export(id, paths.clone());
                     return;
@@ -43018,11 +43021,17 @@ mod tests {
     #[test]
     fn airdrop_sends_jpegs_as_is_and_exports_the_rest_first() {
         // Retour du 30/11/2026 : un RAW (ou une image qui n'est pas un JPEG) partait tel
-        // quel, illisible à l'arrivée. Un JPEG part tel quel ; le reste est d'abord exporté
-        // avec `[export] share_profile` (« Partage » : JPEG sRGB pleine taille) dans le
-        // cache, puis envoyé. Depuis un fil de test, l'envoi est refusé (rien d'ouvert).
+        // quel, illisible à l'arrivée. Un fichier déjà au format du préréglage des envois
+        // part tel quel ; le reste est d'abord exporté avec `[export] share_profile` dans
+        // le cache, puis envoyé. Depuis un fil de test, l'envoi est refusé (rien
+        // d'ouvert). Ici un préréglage d'envoi en JPEG (« Web ») ; « Partage », en HEIC sur
+        // macOS, convertit aussi un JPEG (10/12/2026, vu à la fin).
         let (mut h, dir) = harness_files(&["img0.png", "img1.jpg"], 2400, 1600);
         h.run_steps(3);
+        let heic_share =
+            h.state().settings.export.share_profile().format == tri::export::Format::Heic;
+        assert_eq!(heic_share, cfg!(target_os = "macos"));
+        h.state_mut().settings.export.share_profile = "web".into();
         let sent = dir.path().join("cache").join("send");
         let ctx = h.ctx.clone();
         let airdrop = Action::Send("plugin.airdrop.send");
@@ -43074,6 +43083,15 @@ mod tests {
         assert_eq!(written[0].file_name().unwrap(), "img0.jpg");
         // Pas au rapport d'export : ce n'est pas un export de l'utilisateur.
         assert!(h.state().export_log.is_empty());
+        // Envoi en HEIC (« Partage » sur macOS) : le JPEG aussi passe par l'export.
+        if heic_share {
+            h.state_mut().settings.export.share_profile = "share".into();
+            h.state_mut().file_error = None;
+            h.state_mut().selected = index(&h, "img1.jpg");
+            h.state_mut().perform(&ctx, airdrop);
+            assert!(h.state().send_pending.is_some(), "converti en HEIC d'abord");
+            h.state_mut().cancel_send();
+        }
     }
 
     #[test]

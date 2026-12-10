@@ -49,14 +49,18 @@ Bouton : deux tirages empilés (icône distincte du partage).
 
 ## Ce qui part (retour du 30/11/2026)
 
-Un RAW envoyé tel quel était illisible à l'arrivée (un téléphone ne lit pas un RAF). Seuls
-de **vrais fichiers JPEG** partent tels quels (`Sender::as_is`). Le
+Un RAW envoyé tel quel était illisible à l'arrivée (un téléphone ne lit pas un RAF). Depuis
+le 10/12/2026, part tel quel un fichier **déjà au format du préréglage des envois**
+(`Sender::as_is(chemin, format)` : un HEIC d'iPhone quand il est en HEIC, un JPEG quand
+il est en JPEG) ; un JPEG est alors converti directement (une seule compression avec perte). Avant, seuls
+de **vrais fichiers JPEG** partaient tels quels. Le
 reste (RAW, développement, TIFF, PNG, version montrée) est d'abord **exporté**, puis
 envoyé :
 
 - une **version** montrée : son recadrage, avec son préréglage d'export s'il en a un ;
 - sinon le préréglage des envois, `[export] share_profile` (défaut : « Partage »,
-  `share`, JPEG sRGB pleine taille, ce que lit tout téléphone) ;
+  `share`, sRGB pleine taille, en **HEIC** sur macOS depuis le 10/12/2026 : ~40 % plus
+  léger, encodé par le système, métadonnées gardées, voir `export.md`) ;
 - rendu comme on le regarde, comme à l'export (source affichée en plein écran, rendu de
   la grille sinon).
 

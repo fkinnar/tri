@@ -280,7 +280,9 @@ requires the agreement of all contributors.
       test tool only, installed by the CI (prebuilt binary); nothing goes into `tri`.
 - [x] Decide how HEIF is handled in distributed binaries (§3): **without HEIC**
       (decided on 2026-10-19), builds without the `heif` feature; to be reopened with the
-      system decoders (ImageIO, WIC).
+      system decoders (ImageIO, WIC). **Writing HEIC** (2026-12-10, AirDrop and Photos
+      sendings): through the macOS encoder only (`sips`, ImageIO), under Apple's licence;
+      `tri` neither ships nor links any HEVC encoder (`export.md`).
 - [x] If LGPL libraries are shipped: include their licences and a link to their exact
       source code (`licenses/README.md` in the packages, 2026-10-19). For the public
       beta, also attach LibRaw's source archive to the release (safer
