@@ -46,7 +46,8 @@ préversion **`nightly`** porte les paquets du `main` de la nuit :
      (`winget install NASM.NASM`) et LibRaw par vcpkg
      (`vcpkg install libraw:x64-windows`), puis `LIBRAW_DIR` et `LIBRAW_LIB` ;
      compilation sans HEIC. Pas à pas dans [doc/fr/build.md](doc/fr/build.md#windows).
-3. `cargo build --release -p tri-gui`, puis `target/release/tri-gui [dossier|image] [--focus]`.
+3. `cargo build --release -p tri-gui`, puis `target/release/tri-gui [dossier|image] [--focus] [--label <texte>]` (`--label` :
+   distinguer deux `tri` ouverts en même temps, dans le titre et à côté du logo).
 
 Détails (Windows, options, HEIC) : [doc/fr/build.md](doc/fr/build.md).
 

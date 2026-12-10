@@ -101,6 +101,33 @@ fn sendable_as_is(path: &Path) -> bool {
             .is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"))
 }
 
+/// Titre de la fenêtre : « tri », ou « tri — <étiquette> » avec `--label` (10/12/2026 :
+/// deux `tri` ouverts sur la même machine se distinguent dans le Dock, Cmd+Tab…).
+pub fn window_title(label: Option<&str>) -> String {
+    match label {
+        Some(label) => format!("tri — {label}"),
+        None => "tri".to_string(),
+    }
+}
+
+/// Couleur de la pastille d'une étiquette d'instance, tirée du texte (FNV-1a vers une
+/// teinte) : deux étiquettes différentes, deux couleurs, sans rien à régler ; assez
+/// sombre pour un texte blanc.
+fn label_colour(label: &str) -> Color32 {
+    let hash = label.bytes().fold(0x811c_9dc5_u32, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    });
+    let hue = (hash % 360) as f32 / 360.0;
+    // En espace gamma (perceptuel) : une valeur linéaire de 0,55 paraît bien plus claire.
+    egui::ecolor::HsvaGamma {
+        h: hue,
+        s: 0.65,
+        v: 0.5,
+        a: 1.0,
+    }
+    .into()
+}
+
 /// Retire de `root` les dossiers d'envoi plus vieux que `keep` (le système a fini de les
 /// lire : AirDrop copie en fond, après la main rendue).
 fn clean_sent(root: &Path, keep: Duration) {
@@ -1225,6 +1252,9 @@ pub struct TriApp {
     export_names: std::collections::BTreeMap<String, String>,
     /// Ce binaire : version distribuée ou build personnel (et son commit).
     build: tri::update::Build,
+    /// Étiquette de l'instance (`tri-gui --label <texte>`, 10/12/2026) : pour distinguer
+    /// deux `tri` ouverts sur la même machine.
+    instance_label: Option<String>,
     /// Éjection en cours (dans un fil à part) : volume, et réponse du système à venir.
     /// Éjection (ou déconnexion d'un partage réseau, `true`) en cours.
     ejecting: Option<(PathBuf, Receiver<EjectResult>, bool)>,
@@ -2726,6 +2756,12 @@ impl TriApp {
         self
     }
 
+    /// Étiquette de cette instance (`--label`), montrée à côté du logo.
+    pub fn with_label(mut self, label: Option<String>) -> TriApp {
+        self.instance_label = label;
+        self
+    }
+
     /// Fichier de configuration que la fenêtre de réglages modifie.
     pub fn with_config(mut self, path: Option<PathBuf>) -> TriApp {
         self.config_path = path;
@@ -3074,6 +3110,7 @@ impl TriApp {
             export_folders: Default::default(),
             export_names: Default::default(),
             build: tri::update::Build::current(),
+            instance_label: None,
             ejecting: None,
             mounting: None,
             connecting: None,
@@ -20193,7 +20230,31 @@ impl TriApp {
         let painter = ui.painter();
         painter.image(letters.id(), rect, uv, ui.visuals().strong_text_color());
         painter.image(star.id(), rect, uv, Color32::WHITE);
-        response.on_hover_text(format!("tri {}", self.build.label()));
+        let tip = || match &self.build.date {
+            Some(date) => format!("tri {}\n{date}", self.build.label()),
+            None => format!("tri {}", self.build.label()),
+        };
+        response.on_hover_text(tip());
+        // Version en petit, discrète (10/12/2026) : distinguer deux `tri` ouverts.
+        if self.gui.title_version {
+            ui.label(egui::RichText::new(self.build.short()).small().weak())
+                .on_hover_text(tip());
+        }
+        // Étiquette de l'instance (`--label`), dans une pastille de sa couleur.
+        if let Some(label) = &self.instance_label {
+            let fill = label_colour(label);
+            egui::Frame::new()
+                .fill(fill)
+                .corner_radius(height / 4.0)
+                .inner_margin(egui::Margin::symmetric(8, 1))
+                .show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(label.as_str())
+                            .color(Color32::WHITE)
+                            .strong(),
+                    );
+                });
+        }
     }
 
     /// Mode concentration : l'indication pour en sortir, en haut au centre, un moment.
@@ -33020,7 +33081,8 @@ impl eframe::App for TriApp {
         if self.gui.title_bar && !self.focus_mode {
             egui::Panel::top("title").show(ui, |ui| {
                 bar_texts(ui);
-                self.title_bar(ui);
+                // Logo, version et étiquette de l'instance, sur une ligne.
+                ui.horizontal(|ui| self.title_bar(ui));
                 hand_over_clickable(ui);
             });
         }
@@ -38120,6 +38182,8 @@ mod tests {
             version: "1.0.0".into(),
             commit: Some("c0ffee".into()),
             channel: tri::update::Channel::Personal,
+            branch: None,
+            date: None,
         };
         let ctx = h.ctx.clone();
         h.state_mut().perform(&ctx, Action::CheckUpdate);
@@ -42673,6 +42737,26 @@ mod tests {
         assert_eq!(h.state().selection.len(), 3);
         press(&mut h, Key::A, CMD | Modifiers::SHIFT);
         assert!(h.state().selection.is_empty());
+    }
+
+    /// Deux `tri` sur la même machine (10/12/2026) : `--label` dans le titre et dans une
+    /// pastille à côté du logo, de couleur tirée du texte ; la version en petit.
+    #[test]
+    fn an_instance_label_and_the_version_show_next_to_the_logo() {
+        assert_eq!(window_title(None), "tri");
+        assert_eq!(window_title(Some("Claude")), "tri — Claude");
+        assert_eq!(label_colour("Claude"), label_colour("Claude"));
+        assert_ne!(label_colour("Claude"), label_colour("Fabrice"));
+        let (h, _dir) = harness();
+        let mut h = h;
+        h.state_mut().instance_label = Some("Claude".into());
+        h.run_steps(3);
+        assert!(h.query_by_label("Claude").is_some(), "la pastille");
+        let short = h.state().build.short();
+        assert!(h.query_by_label(&short).is_some(), "la version : {short}");
+        h.state_mut().gui.title_version = false;
+        h.run_steps(2);
+        assert!(h.query_by_label(&short).is_none(), "masquée par le réglage");
     }
 
     #[test]

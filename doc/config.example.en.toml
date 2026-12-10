@@ -1260,6 +1260,12 @@ rating_bar = true
 # Top bar: application icon and name on the left, like Darktable (hidden, like
 # everything else, in focus mode: <core.view.focus_mode>).
 title_bar = true
+# The version, small, right of the name in the top bar.
+#
+# Published version: its number; nightly build: its date; built yourself: its branch
+# and commit. To tell two tri apart on the same machine, see also tri-gui's
+# `--label <text>` option.
+title_version = true
 # Size of the name in the top bar (points; the icon slightly larger), and duration of
 # the hint to exit when entering focus mode (ms).
 title_bar_size = 26.0

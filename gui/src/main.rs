@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! tri-gui [<dossier>|<image>] [--focus] [--cache <dossier du cache>] [--config <fichier>]
+//!         [--label <texte>]
 //! ```
 //!
 //! Sans dossier, l'interface s'ouvre sur le panneau des dossiers ; une image s'ouvre en
@@ -87,6 +88,7 @@ fn main() -> eframe::Result {
     trace::trace(|| "démarrage".into());
     let mut args = std::env::args_os().skip(1);
     let (mut dir, mut cache, mut config, mut focus) = (None, None, None, false);
+    let mut label: Option<String> = None;
     while let Some(arg) = args.next() {
         if arg == "--focus" {
             focus = true;
@@ -94,6 +96,13 @@ fn main() -> eframe::Result {
             cache = args.next().map(PathBuf::from);
         } else if arg == "--config" {
             config = args.next().map(PathBuf::from);
+        } else if arg == "--label" {
+            // Distinguer deux `tri` lancés sur la même machine (10/12/2026) : titre de
+            // la fenêtre et pastille colorée à côté du logo.
+            label = args
+                .next()
+                .map(|l| l.to_string_lossy().trim().to_string())
+                .filter(|l| !l.is_empty());
         } else {
             dir = Some(PathBuf::from(arg));
         }
@@ -127,7 +136,7 @@ fn main() -> eframe::Result {
         settings.cache.dir = cache;
     }
     let mut viewport = eframe::egui::ViewportBuilder::default()
-        .with_title("tri")
+        .with_title(app::window_title(label.as_deref()))
         // Wayland : relie la fenêtre au fichier `tri.desktop` (icône, nom).
         .with_app_id("tri")
         .with_icon(app::window_icon())
@@ -171,7 +180,8 @@ fn main() -> eframe::Result {
             Ok(Box::new(
                 app::TriApp::new(dir, settings, loaded.warning)
                     .with_config(path)
-                    .with_focus(focus),
+                    .with_focus(focus)
+                    .with_label(label),
             ))
         }),
     )
