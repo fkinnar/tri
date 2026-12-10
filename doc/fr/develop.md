@@ -62,7 +62,8 @@ règle `default = "darktable"`, sans que le plus récent passe devant.
   le sidecar est le leur (ils ont leur vignette), la photo reste le rendu neutre.
 - `Darktable::render` : `darktable-cli image sidecar sortie --width --height --hq
   --core --configdir <cache>/darktable --library :memory: --conf
-  write_sidecar_files=never`, annulable (le programme est arrêté). **Un seul
+  write_sidecar_files=never --conf resourcelevel=small` (`[develop]
+  darktable_resources`), annulable (le programme est arrêté). **Un seul
   `darktable-cli` à la fois** (`develop::darktable_turn`, export compris ; retour du
   22/11/2026) : tous partagent la configuration de `tri`, dont darktable verrouille la
   base ; un rendu de la grille et le développement d'un dossier lancés ensemble

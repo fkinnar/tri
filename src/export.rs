@@ -451,20 +451,28 @@ impl Profile {
     }
 
     /// Arguments de `darktable-cli` propres au profil (avant `--core`) et réglages de sa
-    /// configuration (après, en `--conf`).
-    fn darktable_args(&self) -> Result<(Vec<String>, Vec<String>), String> {
+    /// configuration (après, en `--conf`). `hq` : haute qualité (rendu complet puis
+    /// réduction, `[develop] export_high_quality`) ; `bounds` : la taille demandée (largeur,
+    /// hauteur), à la place du côté long du profil.
+    fn darktable_args(
+        &self,
+        hq: bool,
+        bounds: Option<(u32, u32)>,
+    ) -> Result<(Vec<String>, Vec<String>), String> {
         self.check()?;
-        let side = self.max_side.to_string();
+        let (width, height) = bounds.unwrap_or((self.max_side, self.max_side));
         let mut args = vec![
             "--out-ext".into(),
             self.format.extension().into(),
             "--width".into(),
-            side.clone(),
+            width.to_string(),
             "--height".into(),
-            side,
-            // Export : qualité d'abord (rendu complet puis réduction).
+            height.to_string(),
+            // Haute qualité : toute la chaîne en pleine définition, réduite à la fin
+            // (beaucoup de mémoire : 3 Go pour un RAF de 26 Mpx, 10/12/2026) ; sinon
+            // darktable réduit tôt.
             "--hq".into(),
-            "true".into(),
+            hq.to_string(),
             "--upscale".into(),
             "false".into(),
         ];
@@ -899,9 +907,10 @@ pub fn export(
     if images.is_empty() {
         return Ok(Report::default());
     }
-    let (args, conf) = profile
-        .darktable_args()
+    let (args, mut conf) = profile
+        .darktable_args(dt.high_quality, req.bounds)
         .map_err(|e| DevelopError::Failed(Engine::Darktable, e))?;
+    conf.extend(dt.resource_conf());
     std::fs::create_dir_all(&dt.config_dir)
         .map_err(|e| DevelopError::Failed(Engine::Darktable, e.to_string()))?;
     // Les développements darktable (`IMG@dt-01.RAF`, sans fichier à eux) ne s'importent
@@ -934,7 +943,7 @@ pub fn export(
             cmd.args(["--conf", c]);
         }
         let line = crate::develop::command_line(&cmd);
-        let (status, message) = run_darktable(cmd, dir, total, cancel, report, &mut progress)?;
+        let (status, mut message) = run_darktable(cmd, dir, total, cancel, report, &mut progress)?;
         if !status.success() {
             // Tout le détail au journal (issue n° 398) ; le bilan n'en garde qu'une ligne.
             crate::log::error(
@@ -949,6 +958,11 @@ pub fn export(
                     }
                 ),
             );
+            // Arrêté par le système (mémoire) : le dire, pas la dernière ligne de darktable
+            // (un avertissement sans rapport, 10/12/2026).
+            if crate::develop::killed_by_system(status) {
+                message = crate::develop::killed_message();
+            }
             errors.push(message);
         }
         Ok(())
@@ -1376,6 +1390,9 @@ pub struct Request<'a> {
     /// Export intermédiaire d'un HEIC ([`run`]) : un TIFF 8 bits, sauf un JPEG d'origine
     /// gardé tel quel (sans recompression, ses métadonnées intactes), converti ensuite.
     heic_step: bool,
+    /// Taille demandée à darktable (largeur, hauteur), à la place du côté long du profil
+    /// ([`export_via_tiff`] sans haute qualité : la taille utile de la version).
+    bounds: Option<(u32, u32)>,
 }
 
 impl<'a> Request<'a> {
@@ -1392,6 +1409,7 @@ impl<'a> Request<'a> {
             render: crate::raw::RenderOptions::default(),
             iptc: None,
             heic_step: false,
+            bounds: None,
         }
     }
 
@@ -2433,6 +2451,11 @@ pub fn export_via_tiff(
         sharpen: Sharpen::None,
         ..profile.clone()
     };
+    // Sans haute qualité, darktable ne rend que la taille utile (10/12/2026 : l'image
+    // entière en pleine définition pour une version Web, 3 Go, tuée faute de mémoire).
+    let bounds = (!dt.high_quality)
+        .then(|| render_bounds(req.cut, profile.max_side))
+        .flatten();
     let result = (|| {
         let folder = tmp.display().to_string();
         let total = images.len();
@@ -2448,7 +2471,10 @@ pub fn export_via_tiff(
             let rendered = match export(
                 dt,
                 std::slice::from_ref(image),
-                &Request::new(&render, &folder),
+                &Request {
+                    bounds,
+                    ..Request::new(&render, &folder)
+                },
                 cancel,
                 |_, _, _| {},
             ) {
@@ -2497,6 +2523,29 @@ pub fn export_via_tiff(
     })();
     let _ = std::fs::remove_dir_all(&tmp);
     result
+}
+
+/// Marge de la taille demandée à darktable ([`render_bounds`]), pour les arrondis : la
+/// réduction finale reste à `tri`.
+const BOUNDS_MARGIN: f64 = 1.02;
+
+/// Taille (largeur, hauteur) à demander à darktable pour que chaque morceau du cadre de
+/// `cut` (l'image entière sans version) garde au moins `side` pixels sur son côté long ;
+/// `None` (pleine définition) si le profil ne réduit pas. darktable fait tenir l'image
+/// dans ce rectangle sans l'agrandir : elle en touche la largeur (le morceau garde alors
+/// `side` en largeur) ou la hauteur (`side` en hauteur), sans connaître ses proportions.
+fn render_bounds(cut: Option<&Cut>, side: u32) -> Option<(u32, u32)> {
+    if side == 0 {
+        return None;
+    }
+    let (fw, fh) = cut.map_or((1.0, 1.0), |c| {
+        (
+            c.crop.w / f64::from(c.tiles.columns.max(1)),
+            c.crop.h / f64::from(c.tiles.rows.max(1)),
+        )
+    });
+    let need = |f: f64| (f64::from(side) * BOUNDS_MARGIN / f.clamp(1e-3, 1.0)).ceil() as u32;
+    Some((need(fw), need(fh)))
 }
 
 /// Fichier de sortie de `image` (dossier créé, jamais d'écrasement) : nom d'après le
@@ -2759,6 +2808,7 @@ mod tests {
             },
             config_dir: dir.path().join("cfg"),
             high_quality: false,
+            resources: String::new(),
         };
         // Comme le préréglage de l'utilisateur : JPEG sRGB accentué pour le tirage.
         let print = Profile {
@@ -2789,6 +2839,105 @@ mod tests {
                 .exists(),
             "TIFF temporaires effacés"
         );
+    }
+
+    #[test]
+    fn without_high_quality_darktable_renders_only_what_a_version_needs() {
+        // 10/12/2026 : une version Web demandait l'image entière en pleine définition
+        // (3 Go, darktable tué faute de mémoire sur une Mint).
+        use crate::versions::{Rect, Tiles};
+        assert_eq!(render_bounds(None, 0), None, "pleine définition");
+        let cut = |crop: Rect, tiles: Tiles| Cut {
+            crop,
+            name: "v".into(),
+            tiles,
+        };
+        let story = cut(Rect::from([0.3, 0.0, 0.375, 1.0]), Tiles::default());
+        let side = 1920;
+        let bounds = render_bounds(Some(&story), side).unwrap();
+        // darktable fait tenir une image 6240 × 4160 dans ce rectangle, sans l'agrandir.
+        for (w, h) in [(6240_u32, 4160_u32), (4160, 6240), (6000, 6000)] {
+            let scale = (f64::from(bounds.0) / f64::from(w))
+                .min(f64::from(bounds.1) / f64::from(h))
+                .min(1.0);
+            let (rw, rh) = (f64::from(w) * scale, f64::from(h) * scale);
+            let long = (0.375 * rw).max(rh);
+            assert!(long >= f64::from(side), "{w}×{h} : {long}");
+            assert!(
+                rw.max(rh) < 0.8 * f64::from(w.max(h)),
+                "bien moins que l'image"
+            );
+        }
+        // Un carrousel de 3 morceaux : chaque morceau garde la taille du préréglage.
+        let carousel = cut(Rect::from([0.0, 0.1, 1.0, 0.5]), Tiles::strip(3));
+        let (bw, bh) = render_bounds(Some(&carousel), 1080).unwrap();
+        assert!(f64::from(bw) / 3.0 >= 1080.0 && f64::from(bh) * 0.5 >= 1080.0);
+        // L'image entière, accentuée : la taille du préréglage, à peine plus.
+        assert_eq!(render_bounds(None, 2048), Some((2089, 2089)));
+        let web = Profiles::default().get("web").unwrap().clone();
+        let (a, _) = web.darktable_args(false, Some((2089, 5000))).unwrap();
+        assert!(a.windows(2).any(|w| w == ["--width", "2089"]));
+        assert!(a.windows(2).any(|w| w == ["--height", "5000"]));
+        assert!(a.windows(2).any(|w| w == ["--hq", "false"]));
+        assert!(args(&web).windows(2).any(|w| w == ["--hq", "true"]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn darktable_gets_its_memory_level_and_a_kill_by_the_system_is_explained() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let image = dir.path().join("a.RAF");
+        std::fs::write(&image, b"raw").unwrap();
+        let seen = dir.path().join("args");
+        // Faux darktable-cli : note ses arguments, puis le système le tue (comme le noyau
+        // quand la mémoire manque), après un avertissement sans rapport.
+        let script = dir.path().join("darktable-cli");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\necho \"$@\" > '{}'\n\
+                 echo 'Failed to load module: libgvfsdbus.so' >&2\nkill -9 $$\n",
+                seen.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let dt = Darktable {
+            cli: crate::develop::Cli {
+                program: script,
+                args: Vec::new(),
+            },
+            config_dir: dir.path().join("cfg"),
+            high_quality: false,
+            resources: "small".into(),
+        };
+        let story = Cut {
+            crop: crate::versions::Rect::from([0.3, 0.0, 0.375, 1.0]),
+            name: "Story".into(),
+            tiles: crate::versions::Tiles::default(),
+        };
+        let web = Profiles::default().get("web").unwrap().clone();
+        let folder = dir.path().join("out").display().to_string();
+        let report = export_via_tiff(
+            &dt,
+            std::slice::from_ref(&image),
+            &Request::new(&web, &folder).cut(Some(&story)),
+            &AtomicBool::new(false),
+            |_, _, _| {},
+        )
+        .unwrap();
+        let args = std::fs::read_to_string(&seen).unwrap();
+        assert!(args.contains("--conf resourcelevel=small"), "{args}");
+        assert!(args.contains("--hq false"), "{args}");
+        let (w, h) = render_bounds(Some(&story), web.max_side).unwrap();
+        assert!(
+            args.contains(&format!("--width {w} --height {h}")),
+            "{args}"
+        );
+        let (_, error) = &report.errors[0];
+        assert!(error.contains(&crate::develop::killed_message()), "{error}");
+        assert!(!error.contains("libgvfsdbus"), "{error}");
     }
 
     #[test]
@@ -2832,7 +2981,7 @@ mod tests {
     }
 
     fn args(profile: &Profile) -> Vec<String> {
-        let (mut a, c) = profile.darktable_args().unwrap();
+        let (mut a, c) = profile.darktable_args(true, None).unwrap();
         a.extend(c);
         a
     }
@@ -3388,6 +3537,7 @@ mod tests {
             cli: Cli::native(dir.path().join("darktable-cli")),
             config_dir: dir.path().join("dt"),
             high_quality: true,
+            resources: String::new(),
         };
         let rr = RapidRaw {
             cli: Cli::native(dir.path().join("rapidraw")),
@@ -4328,6 +4478,7 @@ mod tests {
             cli,
             config_dir: dir.path().join("cfg"),
             high_quality: true,
+            resources: String::new(),
         };
         // Cadre 1:1 calculé sur l'image vue : le développé, recadré dans darktable
         // (2763 × 4912 pour le RAW de test), pas sur l'image entière du capteur.
@@ -4406,6 +4557,7 @@ mod tests {
             cli,
             config_dir: dir.path().join("cfg"),
             high_quality: true,
+            resources: String::new(),
         };
         // Dossier du profil (relatif) : `export` à côté de l'image.
         let out = dir.path().join("export");

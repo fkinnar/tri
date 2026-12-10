@@ -302,7 +302,11 @@ const NEED_A_DEVELOPER: [(&str, &str); 5] = [
 ];
 
 /// Réglages de darktable seul.
-const NEED_DARKTABLE: [(&str, &str); 1] = [("develop", "high_quality")];
+const NEED_DARKTABLE: [(&str, &str); 3] = [
+    ("develop", "high_quality"),
+    ("develop", "export_high_quality"),
+    ("develop", "darktable_resources"),
+];
 
 /// Le nom d'un profil ou préréglage : montré dans la liste de l'en-tête et changé par
 /// « Renommer… », pas parmi les réglages (issue n° 18).
@@ -658,6 +662,7 @@ fn choices(section: &str, key: &str) -> Option<&'static [&'static str]> {
         ("cache", "location") => &["user", "disk", "folder"],
         ("purge", "offload_history" | "cache_unused") => &["1w", "1m", "3m", "1y", "3y", "never"],
         // Tous les logiciels connus ; la liste n'affiche que ceux installés (`fits`).
+        ("develop", "darktable_resources") => &tri::develop::DARKTABLE_RESOURCES,
         ("develop", "default") => &[
             "auto",
             "darktable",

@@ -234,6 +234,20 @@ cloud = []
 darktable = "auto"
 # High quality (--hq): slightly more faithful, slightly slower.
 high_quality = false
+# darktable exports in high quality (--hq); unticked: far less memory.
+#
+# Ticked: darktable computes the image at full resolution, then shrinks it (the finest,
+# but 3 GB of memory for a 26 Mpx RAF). Unticked: darktable shrinks early, and a version
+# is only rendered at the size its preset needs; untick it if the system stops darktable
+# for lack of memory.
+export_high_quality = true
+# Memory darktable allows itself: small (default) splits the image, same result.
+#
+# darktable's resourcelevel: mini, notebook, small, default, large, unrestricted, or ""
+# (its own setting). Below default, darktable splits the image into tiles: same result,
+# slower, less memory. darktable ignores the other open programs; with more, it may be
+# stopped by the system.
+darktable_resources = "small"
 # Priority of the renders by a development software: 0 normal, 19 the lowest.
 #
 # Priority of the renders and exports by darktable, RapidRAW, RawTherapee, ART…: 0

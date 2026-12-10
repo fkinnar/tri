@@ -32,7 +32,17 @@ handful of options translated into arguments (`Profile::darktable_args`):
 | `intent` | `--icc-intent PERCEPTUAL / RELATIVE_COLORIMETRIC / …` |
 | `max_side` | `--width N --height N` (0: full resolution), `--upscale false` |
 
-Always `--hq true`: an export is made for quality.
+`--hq true` by default: an export is made for quality. But darktable then computes the
+whole image at full resolution before shrinking it: 3 GB of memory for a 26 Mpx RAF
+(2026-12-10, a Web version: darktable killed by the system on a Mint).
+`[develop] export_high_quality = false` passes `--hq false`: darktable shrinks early, and
+a version (temporary TIFF of `export_via_tiff`) is only rendered at the size it needs
+(`render_bounds`: a rectangle where each piece of the frame keeps the preset's long side,
+whatever the image's proportions). Independently, `[develop] darktable_resources`
+(`small` by default) passes `--conf resourcelevel=…` to every launch: darktable splits
+the image into tiles, same result, less memory. Still stopped by the system (`SIGKILL`),
+the error says so in plain words (`develop::killed_by_system`) instead of darktable's
+last line.
 
 Options checked on 2026-10-19 on darktable 5.6.2 (`darktable-cli --help`,
 `--help icc-type`, `darktablerc` keys). The color spaces offered are those of darktable's

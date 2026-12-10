@@ -321,6 +321,7 @@ impl Developers {
                 cli: cli.clone(),
                 config_dir: work_dir.join("darktable"),
                 high_quality,
+                resources: settings.darktable_resources.clone(),
             });
             keep(Engine::Darktable, &cli, tool);
         }
@@ -462,6 +463,17 @@ pub struct DevelopSettings {
     pub darktable: String,
     /// Rendu darktable en haute qualité (`--hq`) : un peu plus fidèle, un peu plus lent.
     pub high_quality: bool,
+    /// Exports darktable en haute qualité (`--hq`, défaut) : toute la chaîne en pleine
+    /// définition, réduite à la fin. Sans : darktable réduit tôt, et une version n'est
+    /// rendue qu'à la taille utile ; bien moins de mémoire (10/12/2026 : 3 Go pour une
+    /// version Web d'un RAF de 26 Mpx, darktable tué par le système).
+    pub export_high_quality: bool,
+    /// Mémoire que darktable s'accorde (`resourcelevel` de sa configuration) : `mini`,
+    /// `notebook`, `small` (défaut), `default`, `large`, `unrestricted`, ou `""` (son
+    /// propre défaut). En dessous de `default`, darktable découpe l'image en tuiles : même
+    /// résultat, plus lent, moins de mémoire (darktable ne sait rien des autres
+    /// programmes ouverts : avec son défaut, il se faisait tuer, 10/12/2026).
+    pub darktable_resources: String,
     /// Priorité des rendus et exports par un logiciel de développement : 0 normale,
     /// jusqu'à 19 la plus basse (`nice` sous Linux et macOS, avec la priorité
     /// d'entrées-sorties la plus basse sous Linux ; Windows : en dessous de la normale).
@@ -517,6 +529,8 @@ impl Default for DevelopSettings {
         Self {
             darktable: "auto".into(),
             high_quality: false,
+            export_high_quality: true,
+            darktable_resources: "small".into(),
             nice: 10,
             rapidraw: "auto".into(),
             rawtherapee: "auto".into(),
@@ -1841,7 +1855,10 @@ pub(crate) fn tool_failed(
     output: &str,
     fallback: &str,
 ) -> DevelopError {
-    let last = error_line(output).unwrap_or(fallback).to_string();
+    let last = match status {
+        Some(status) if killed_by_system(status) => killed_message(),
+        _ => error_line(output).unwrap_or(fallback).to_string(),
+    };
     let mut detail = String::new();
     if let Some(image) = image {
         detail.push_str(&format!("image: {}\n", image.display()));
@@ -1874,6 +1891,52 @@ pub struct Darktable {
     pub config_dir: PathBuf,
     /// Haute qualité (`--hq`).
     pub high_quality: bool,
+    /// Mémoire que darktable s'accorde (`[develop] darktable_resources`), `""` : son
+    /// défaut.
+    pub resources: String,
+}
+
+/// Valeurs de `resourcelevel` connues de darktable (≥ 4.0), de la moins gourmande à la
+/// plus gourmande.
+pub const DARKTABLE_RESOURCES: [&str; 6] = [
+    "mini",
+    "notebook",
+    "small",
+    "default",
+    "large",
+    "unrestricted",
+];
+
+impl Darktable {
+    /// `--conf resourcelevel=…` pour `darktable-cli`, ou rien (valeur vide ou inconnue :
+    /// le défaut de darktable).
+    pub fn resource_conf(&self) -> Option<String> {
+        let level = self.resources.trim();
+        DARKTABLE_RESOURCES
+            .contains(&level)
+            .then(|| format!("resourcelevel={level}"))
+    }
+}
+
+/// Le système a-t-il arrêté le programme ? Sous Unix, `SIGKILL` : ce qu'envoie le noyau
+/// quand la mémoire manque (10/12/2026, Linux Mint : darktable-cli tué, « signal: 9 »).
+pub(crate) fn killed_by_system(status: std::process::ExitStatus) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        status.signal() == Some(9)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = status;
+        false
+    }
+}
+
+/// L'explication montrée quand le système a arrêté un logiciel ([`killed_by_system`]) ;
+/// le nom du logiciel la précède dans l'erreur.
+pub(crate) fn killed_message() -> String {
+    crate::t!("develop-killed")
 }
 
 impl Developer for Darktable {
@@ -1972,7 +2035,11 @@ fn run_darktable(
         .arg(&dt.config_dir)
         .args(["--library", ":memory:"])
         // Jamais de sidecar écrit, quelle que soit la configuration de darktable.
-        .args(["--conf", "write_sidecar_files=never"])
+        .args(["--conf", "write_sidecar_files=never"]);
+    if let Some(conf) = dt.resource_conf() {
+        command.args(["--conf", &conf]);
+    }
+    command
         .stdin(Stdio::null())
         .stdout(stdout)
         .stderr(Stdio::piped());
@@ -2489,6 +2556,57 @@ mod tests {
     use super::*;
 
     #[test]
+    fn darktable_memory_level_is_passed_only_when_darktable_knows_it() {
+        let dt = |level: &str| Darktable {
+            cli: Cli {
+                program: "darktable-cli".into(),
+                args: Vec::new(),
+            },
+            config_dir: PathBuf::new(),
+            high_quality: false,
+            resources: level.into(),
+        };
+        assert_eq!(
+            dt(&DevelopSettings::default().darktable_resources).resource_conf(),
+            Some("resourcelevel=small".into())
+        );
+        assert_eq!(
+            dt(" large ").resource_conf(),
+            Some("resourcelevel=large".into())
+        );
+        assert_eq!(dt("").resource_conf(), None, "son propre défaut");
+        assert_eq!(dt("huge").resource_conf(), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_killed_by_the_system_is_told_in_plain_words() {
+        let killed = std::process::Command::new("/bin/sh")
+            .args(["-c", "kill -9 $$"])
+            .status()
+            .unwrap();
+        assert!(killed_by_system(killed));
+        let failed = std::process::Command::new("/bin/sh")
+            .args(["-c", "exit 1"])
+            .status()
+            .unwrap();
+        assert!(!killed_by_system(failed));
+        let command = Command::new("darktable-cli");
+        let error = tool_failed(
+            Engine::Darktable,
+            None,
+            &command,
+            Some(killed),
+            "Failed to load module: libgvfsdbus.so",
+            "darktable-cli",
+        );
+        assert!(
+            matches!(&error, DevelopError::Failed(Engine::Darktable, m) if *m == killed_message()),
+            "{error:?}"
+        );
+    }
+
+    #[test]
     fn a_flatpak_gets_access_to_the_folders_of_its_render() {
         // Retour du 05/12/2026 : RapidRAW en Flatpak ne voyait pas le dossier de la photo
         // (« Source path does not exist »). `--filesystem=` le temps du lancement.
@@ -2628,6 +2746,7 @@ mod tests {
                 cli: Cli::native(dir.path().join("darktable-cli")),
                 config_dir: dir.path().join("config"),
                 high_quality: false,
+                resources: String::new(),
             }))
             .with(Arc::new(RapidRaw {
                 cli: Cli::native(dir.path().join("rapidraw")),
@@ -3031,6 +3150,7 @@ mod tests {
             cli: Cli::native(script),
             config_dir: dir.join("config"),
             high_quality: false,
+            resources: String::new(),
         }
     }
 
@@ -3136,6 +3256,7 @@ mod tests {
                 cli: Cli::native(script),
                 config_dir: dir.path().join("config"),
                 high_quality: false,
+                resources: String::new(),
             })),
         );
         producer.produce(&file, level, &cancel).unwrap();
@@ -3274,6 +3395,7 @@ Failed to load module: /usr/lib/x86_64-linux-gnu/gio/modules/libgvfsdbus.so
             cli: Cli::native(script),
             config_dir: dir.path().join("config"),
             high_quality: false,
+            resources: String::new(),
         };
         let image = dir.path().join("DSCF0001.RAF");
         let sidecar = dir.path().join("DSCF0001.RAF.xmp");
@@ -3744,6 +3866,7 @@ Failed to load module: /usr/lib/x86_64-linux-gnu/gio/modules/libgvfsdbus.so
             cli,
             config_dir: dir.path().join("cfg"),
             high_quality: false,
+            resources: String::new(),
         };
         Developer::render(&dt, &raw, &sidecar, &out, 800, &AtomicBool::new(false)).unwrap();
         assert_eq!(std::fs::read(&sidecar).unwrap(), before, "sidecar intact");

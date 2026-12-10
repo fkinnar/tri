@@ -27457,7 +27457,8 @@ impl TriApp {
                 .map(|cli| tri::develop::Darktable {
                     cli,
                     config_dir: engine.cache.root().join("darktable-export"),
-                    high_quality: true,
+                    high_quality: self.settings.develop.export_high_quality,
+                    resources: self.settings.develop.darktable_resources.clone(),
                 }),
             rapidraw: tri::develop::find_rapidraw(&self.settings.develop.rapidraw)
                 .filter(|_| {

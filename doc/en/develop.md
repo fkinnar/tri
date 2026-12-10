@@ -61,7 +61,8 @@ choice: someone working in darktable who tries another software sets
   sidecar is theirs (they have their thumbnail), the photo remains the neutral render.
 - `Darktable::render`: `darktable-cli image sidecar sortie --width --height --hq
   --core --configdir <cache>/darktable --library :memory: --conf
-  write_sidecar_files=never`, cancellable (the program is stopped). **One
+  write_sidecar_files=never --conf resourcelevel=small` (`[develop]
+  darktable_resources`), cancellable (the program is stopped). **One
   `darktable-cli` at a time** (`develop::darktable_turn`, exports included; feedback of
   2026-11-22): they all share `tri`'s configuration, whose database darktable locks; a
   grid render and a folder development started together failed ("database is locked").
