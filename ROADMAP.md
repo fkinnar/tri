@@ -3,8 +3,8 @@
 *[Version française](ROADMAP.fr.md)*
 
 > **Updated on 2026-12-10.** Beta 4 closes with small pieces; then two more betas carry
-> what tri still needs for the V1 (keywords and collections, then automatic import and
-> styles). Feedback goes through the repository's *issues*; each topic below has its
+> what tri still needs for the V1 (keywords and collections, then automatic import,
+> styles and developments made in other software). Feedback goes through the repository's *issues*; each topic below has its
 > own, linked next to its name.
 
 ## Already there (betas 1 to 3)
@@ -44,6 +44,7 @@ AppImage) and Windows (`.msi`, `.zip`), and nightly builds ("nightly" Release).
 | --- | --- |
 | Automatic import [#698](https://github.com/fkinnar/tri/issues/698) | A watched folder: new photos are imported with the offload rules while tri is open; also simple tethered shooting (#380) |
 | Styles and copy / paste of settings [#699](https://github.com/fkinnar/tri/issues/699), [#144](https://github.com/fkinnar/tri/issues/144) | One mechanism through the development software: tri knows which one to call for a style, and pastes the settings of one photo onto others |
+| Developments from other software [#643](https://github.com/fkinnar/tri/issues/643) | An image exported from Lightroom, Capture One or any other tool, linked to its RAW (by hand, by naming convention, or by its metadata) and shown as a development of that photo, with its own notes: tri for people who do not develop with open-source software |
 
 ## V1
 
@@ -63,7 +64,6 @@ the README.
 | Topic | Details |
 | --- | --- |
 | Photo services | Google Photos: send, import a selection through the Picker [#547](https://github.com/fkinnar/tri/issues/547); browse the macOS Photos library through PhotoKit [#543](https://github.com/fkinnar/tri/issues/543); other services, Immich first (self-hosted, full API) |
-| Linked developments [#643](https://github.com/fkinnar/tri/issues/643) | An image exported from another tool (Lightroom, Capture One…) linked to its RAW and shown as a development |
 | Folder merge [#134](https://github.com/fkinnar/tri/issues/134) | Move a folder into a folder of the same name |
 | Offload [#136](https://github.com/fkinnar/tri/issues/136) | Folder and file name templates, multi-day cards |
 | Complex filters [#138](https://github.com/fkinnar/tri/issues/138) | Dedicated window or panel |
