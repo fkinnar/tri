@@ -22766,6 +22766,7 @@ impl TriApp {
         let pointer = ctx.input(|i| i.pointer.hover_pos());
         let mut loupe_target = None;
         let mut selected_target = None;
+        let mut keyboard_target = None;
         // Couches de l'image sous la loupe (zones, couleurs ; netteté : son image et son
         // niveau), dessinées dans la loupe seulement, comme en plein écran (retour du
         // 10/12/2026 : la loupe de la comparaison montrait la photo nue).
@@ -22864,6 +22865,14 @@ impl TriApp {
                 // l'image active, comme en plein écran.
                 if index == self.selected {
                     selected_target = Some((index, image_rect.intersect(rect)));
+                }
+                // Loupe menée au clavier (ouverte ou déplacée par les touches) : elle reste
+                // sur son image, où que soit le pointeur (retour du 10/12/2026 : pointeur
+                // sur le fond d'une autre image, la loupe ouverte au clavier ne montrait
+                // rien, et les touches n'y pouvaient rien). Bouger la souris rend la main
+                // au pointeur.
+                if self.loupe_point.is_some_and(|(i, _)| i == index) {
+                    keyboard_target = Some((index, image_rect.intersect(rect)));
                 }
                 painter.image(texture.id(), image_rect, uv, Color32::WHITE);
                 let in_loupe = self.loupe_on && self.loupe_index == index;
@@ -22983,7 +22992,7 @@ impl TriApp {
             self.zoom = Some(c);
         }
         let painter = ui.painter_at(area);
-        let loupe = match loupe_target.or(selected_target) {
+        let loupe = match keyboard_target.or(loupe_target).or(selected_target) {
             Some((index, image_rect)) => self.loupe(&ctx, &painter, index, Some(image_rect)),
             None => self.loupe(&ctx, &painter, self.selected, None),
         };
@@ -44106,6 +44115,50 @@ mod tests {
         // Loupe fermée : plus rien dedans, la carte revient sur toute l'image.
         h.state_mut().perform(&ctx, Action::Loupe);
         run_until(&mut h, |app| !app.loupe_on && app.loupe_layers_drawn == 0);
+    }
+
+    #[test]
+    fn in_comparison_a_keyboard_loupe_stays_on_its_image_wherever_the_pointer_is() {
+        // Retour du 10/12/2026 : pointeur sur le fond d'une autre image (pas sur une photo),
+        // la loupe ouverte au clavier ne montrait rien, et les touches n'y pouvaient rien.
+        let (mut h, _dir) = harness_files(&["img0.jpg", "img1.jpg"], 200, 150);
+        h.run_steps(3);
+        let ctx = h.ctx.clone();
+        h.state_mut().perform(&ctx, Action::Compare);
+        run_until(&mut h, |app| app.mode == Mode::Compare);
+        h.state_mut().select(0);
+        // Le pointeur sur la seconde image (empilées ou côte à côte selon la fenêtre :
+        // cherchée), puis à côté d'elle, sur le fond de son cadre.
+        h.run_steps(3);
+        let first = h.state().loupe_rects[&0];
+        let screen = h.ctx.content_rect();
+        let candidates = (1..40).flat_map(|i| {
+            let t = i as f32 * 25.0;
+            [
+                pos2(first.center().x, first.bottom() + t),
+                pos2(first.right() + t, first.center().y),
+            ]
+        });
+        for at in candidates.filter(|p| screen.contains(*p)) {
+            h.event(UiEvent::PointerMoved(at));
+            h.run_steps(2);
+            if h.state().loupe_rects.contains_key(&1) {
+                break;
+            }
+        }
+        let photo = h.state().loupe_rects[&1];
+        // À côté de la photo, sur le fond de son cadre (la photo est plus étroite que lui).
+        let margin = pos2(photo.left() - 4.0, photo.center().y);
+        h.event(UiEvent::PointerMoved(margin));
+        h.run_steps(2);
+        // La loupe au clavier : sur l'image active, menée au clavier, où que soit le
+        // pointeur (sans la correction, elle ne s'ouvrait jamais).
+        h.state_mut().perform(&ctx, Action::Loupe);
+        run_until(&mut h, |app| app.loupe_on && app.loupe_index == 0);
+        h.state_mut().perform(&ctx, Action::PanRight);
+        h.run_steps(3);
+        assert_eq!(h.state().loupe_point.map(|(i, _)| i), Some(0));
+        assert!(h.state().loupe_on && h.state().loupe_index == 0);
     }
 
     #[test]

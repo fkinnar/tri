@@ -632,7 +632,9 @@ system one ("cold" measurements, experiments).
   while drawing a frame are sent once it is drawn, `TriApp::flush_peaking`, kept up to
   `[gui.compare] max` + 3); the colours one at a time in the background, each kept. **Loupe** (feedback of 2026-12-10): on
   the image under the loupe, zones, colours and sharpness go into the loupe only, as in
-  full screen; pointer on no image, the keyboard loupe goes on the active image. The
+  full screen; pointer on no image, the keyboard loupe goes on the active image; led by the keyboard
+  (opened or moved with the keys), it stays on its image wherever the pointer is, until
+  the mouse moves. The
   engine serves all compared images (`Scheduler::set_shown`), not just the current image
   and its neighbours.
 - **"Comparison limited to N images"** (2026-11-07, the user's idea): beyond
