@@ -281,7 +281,9 @@ demande l'accord de tous les contributeurs.
       rien n'entre dans `tri`.
 - [x] Décider du traitement de HEIF dans les binaires distribués (§3) : **sans HEIC**
       (décidé le 19/10/2026), builds sans la feature `heif` ; à rouvrir avec les décodeurs
-      du système (ImageIO, WIC).
+      du système (ImageIO, WIC). **Écriture HEIC** (10/12/2026, envois AirDrop et
+      Photos) : par l'encodeur de macOS seulement (`sips`, ImageIO), sous la licence
+      d'Apple ; `tri` n'embarque ni ne lie aucun encodeur HEVC (`export.md`).
 - [x] Si des bibliothèques LGPL sont livrées : inclure leurs licences et un lien vers leur
       code source exact (`licenses/README.md` des paquets, 19/10/2026). Pour la bêta
       publique, joindre aussi l'archive source de LibRaw à la publication (plus sûr

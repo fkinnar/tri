@@ -46,13 +46,17 @@ distinct from sharing).
 
 ## What is sent (feedback of 2026-11-30)
 
-A RAW sent as it is could not be read on arrival (a phone does not read a RAF). Only
-**real JPEG files** are sent as they are (`Sender::as_is`). The rest
+A RAW sent as it is could not be read on arrival (a phone does not read a RAF). Since
+2026-12-10, a file **already in the sending preset's format** leaves as it is
+(`Sender::as_is(path, format)`: an iPhone HEIC when it is HEIC, a JPEG when it is
+JPEG); a JPEG is then converted directly (one lossy compression only). Before, only
+**real JPEG files** were sent as they are. The rest
 (RAW, development, TIFF, PNG, shown version) is first **exported**, then sent:
 
 - a shown **version**: its crop, with its export preset if it has one;
 - otherwise the sending preset, `[export] share_profile` (default: "Sharing", `share`,
-  full-size sRGB JPEG, what any phone reads);
+  full size in sRGB, as **HEIC** on macOS since 2026-12-10: ~40% lighter, encoded by the
+  system, metadata kept, see `export.md`);
 - rendered as it is looked at, as for an export (the source shown in full screen,
   otherwise the grid's render).
 
