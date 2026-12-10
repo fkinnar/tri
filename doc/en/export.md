@@ -98,7 +98,7 @@ image): its startup (~6 s) is paid only once. Measured on 2026-10-19 on two X-T4
 a RAW, a development or a version goes out full size in sRGB.
 
 **HEIC** (2026-12-10, asked for to halve transfer times): `format = "heic"`, macOS only
-(`Format::available`; elsewhere neither offered nor accepted, and "Sharing" falls back to
+(`Format::available`; elsewhere not offered and refused at export — the configuration still reads —, and "Sharing" falls back to
 JPEG 95). `tri` ships no HEVC encoder (patents, `licensing.md`): the export is first done
 as an **8-bit TIFF**, losslessly (feedback of 2026-12-10: no JPEG recompressed into HEIC,
 two lossy compressions), by any engine and with the whole profile (version, sharpening,

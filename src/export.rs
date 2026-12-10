@@ -419,13 +419,6 @@ impl Profile {
                 format = self.format.extension()
             ));
         }
-        if !self.format.available() {
-            return Err(crate::t!(
-                "export-format-unavailable",
-                profile = self.id.as_str(),
-                format = self.format.key()
-            ));
-        }
         if !(1..=100).contains(&self.quality) {
             return Err(crate::t!(
                 "export-bad-quality",
@@ -1724,6 +1717,17 @@ pub fn run(
         return export_batch(batch, renderers, req, pair_suffix, cancel, progress);
     }
     req.profile.check().map_err(DevelopError::Other)?;
+    // Un format que cette machine n'écrit pas (HEIC hors macOS) : refusé ici, à l'export,
+    // jamais à la lecture des réglages (retour de la CI du 10/12/2026 : le préréglage
+    // fourni « Partage », en HEIC, rendait toute configuration invalide sous Linux et
+    // Windows).
+    if !req.profile.format.available() {
+        return Err(DevelopError::Other(crate::t!(
+            "export-format-unavailable",
+            profile = req.profile.id.as_str(),
+            format = req.profile.format.key()
+        )));
+    }
     let tiff = Profile {
         format: Format::Tiff,
         bits: 8,
@@ -3218,6 +3222,24 @@ mod tests {
         assert_eq!(crate::metadata::xmp_date(&written), None);
     }
 
+    /// Un préréglage HEIC (« Partage » fourni compris) se lit partout : seul l'export le
+    /// refuse là où le système ne l'écrit pas.
+    #[test]
+    fn a_heic_preset_is_valid_settings_on_every_system() {
+        let heic = Profile {
+            format: Format::Heic,
+            ..Profile::base("x")
+        };
+        assert!(heic.check().is_ok());
+        assert!(Profiles::default().get("share").unwrap().check().is_ok());
+        let settings: ExportSettings =
+            toml::from_str("[profiles.web]\napplies_to = \"raw\"\n").unwrap();
+        assert_eq!(
+            settings.share_profile().format == Format::Heic,
+            Format::Heic.available()
+        );
+    }
+
     #[test]
     fn heic_is_offered_only_where_the_system_writes_it() {
         let settings = ExportSettings::default();
@@ -3234,11 +3256,26 @@ mod tests {
             assert!(share.check().is_ok());
         } else {
             assert_eq!((share.format, share.quality), (Format::Jpeg, 95));
+            // Refusé à l'export seulement.
             let heic_profile = Profile {
                 format: Format::Heic,
                 ..Profile::base("x")
             };
-            assert!(heic_profile.check().is_err());
+            let dir = tempfile::tempdir().unwrap();
+            let jpg = dir.path().join("photo.jpg");
+            image::RgbImage::from_pixel(30, 20, image::Rgb([90, 120, 150]))
+                .save(&jpg)
+                .unwrap();
+            let batch = Batch::new(std::slice::from_ref(&jpg), false);
+            let refused = run(
+                &batch,
+                Renderers::new(Renderer::Local(Local::LibRaw)),
+                &Request::new(&heic_profile, "out"),
+                "-camera",
+                &AtomicBool::new(false),
+                |_, _, _| {},
+            );
+            assert!(refused.is_err());
         }
         let command = heic_command(Path::new("/a/b.jpg"), Path::new("/a/b.heic"), 0);
         let args: Vec<_> = command

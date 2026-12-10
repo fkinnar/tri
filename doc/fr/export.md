@@ -99,7 +99,7 @@ X-T4, en JPEG 2048 px : 13,5 s en tout.
 un RAW, un développement ou une version y part en sRGB pleine taille.
 
 **HEIC** (10/12/2026, demandé pour diviser le temps de transfert) : `format = "heic"`,
-macOS seulement (`Format::available` ; ailleurs, ni proposé ni accepté, et « Partage »
+macOS seulement (`Format::available` ; ailleurs, pas proposé et refusé à l'export — la configuration se lit toujours —, et « Partage »
 retombe en JPEG 95). `tri` n'embarque aucun encodeur HEVC (brevets, `licensing.md`) :
 l'export se fait d'abord en **TIFF 8 bits**, sans perte (retour du 10/12/2026 : pas de
 JPEG recompressé en HEIC, deux compressions avec perte), par n'importe quel moteur et
