@@ -773,7 +773,9 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   comparaison ; nom dans la barre d'état.
 - **AirDrop** (19/10/2026, voir `send.md`) : action `plugin.airdrop.send`, bouton de
   partage dans la boîte du clic droit, sans touche par défaut ; macOS seulement (masquée
-  ailleurs : `Action::available`).
+  ailleurs : `Action::available`). **Photos** (10/12/2026) : action
+  `plugin.photos.send`, même principe, bouton à deux tirages empilés ; les boutons
+  d'envoi de la boîte sont tirés de `tri::send::senders()`.
 - **Au clavier dans l'aide et les réglages** (retours du 18/10/2026) : l'aide défile aux
   flèches haut / bas pendant une recherche (`[gui.dialogs] help_scroll_line` ; sans
   recherche, elles changent de thème, depuis le 15/11/2026), Page préc. / suiv. et Ctrl+U /
