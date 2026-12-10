@@ -379,6 +379,8 @@ loupe = "none"
 "core.file.import_notes" = []
 # Send by AirDrop (macOS).
 "plugin.airdrop.send" = []
+# Send to Photos (macOS): imported into the open library.
+"plugin.photos.send" = []
 # Undo / redo: Cmd+Z / Cmd+Shift+Z in both profiles, everybody's reflex. The history:
 # Ctrl+H, macOS included (Cmd+H hides the application there).
 "core.edit.undo" = ["Cmd+z"]

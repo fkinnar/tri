@@ -6,12 +6,22 @@ V1 », avancé au 19/10/2026 pour éprouver l'architecture des plugins.
 
 ## Le trait et la liste
 
-`Sender` : `id` (nom court), `name` (affiché), `available` (sur cette machine), `send`
-(des fichiers). `senders()` les liste, `sender(id)` en trouve un. Chaque plugin est
+`Sender` : `id` (nom court), `action` (identifiant de son action), `name` (affiché),
+`available` (sur cette machine), `send` (des fichiers) et `as_is` (ce qui part tel quel,
+voir plus bas ; par défaut un vrai JPEG). `senders()` les liste, `sender(id)` en trouve
+un.
+
+**Un seul chemin pour tout ce qui sort** (10/12/2026) : export sur disque, AirDrop et
+Photos passent par le même export (préréglages, rendu, versions, accentuation) ; un
+plugin d'envoi ne fait que recevoir des fichiers prêts. Ajouter une destination, c'est
+écrire un `Sender` et l'ajouter à `senders()` : son action, son bouton dans la boîte du
+clic droit (tirés de la liste) et la boîte de préparation suivent ; il reste à l'ajouter
+à `Action::ALL`, à `keys.toml` et aux catalogues (un test vérifie que chaque plugin a son
+action). Chaque plugin est
 écrit en Rust et compilé avec `tri` : traits statiques et liste, comme décidé.
 
 Son action dans l'interface est dans l'**espace de noms des plugins** :
-`plugin.<id>.send` (`plugin.airdrop.send`). Elle n'a pas de touche par défaut : on la
+`plugin.<id>.send` (`plugin.airdrop.send`, `plugin.photos.send`). Elle n'a pas de touche par défaut : on la
 règle dans `[keys]` ou la fenêtre de réglages. Elle a un bouton (icône de partage) dans
 la boîte du clic droit, et apparaît dans l'aide, seulement là où le plugin est
 disponible. Elle porte sur la sélection (ou l'image courante).
@@ -25,10 +35,22 @@ obligatoire** ; ailleurs, `send` refuse proprement (vérifié par un test, les t
 tournant dans des fils à part). Vérifié à la main le 19/10/2026 : la feuille s'ouvre,
 macOS accepte les fichiers. Hors macOS : indisponible.
 
+## Photos (10/12/2026)
+
+Les fichiers sont confiés à l'application Photos de macOS (`open -b com.apple.Photos`),
+qui les importe dans la photothèque ouverte, comme un glisser-déposer. Pas de PhotoKit
+ici : il demanderait l'autorisation d'accès à la photothèque (#543, parcours de
+Photos). Photos copie les fichiers dans sa photothèque (réglage par défaut « Copier les
+éléments dans la photothèque ») ; s'il est décoché, Photos garde un lien vers le fichier
+préparé, retiré du cache au bout de `share_keep_hours` : à laisser coché. Disponible sur
+macOS quand `/System/Applications/Photos.app` existe. Les tests ne lancent jamais la
+commande (aucune écriture dans la vraie photothèque) : ils vérifient la commande seule.
+Bouton : deux tirages empilés (icône distincte du partage).
+
 ## Ce qui part (retour du 30/11/2026)
 
 Un RAW envoyé tel quel était illisible à l'arrivée (un téléphone ne lit pas un RAF). Seuls
-de **vrais fichiers JPEG** partent tels quels (`sendable_as_is` dans l'interface). Le
+de **vrais fichiers JPEG** partent tels quels (`Sender::as_is`). Le
 reste (RAW, développement, TIFF, PNG, version montrée) est d'abord **exporté**, puis
 envoyé :
 

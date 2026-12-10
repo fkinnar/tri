@@ -50,7 +50,7 @@ exists.
 | [export.md](export.md) | … including `tri::strip`: removing the metadata of exported files (without recompression) |
 | [fuzzy.md](fuzzy.md) | Module `tri::fuzzy`: fuzzy search (filter by name, folders, help) |
 | [overlay.md](overlay.md) | Module `tri::overlay`: overlays (grids, text, logo, format), plugins written in Rust or TOML files |
-| [send.md](send.md) | Module `tri::send`: send plugins (AirDrop) |
+| [send.md](send.md) | Module `tri::send`: send plugins (AirDrop, Photos) |
 | [update.md](update.md) | Module `tri::update`: checking for a new version, on demand |
 | [purge.md](purge.md) | Module `tri::purge`: clean-up (offload history, cache and sorting data of gone folders) |
 | [light.md](light.md) | Module `tri::light`: light mode (NAS, iCloud: only thumbnails in the background, the rest on demand) |

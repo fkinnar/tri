@@ -835,6 +835,35 @@ pub fn file_action(painter: &Painter, rect: Rect, action: Action, color: Color32
                 stroke,
             ));
         }
+        Action::Send("plugin.photos.send") => {
+            // Photothèque : deux tirages empilés, montagne et soleil sur celui de devant
+            // (distinct du partage d'AirDrop).
+            painter.add(Shape::line(
+                vec![
+                    p(0.2, 0.18),
+                    p(0.2, 0.02),
+                    p(0.98, 0.02),
+                    p(0.98, 0.7),
+                    p(0.82, 0.7),
+                ],
+                stroke,
+            ));
+            painter.add(Shape::closed_line(
+                vec![p(0.02, 0.22), p(0.8, 0.22), p(0.8, 0.98), p(0.02, 0.98)],
+                stroke,
+            ));
+            painter.add(Shape::line(
+                vec![
+                    p(0.08, 0.9),
+                    p(0.32, 0.58),
+                    p(0.5, 0.78),
+                    p(0.6, 0.66),
+                    p(0.76, 0.9),
+                ],
+                stroke,
+            ));
+            painter.circle_stroke(p(0.6, 0.4), w * 0.07, stroke);
+        }
         Action::Send(_) => {
             // Partager (comme macOS) : boîte ouverte en haut, flèche qui en monte.
             painter.add(Shape::line(

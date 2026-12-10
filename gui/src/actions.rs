@@ -707,7 +707,7 @@ pub enum Action {
 
 impl Action {
     /// Toutes les actions, pour les listes (aide, fichier de raccourcis).
-    pub const ALL: [Action; 340] = [
+    pub const ALL: [Action; 341] = [
         Action::NavPrev,
         Action::NavNext,
         Action::NavUp,
@@ -860,6 +860,7 @@ impl Action {
         Action::VersionsOriginal,
         Action::VersionsExportAll,
         Action::Send("plugin.airdrop.send"),
+        Action::Send("plugin.photos.send"),
         Action::Undo,
         Action::Redo,
         Action::History,

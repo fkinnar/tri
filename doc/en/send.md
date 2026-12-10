@@ -6,12 +6,20 @@ forward to 2026-10-19 to put the plugin architecture to the test.
 
 ## The trait and the list
 
-`Sender`: `id` (short name), `name` (displayed), `available` (on this machine), `send`
-(files). `senders()` lists them, `sender(id)` finds one. Each plugin is written in Rust
+`Sender`: `id` (short name), `action` (its action identifier), `name` (displayed),
+`available` (on this machine), `send` (files) and `as_is` (what leaves as it is, see
+below; by default a real JPEG). `senders()` lists them, `sender(id)` finds one.
+
+**One path for everything that leaves** (2026-12-10): export to disk, AirDrop and Photos
+go through the same export (presets, render, versions, sharpening); a send plugin only
+receives ready files. Adding a destination means writing a `Sender` and adding it to
+`senders()`: its action, its button in the right-click box (taken from the list) and the
+preparation dialog follow; it still has to be added to `Action::ALL`, `keys.toml` and the
+catalogues (a test checks that every plugin has its action). Each plugin is written in Rust
 and compiled with `tri`: static traits and a list, as decided.
 
 Its action in the interface is in the **plugin namespace**: `plugin.<id>.send`
-(`plugin.airdrop.send`). It has no default key: it is set in `[keys]` or the settings
+(`plugin.airdrop.send`, `plugin.photos.send`). It has no default key: it is set in `[keys]` or the settings
 window. It has a button (share icon) in the right-click box, and appears in the help,
 only where the plugin is available. It applies to the selection (or the current image).
 
@@ -24,10 +32,22 @@ elsewhere, `send` refuses cleanly (checked by a test, since tests run in separat
 threads). Checked by hand on 2026-10-19: the sheet opens, macOS accepts the files.
 Outside macOS: unavailable.
 
+## Photos (2026-12-10)
+
+The files are handed to the macOS Photos application (`open -b com.apple.Photos`), which
+imports them into the open library, like a drag and drop. No PhotoKit here: it would ask
+for access to the library (#543, browsing Photos). Photos copies the files into its
+library (Photos' default setting "Copy items to the Photos library"); if it is unticked,
+Photos keeps a link to the prepared file, removed from the cache after
+`share_keep_hours`: leave it ticked. Available on macOS when
+`/System/Applications/Photos.app` exists. Tests never run the command (nothing written to
+the real library): they check the command only. Button: two stacked prints (an icon
+distinct from sharing).
+
 ## What is sent (feedback of 2026-11-30)
 
 A RAW sent as it is could not be read on arrival (a phone does not read a RAF). Only
-**real JPEG files** are sent as they are (`sendable_as_is` in the interface). The rest
+**real JPEG files** are sent as they are (`Sender::as_is`). The rest
 (RAW, development, TIFF, PNG, shown version) is first **exported**, then sent:
 
 - a shown **version**: its crop, with its export preset if it has one;

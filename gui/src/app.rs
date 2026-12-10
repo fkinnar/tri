@@ -91,16 +91,6 @@ struct SendOrder {
     cut: Option<tri::export::Cut>,
 }
 
-/// Vrai si `path` part tel quel à l'envoi : un vrai fichier JPEG (pas un développement,
-/// pas un RAW, ni un TIFF ou un PNG que le destinataire lirait mal).
-fn sendable_as_is(path: &Path) -> bool {
-    !tri::media::is_development(path)
-        && path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"))
-}
-
 impl TriApp {
     /// Configuration, données et cache de cette instance, pour la bulle de son étiquette.
     fn instance_paths(&self) -> String {
@@ -26795,8 +26785,7 @@ impl TriApp {
                 // Retour du 30/11/2026 : un RAW partait tel quel (illisible à l'arrivée),
                 // une version sans son recadrage. Seuls des JPEG déjà développés partent
                 // tels quels ; le reste est d'abord exporté (`[export] share_profile`).
-                let as_is =
-                    self.shown_version().is_none() && paths.iter().all(|p| sendable_as_is(p));
+                let as_is = self.shown_version().is_none() && paths.iter().all(|p| sender.as_is(p));
                 if !as_is {
                     self.send_by_export(id, paths.clone());
                     return;
@@ -27986,9 +27975,14 @@ impl TriApp {
                         Action::FileShowInFolder,
                         Action::FileLocate,
                         Action::FileEdit,
-                        Action::Send("plugin.airdrop.send"),
                     ]
                     .into_iter()
+                    // Les plugins d'envoi (AirDrop, Photos…), tirés de leur liste.
+                    .chain(
+                        tri::send::senders()
+                            .iter()
+                            .map(|s| Action::Send(s.action())),
+                    )
                     .filter(|a| a.available())
                     // Son dossier : seulement depuis « Toutes les photos » (#561).
                     .filter(|&a| {
@@ -42905,6 +42899,20 @@ mod tests {
         assert_eq!(h.state().selection.len(), 3);
         press(&mut h, Key::A, CMD | Modifiers::SHIFT);
         assert!(h.state().selection.is_empty());
+    }
+
+    /// Chaque plugin d'envoi a son action (dans la liste des actions, l'aide, les
+    /// réglages) : rien à oublier en ajoutant un plugin.
+    #[test]
+    fn every_sender_has_an_action_and_photos_is_in_the_help() {
+        for sender in tri::send::senders() {
+            let action = Action::from_id(sender.action()).expect("action listée");
+            assert_eq!(action.sender().map(|s| s.id()), Some(sender.id()));
+            assert_eq!(action.available(), sender.available());
+        }
+        let photos = Action::Send("plugin.photos.send");
+        let rows = help_rows(&Keymap::default(), "photos");
+        assert_eq!(rows.iter().any(|(a, _)| *a == photos), photos.available());
     }
 
     /// Deux `tri` sur la même machine (10/12/2026) : `--label` dans le titre et dans une

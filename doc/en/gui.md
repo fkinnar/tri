@@ -758,7 +758,9 @@ system one ("cold" measurements, experiments).
   status bar.
 - **AirDrop** (2026-10-19, see `send.md`): action `plugin.airdrop.send`, share button in
   the right-click dialog, no default key; macOS only (hidden elsewhere:
-  `Action::available`).
+  `Action::available`). **Photos** (2026-12-10): action `plugin.photos.send`, same
+  principle, a two-stacked-prints button; the box's send buttons are taken from
+  `tri::send::senders()`.
 - **Keyboard in the help and settings** (feedback of 2026-10-18): the help scrolls with the
   up / down arrows while searching (`[gui.dialogs] help_scroll_line`; without a search
   they change topic, since 2026-11-15), Page up / down and Ctrl+U /
