@@ -43010,9 +43010,12 @@ mod tests {
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(km.keys_for(airdrop).len(), 1);
         // Lancée depuis un fil de test (pas le fil principal) : refus expliqué, rien
-        // d'ouvert.
+        // d'ouvert. Préréglage d'envoi en JPEG : le JPEG part tel quel, refusé tout de
+        // suite (en HEIC, le préréglage par défaut sur macOS, il était d'abord converti en
+        // fond, et le refus arrivait trop tard sur une machine lente : CI du 11/12/2026).
         let (mut h, _dir) = harness();
         h.run_steps(3);
+        h.state_mut().settings.export.share_profile = "web".into();
         h.state_mut().keymap = km;
         press(&mut h, Key::F6, Modifiers::NONE);
         let error = h.state().file_error.clone().unwrap_or_default();
