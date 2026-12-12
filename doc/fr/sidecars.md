@@ -135,6 +135,16 @@ Une photo a **plusieurs sidecars** (`Entry::sidecars`, le plus récent en tête 
 écrits) ; un développement n'a que le sien. `edit` écrit les existants puis crée les
 manquants des formats actifs ; l'annulation (`write_only`) n'écrit que les existants.
 
+**Logiciel absent ou désactivé** (12/12/2026, retour de l'utilisateur : Greycard
+désinstallé, son `.gcd` entrait encore en désaccord avec le XMP) : ses sidecars propres ne
+comptent plus, ni lus ni écrits (`sidecars::set_inactive`, `note_formats` ;
+`notes::notes_sidecars`). Le XMP compte toujours. L'interface les pose dès qu'elle connaît
+les logiciels (`TriApp::sync_inactive_engines`) et relit le dossier s'il le faut ; la ligne
+de commande avant de lire des notes (`note_engines`). Réinstallé ou réactivé, il compte de
+nouveau. Ses développements sont déjà masqués de la grille ; l'un d'eux choisi comme
+couverture cède la place à la couverture par défaut (`TriApp::photo_cover_level`), le
+choix restant retenu pour son retour.
+
 ## Tests
 
 `sidecars.rs` : format d'après le nom, politique de création selon le réglage, les
