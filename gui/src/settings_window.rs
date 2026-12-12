@@ -1286,10 +1286,8 @@ impl SettingsWindow {
         let screen = ctx.content_rect().size();
         // Place des marges et du titre de la boîte comprise : elle tient dans la fenêtre.
         let size = vec2(
-            (screen.x * 0.8 - 60.0).min(crate::app::fit_width(
-                screen.x,
-                crate::app::dialog_settings(ctx).margin,
-            )),
+            // La largeur commune des grandes boîtes (12/12/2026).
+            crate::app::large_width(ctx, &crate::app::dialog_settings(ctx)),
             screen.y * 0.8 - 160.0,
         );
         // Au centre exactement, d'après sa taille réelle (même marge de chaque côté que

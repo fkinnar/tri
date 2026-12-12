@@ -1157,7 +1157,13 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   `DIALOG_AIR` (16 points) ; une boîte à largeur libre plus large que la fenêtre y est
   ramenée (`fit_width`). La palette coupe les titres trop longs (en entier au survol), les
   réglages resserrent la liste des sections et la colonne des noms, la vue des couleurs
-  réduit l'image ; palette, réglages et grandes vues sont centrés exactement.
+  réduit l'image ; palette, réglages et grandes vues sont centrés exactement. Les
+  **grandes boîtes** (aide, réglages, grand histogramme, couleurs) ont une largeur commune,
+  `[gui.dialogs] large_width` (1200 points, `help_width` avant) : dans une fenêtre plus
+  étroite, toutes la même marge. La boîte est tenue à distance des bords d'après sa
+  largeur mesurée, pas par sa zone (qui porte aussi le fond grisé : borné avec elle, il
+  laissait une bande claire autour, retour du 12/12/2026). Grand histogramme avec sa
+  photo : la photo prend au plus un tiers de la largeur.
 - **Croix de fermeture** (24/10/2026, issue n° 39) : toutes les boîtes (cadre commun
   `Dialog`) ont la même croix en haut à droite, à la hauteur du titre, libellée
   « Fermer » ; plus de bouton « Fermer » en bas (Annuler reste dans les boîtes à
