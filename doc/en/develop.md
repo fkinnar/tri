@@ -332,6 +332,14 @@ trait), which read the sidecars (`Engine::sidecar`: non-empty darktable history,
 RapidRAW's `.rrdata`); a flat image has no development. A content filter: cleared by
 `f d`, invertible (`f i`).
 
+**Render shown under the filter** (2026-12-12, user feedback): the filter shows its
+developments by itself (its software, the cover if it has several, LibRaw when none is
+checked), and the "Shown render" list says so. It then only offers the camera JPEG, the
+filter's software (the cover if there are several) and the RAW render: other software
+would have nothing to show. A choice made in that list is for that filter only
+(`TriApp::filter_render`): changing the checked software, leaving or inverting the
+filter brings back the folder's usual render.
+
 Under the filter, the thumbnails show the checked software's development, whatever the
 render chosen for the grid (feedback of 2026-10-27): the most recent one when several are
 checked (`DevelopedRule::engine_for`), the LibRaw render when none is; full screen opens on

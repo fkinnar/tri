@@ -1924,6 +1924,10 @@ pub struct TriApp {
     auto_develop_pending: bool,
     /// Rendu des vignettes (#114, `[gui.grid] render`, `f d`).
     grid_render: crate::grid_render::GridRender,
+    /// Rendu choisi pendant le filtre « Développées », pour ce filtre seulement (retour du
+    /// 12/12/2026) : le filtre propose ses logiciels, JPEG et RAW ; changer de filtre ou le
+    /// quitter rend le choix habituel (`grid_render`).
+    filter_render: Option<(tri::develop::DevelopedRule, crate::grid_render::GridRender)>,
     /// Version montrée des photos qui en ont (#647, `[gui.grid] version`, `g v`) : en
     /// grille, et en arrivant sur une photo en plein écran.
     version_choice: tri::versions::Shown,
@@ -3445,6 +3449,7 @@ impl TriApp {
             compare_from_view: false,
             auto_develop_pending: false,
             grid_render: gui.grid.render,
+            filter_render: None,
             version_choice: gui.grid.version,
             version_arrived: None,
             shown_render: (gui.grid.render, None),
@@ -6349,6 +6354,11 @@ impl TriApp {
             // couverture sans aucun logiciel (07/11/2026).
             Action::Render(render) if render.available(&self.developers.engines()) != render => {
                 Some(t!("render-unusable", render = render.name()))
+            }
+            // Sous le filtre « Développées » : un autre logiciel ne montrerait rien, la
+            // couverture d'un seul logiciel n'a pas de sens (12/12/2026).
+            Action::Render(render) if !self.render_choices().contains(&render) => {
+                Some(t!("render-filtered", render = render.name()))
             }
             // Développer / redévelopper dans un logiciel : grisé s'il n'est pas là, ou si
             // l'image affichée n'y a pas été développée (retour du 05/12/2026 : l'erreur
@@ -16440,7 +16450,7 @@ impl TriApp {
     /// à l'autre puis désinstallé, ou désactivé dans les réglages, n'est plus proposé.
     fn fit_grid_render(&mut self) {
         let render = self.grid_render.available(&self.developers.engines());
-        self.set_grid_render(render);
+        self.store_grid_render(render);
     }
 
     /// Photos jugées floues d'après les scores connus.
@@ -17717,7 +17727,7 @@ impl TriApp {
                 }
                 // Le rendu affiché suivant, pour tout le dossier, grille et plein écran
                 // (décidé le 06/11/2026) ; zoomé, on reste au même endroit.
-                let next = self.grid_render.next(&self.developers.engines());
+                let next = self.step_render(true);
                 self.change_render(next);
             }
             Action::Compare => self.start_compare(),
@@ -18620,7 +18630,7 @@ impl TriApp {
             }
             Action::ShownVersion(choice) => self.set_version_choice(choice),
             Action::GridRenderNext => {
-                let prev = self.grid_render.prev(&self.developers.engines());
+                let prev = self.step_render(false);
                 self.change_render(prev);
             }
             Action::Render(render) => {
@@ -24642,7 +24652,14 @@ impl TriApp {
             self.grid_levels.insert(file.path.clone(), level);
             return level;
         }
-        let level = match self.developed_rule().filter(|_| !self.filter_inverted) {
+        // Sous le filtre, le JPEG boîtier, le rendu RAW ou un logiciel choisi dans la liste
+        // (12/12/2026) : ce rendu-là ; sinon le filtre décide.
+        let chosen = !matches!(self.shown_render(), crate::grid_render::GridRender::Cover)
+            && self
+                .filter_render
+                .as_ref()
+                .is_some_and(|(_, r)| *r == self.shown_render());
+        let level = match self.render_filter().filter(|_| !chosen) {
             // Filtre « développées » : le plus récent des logiciels cochés, sinon LibRaw.
             Some(rule) if file.kind == MediaKind::Raw => rule
                 .engine_for(&file.path, &engines)
@@ -24775,9 +24792,15 @@ impl TriApp {
     /// grille garde son choix.
     fn shown_render(&self) -> crate::grid_render::GridRender {
         use crate::grid_render::GridRender;
-        let Some(rule) = self.developed_rule().filter(|_| !self.filter_inverted) else {
+        let Some(rule) = self.render_filter() else {
             return self.grid_render;
         };
+        if let Some((chosen_for, render)) = &self.filter_render
+            && *chosen_for == rule
+            && self.render_choices().contains(render)
+        {
+            return *render;
+        }
         match rule.wanted(&self.developers.engines())[..] {
             [] if rule.engines.is_empty() => GridRender::LibRaw,
             [e] => GridRender::Engine(e),
@@ -24785,12 +24808,75 @@ impl TriApp {
         }
     }
 
-    /// Change le rendu des vignettes (barre des filtres, `f d`).
+    /// Oublie le rendu choisi sous un filtre « Développées » qui n'est plus celui en cours
+    /// (autres logiciels cochés, filtre quitté ou inversé) : revenir au même filtre repart
+    /// de son rendu à lui.
+    fn forget_filter_render(&mut self) {
+        if self
+            .filter_render
+            .as_ref()
+            .is_some_and(|(rule, _)| self.render_filter().as_ref() != Some(rule))
+        {
+            self.filter_render = None;
+            self.grid_levels.clear();
+        }
+    }
+
+    /// Le filtre « Développées » qui décide du rendu (pas inversé), s'il y en a un.
+    fn render_filter(&self) -> Option<tri::develop::DevelopedRule> {
+        self.developed_rule().filter(|_| !self.filter_inverted)
+    }
+
+    /// Rendus proposés (liste du panneau, `f d`) : sous le filtre « Développées », le JPEG
+    /// boîtier, ses logiciels (la couverture s'il y en a plusieurs) et le rendu RAW — un
+    /// autre logiciel ne montrerait rien (retour du 12/12/2026) ; sinon tous.
+    fn render_choices(&self) -> Vec<crate::grid_render::GridRender> {
+        use crate::grid_render::GridRender;
+        let engines = self.developers.engines();
+        let Some(rule) = self.render_filter() else {
+            return GridRender::choices(&engines);
+        };
+        let wanted = rule.wanted(&engines);
+        let mut list = vec![GridRender::Embedded];
+        if wanted.len() > 1 {
+            list.push(GridRender::Cover);
+        }
+        list.extend(wanted.into_iter().map(GridRender::Engine));
+        list.push(GridRender::LibRaw);
+        list
+    }
+
+    /// Le rendu proposé après (`forward` : `f d`) ou avant (`Maj+R`) celui affiché, en
+    /// boucle.
+    fn step_render(&self, forward: bool) -> crate::grid_render::GridRender {
+        self.shown_render().step(&self.render_choices(), forward)
+    }
+
+    /// Change le rendu affiché (panneau, `f d`, source du plein écran) : sous le filtre
+    /// « Développées », pour ce filtre seulement ; sinon le rendu du dossier.
     fn set_grid_render(&mut self, render: crate::grid_render::GridRender) {
+        if let Some(rule) = self.render_filter() {
+            if render == self.shown_render() {
+                return;
+            }
+            self.filter_render = Some((rule, render));
+            self.render_changed();
+            return;
+        }
+        self.store_grid_render(render);
+    }
+
+    /// Change le rendu du dossier, `grid_render` (hors filtre).
+    fn store_grid_render(&mut self, render: crate::grid_render::GridRender) {
         if render == self.grid_render {
             return;
         }
         self.grid_render = render;
+        self.render_changed();
+    }
+
+    /// Ce qui suit un changement du rendu affiché.
+    fn render_changed(&mut self) {
         // Un seul « rendu affiché », grille et plein écran (décidé le 06/11/2026) : le
         // choix d'un logiciel par photo cède la place au choix du dossier.
         self.develop_choice.clear();
@@ -33363,6 +33449,7 @@ impl eframe::App for TriApp {
             self.mouse_active = true;
         }
         steps.mark("fonds");
+        self.forget_filter_render();
         self.handle_keys(&ctx);
         // Les couleurs sur l'image (`<leader> c v`) ne survivent pas à la sortie du plein
         // écran (retour du 06/12/2026 : Entrée, `c v`, Échap, Entrée remontrait les
@@ -37197,8 +37284,11 @@ mod tests {
         assert!(h.state().files.is_empty());
         h.state_mut().metadata_panel = true;
         h.run_steps(3);
+        // (« Darktable » est aussi le rendu affiché, dans sa liste : seules les cases.)
+        use egui_kittest::kittest::NodeT;
         assert!(
-            h.query_by_label("Darktable").is_none(),
+            !h.query_all_by_role(egui::accesskit::Role::CheckBox)
+                .any(|n| n.accesskit_node().label().as_deref() == Some("Darktable")),
             "pas de seconde case pour le seul logiciel"
         );
         // Deux logiciels : une case par logiciel.
@@ -37402,6 +37492,37 @@ mod tests {
         // Un logiciel choisi pour la grille cède aussi au filtre.
         app.grid_render = GridRender::Engine(Engine::Darktable);
         assert_eq!(level(app), Level::Developed(Engine::RapidRaw));
+        // La liste ne propose que ce que le filtre permet : pas darktable, pas de
+        // couverture pour un seul logiciel (retour du 12/12/2026).
+        assert_eq!(
+            app.render_choices(),
+            [
+                GridRender::Embedded,
+                GridRender::Engine(Engine::RapidRaw),
+                GridRender::LibRaw
+            ]
+        );
+        assert!(
+            app.action_unusable(Action::Render(GridRender::Engine(Engine::Darktable)))
+                .is_some()
+        );
+        // Le JPEG boîtier choisi sous le filtre est montré, pour ce filtre seulement.
+        let rule = app.render_filter().unwrap();
+        app.filter_render = Some((rule, GridRender::Embedded));
+        assert_eq!(app.shown_render(), GridRender::Embedded);
+        assert_eq!(level(app), Level::Thumbnail);
+        app.developed_checked = Some(vec![Engine::Darktable, Engine::RapidRaw]);
+        assert_eq!(
+            app.shown_render(),
+            GridRender::Cover,
+            "autre filtre : le sien"
+        );
+        assert!(app.render_choices().contains(&GridRender::Cover));
+        app.forget_filter_render();
+        assert!(app.filter_render.is_none(), "oublié");
+        app.developed_checked = Some(vec![Engine::RapidRaw]);
+        assert_eq!(level(app), Level::Developed(Engine::RapidRaw));
+        app.filter_render = None;
         // Aucun coché : LibRaw.
         app.developed_checked = Some(Vec::new());
         assert_eq!(level(app), Level::Standard);
@@ -37423,6 +37544,15 @@ mod tests {
             "DT + RR"
         );
         assert_eq!(developed_short(&rule(&[])), "LibRaw");
+        // Choisi dans la liste sous le filtre : le rendu du dossier ne change pas.
+        let app = h.state_mut();
+        app.filter_inverted = false;
+        app.developed_checked = Some(vec![Engine::RapidRaw]);
+        app.set_grid_render(GridRender::Embedded);
+        assert_eq!(app.shown_render(), GridRender::Embedded);
+        assert_eq!(app.grid_render, GridRender::Engine(Engine::Darktable));
+        app.developed_on = false;
+        assert_eq!(app.shown_render(), GridRender::Engine(Engine::Darktable));
     }
 
     #[test]

@@ -344,6 +344,14 @@ retenu allumé). Moteur : `develop::DevelopedRule` (logiciels cochés) et
 historique darktable non vide, `.rrdata` de RapidRAW) ; une image plate n'a pas de
 développement. Filtre sur le contenu : effacé par `f d`, inversible (`f i`).
 
+**Rendu affiché sous le filtre** (12/12/2026, retour de l'utilisateur) : le filtre montre
+d'office ses développements (son logiciel, la couverture s'il en a plusieurs, LibRaw
+sans aucun coché), et la liste « Rendu affiché » le montre. Elle ne propose alors que le
+JPEG boîtier, les logiciels du filtre (la couverture s'ils sont plusieurs) et le rendu
+RAW : un autre logiciel n'aurait rien à montrer. Le choix fait dans cette liste vaut
+pour ce filtre seulement (`TriApp::filter_render`) : changer les logiciels cochés, quitter
+ou inverser le filtre rend le rendu habituel du dossier.
+
 Sous le filtre, les vignettes montrent le développement des logiciels cochés, quel que
 soit le rendu choisi pour la grille (retours du 27/10/2026) : le plus récent s'ils sont
 plusieurs (`DevelopedRule::engine_for`), le rendu LibRaw si aucun n'est coché ; le plein
