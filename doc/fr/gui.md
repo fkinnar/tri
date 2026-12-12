@@ -1152,6 +1152,12 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   dossier existant (copier / déplacer, racine du déchargement, réglages), Tab complète
   comme un terminal : un seul dossier possible, il est pris ; sinon le début commun, et
   la liste des dossiers sous le champ.
+- **Jamais plus large que la fenêtre** (12/12/2026, fenêtres en tuiles sous Omarchy) :
+  toute boîte (cadre commun `Dialog`, et l'aide) garde la même marge de chaque côté,
+  `DIALOG_AIR` (16 points) ; une boîte à largeur libre plus large que la fenêtre y est
+  ramenée (`fit_width`). La palette coupe les titres trop longs (en entier au survol), les
+  réglages resserrent la liste des sections et la colonne des noms, la vue des couleurs
+  réduit l'image ; palette, réglages et grandes vues sont centrés exactement.
 - **Croix de fermeture** (24/10/2026, issue n° 39) : toutes les boîtes (cadre commun
   `Dialog`) ont la même croix en haut à droite, à la hauteur du titre, libellée
   « Fermer » ; plus de bouton « Fermer » en bas (Annuler reste dans les boîtes à

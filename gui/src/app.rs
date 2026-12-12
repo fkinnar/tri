@@ -26002,7 +26002,20 @@ impl TriApp {
             .as_ref()
             .map(|f| image_title(&f.path))
             .unwrap_or_default();
-        let side = self.gui.palette_view.side.max(120.0);
+        // L'image et la colonne de droite (0,6 de l'image) tiennent dans la fenêtre, avec
+        // la marge commune des boîtes (retour du 12/12/2026), et l'image en hauteur aussi.
+        let window = ctx.content_rect();
+        // Entre l'image et la colonne : l'espace posé et l'écart des éléments, deux fois.
+        let fit =
+            fit_width(window.width(), self.gui.dialogs.margin) - 2.0 * self.gui.dialogs.spacing;
+        let side = self
+            .gui
+            .palette_view
+            .side
+            .min((fit - 16.0) / 1.6)
+            .min(fit - 16.0 - PALETTE_VIEW_COLUMN)
+            .min(window.height() - 2.0 * (DIALOG_AIR + self.gui.dialogs.margin) - 80.0)
+            .max(120.0);
         let mut k = self.palette_view_k;
         let mut auto = self.palette_view_auto;
         let mut grey = self.palette_view_grey;
@@ -26051,8 +26064,7 @@ impl TriApp {
                 .collect(),
             _ => Vec::new(),
         };
-        let at = ctx.content_rect().center() - vec2(side, side * 0.6);
-        let modal = modal_at("palette_view", at)
+        let modal = modal_at("palette_view", CENTRED)
             .title(name)
             .free_width()
             .show(ctx, |ui| {
@@ -26095,7 +26107,7 @@ impl TriApp {
                     });
                     ui.add_space(16.0);
                     ui.vertical(|ui| {
-                        ui.set_width(side * 0.6);
+                        ui.set_width((side * 0.6).max(PALETTE_VIEW_COLUMN));
                         // Les réglages à droite de l'image, au-dessus de la palette (retour
                         // du 23/11/2026 : dessous, la boîte était déséquilibrée).
                         // Le cran : 0 l'image, 1 la moyenne, n couleurs ; en « Auto », le
@@ -26639,8 +26651,9 @@ impl TriApp {
         let (mut scale, mut channel) = (false, None);
         // Comme les autres boîtes (titre, déplaçable : retour du 17/10/2026), ouverte au
         // centre et à sa propre largeur.
-        let at = ctx.content_rect().center() - size / 2.0 - vec2(20.0, 40.0);
-        let dialog = modal_at("histogram_dialog", at).title(name).free_width();
+        let dialog = modal_at("histogram_dialog", CENTRED)
+            .title(name)
+            .free_width();
         let (mut toggle_photo, mut toggle_camera, mut toggle_after) = (false, false, false);
         let modal = dialog.show(ctx, |ui| {
             // Photo d'analyse à droite de l'histogramme, à sa hauteur (retour du
@@ -32166,15 +32179,20 @@ impl TriApp {
             .gui
             .dialogs
             .palette_width
-            .min(ctx.content_rect().width() * 0.9);
+            .min(ctx.content_rect().width() * 0.9)
+            .min(fit_width(
+                ctx.content_rect().width(),
+                self.gui.dialogs.margin,
+            ));
         let accent = crate::marks::accent_mark(ctx);
         let mut clicked = None;
         let mut query = state.query.clone();
         // Le cadre commun des boîtes (retour du 06/11/2026 : couleurs, marges et espacements
         // comme les autres), en haut, au centre.
         let screen = ctx.content_rect();
+        // Centrée : sa largeur, marges du cadre comprises.
         let at = egui::pos2(
-            screen.center().x - width / 2.0,
+            screen.center().x - width / 2.0 - self.gui.dialogs.margin,
             screen.top() + screen.height() * 0.12,
         );
         let shown = modal_at("palette", at)
@@ -32555,7 +32573,11 @@ impl TriApp {
             .gui
             .dialogs
             .help_width
-            .min(ctx.content_rect().width() * 0.9);
+            .min(ctx.content_rect().width() * 0.9)
+            .min(fit_width(
+                ctx.content_rect().width(),
+                self.gui.dialogs.margin,
+            ));
         // Deux colonnes, comme les réglages (15/11/2026) : les thèmes à gauche, leurs lignes
         // à droite.
         let topics_width = self.gui.dialogs.help_topics_width.min(width * 0.4);
@@ -32575,6 +32597,7 @@ impl TriApp {
             // Au centre, mais déplaçable (#251 : ancrée, elle ne bougeait pas).
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
+            .constrain_to(ctx.content_rect().shrink(DIALOG_AIR))
             .show(ctx, |ui| {
                 // Le contenu à cette largeur : la zone défilante (qui ne rétrécit pas) prenait
                 // sinon toute la place disponible, au-delà de la barre de titre.
@@ -35045,6 +35068,21 @@ pub(crate) fn modal_at(id: &str, at: egui::Pos2) -> Dialog {
     }
 }
 
+/// Largeur la plus grande du contenu d'une boîte dans une fenêtre de `window` points, sa
+/// marge intérieure étant `margin` : la boîte, marges comprises, garde un peu d'air de
+/// chaque côté.
+pub(crate) fn fit_width(window: f32, margin: f32) -> f32 {
+    // Le trait du cadre (un point de chaque côté) compris.
+    (window - 2.0 * (margin + 1.0) - 2.0 * DIALOG_AIR).max(DIALOG_AIR * 6.0)
+}
+
+/// Largeur minimale de la colonne de droite de la grande vue des couleurs (réglages,
+/// palette ; points) : la place de sa ligne la plus large.
+const PALETTE_VIEW_COLUMN: f32 = 300.0;
+
+/// Air laissé entre une boîte et chaque bord de la fenêtre (points), le même partout.
+pub(crate) const DIALOG_AIR: f32 = 16.0;
+
 /// Position « au centre de la fenêtre » à passer à [`modal_at`] : la boîte s'y place
 /// d'après sa taille réelle (retour du 10/11/2026 : un décalage fixe depuis le centre la
 /// plaçait de travers selon sa largeur).
@@ -35179,6 +35217,13 @@ impl Dialog {
             .unwrap_or_default();
         let pos_id = self.id.with("position");
         let size_id = self.id.with("size");
+        // Largeur de la boîte à l'image précédente : une boîte à largeur libre plus large
+        // que la fenêtre y est ramenée (pas avant : bornée d'office, une boîte qui remplit
+        // la place disponible s'étirait jusqu'aux bords).
+        let width_id = self.id.with("width");
+        let too_wide = ctx
+            .data(|data| data.get_temp::<f32>(width_id))
+            .is_some_and(|w| w > ctx.content_rect().width() - 2.0 * DIALOG_AIR + 0.5);
         // Taille mesurée, images de centrage déjà faites, dernière passe affichée : une
         // boîte rouverte (même identifiant, `CENTRED`) repart de zéro.
         let pass = ctx.cumulative_pass_nr();
@@ -35200,7 +35245,8 @@ impl Dialog {
             .order(egui::Order::Foreground)
             .interactable(true)
             .fixed_pos(pos)
-            .constrain(true);
+            // La même marge de chaque côté, pour toutes les boîtes (retour du 12/12/2026).
+            .constrain_to(ctx.content_rect().shrink(DIALOG_AIR));
         let frame = egui::Frame::popup(&ctx.global_style()).inner_margin(d.margin);
         let mut moved = egui::Vec2::ZERO;
         let mut closed = false;
@@ -35236,12 +35282,17 @@ impl Dialog {
                         let spacing = ui.spacing_mut();
                         spacing.item_spacing = vec2(d.spacing, d.spacing);
                         spacing.button_padding = vec2(d.button_padding, d.button_padding / 2.0);
+                        // Jamais plus large que la fenêtre (retour du 12/12/2026 : fenêtre
+                        // en tuile sous Omarchy, la palette en débordait).
+                        let fit = fit_width(ctx.content_rect().width(), d.margin);
                         if let Some(w) = self.width {
-                            ui.set_min_width(w);
-                            ui.set_max_width(w);
+                            ui.set_min_width(w.min(fit));
+                            ui.set_max_width(w.min(fit));
                         } else if !self.free_width {
-                            ui.set_min_width(d.min_width);
-                            ui.set_max_width(d.max_width.max(d.min_width));
+                            ui.set_min_width(d.min_width.min(fit));
+                            ui.set_max_width(d.max_width.max(d.min_width).min(fit));
+                        } else if too_wide {
+                            ui.set_max_width(fit);
                         }
                         if let Some(title) = &self.title {
                             let color = Color32::from(d.title_color);
@@ -35319,6 +35370,8 @@ impl Dialog {
         // immobile : un contenu qui arrive ensuite (inventaire, taille mesurée en fond) ne
         // la fait pas glisser sous le pointeur (CI Ubuntu du 10/11/2026 : un clic manquait
         // « Décharger », la boîte venait de bouger).
+        let width = response.response.rect.width();
+        ctx.data_mut(|data| data.insert_temp(width_id, width));
         if self.centred {
             let (size, frames) = match centring {
                 Some((size, n, _)) if n >= d.centring_frames => (size, n),
@@ -35591,20 +35644,25 @@ fn palette_row(
         .inner_margin(vec2(8.0, 4.0))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            // Les touches à droite d'abord, puis le titre dans la place qui reste, coupé
+            // s'il est trop long (en entier au survol) : une ligne n'élargit jamais la
+            // palette au-delà de la fenêtre (retour du 12/12/2026).
             ui.horizontal(|ui| {
-                let tag = match hit.item {
-                    crate::palette::Item::Action(_) => t!("palette-action"),
-                    crate::palette::Item::Setting(..) => t!("palette-setting"),
-                    crate::palette::Item::Control(_) => t!("palette-control"),
-                };
-                ui.label(egui::RichText::new(tag).small().weak());
-                ui.label(&hit.title);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if !hit.keys.is_empty() {
                         let font = egui::TextStyle::Body.resolve(ui.style());
                         let weak = ui.visuals().weak_text_color();
                         ui.label(keys_job(&hit.keys, font, accent, weak));
                     }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        let tag = match hit.item {
+                            crate::palette::Item::Action(_) => t!("palette-action"),
+                            crate::palette::Item::Setting(..) => t!("palette-setting"),
+                            crate::palette::Item::Control(_) => t!("palette-control"),
+                        };
+                        ui.label(egui::RichText::new(tag).small().weak());
+                        ui.add(egui::Label::new(&hit.title).truncate());
+                    });
                 });
             });
             if !hit.detail.is_empty() {
@@ -36867,6 +36925,60 @@ mod tests {
                 crate::cheatsheet::Place::Grid
             ]
         );
+    }
+
+    /// Rectangle de la boîte affichée : la plus grande des zones au premier plan ou des
+    /// fenêtres (l'aide).
+    fn dialog_rects(h: &Harness<'_, TriApp>) -> Vec<egui::Rect> {
+        h.ctx.memory(|m| {
+            m.areas()
+                .visible_layer_ids()
+                .into_iter()
+                .filter(|l| matches!(l.order, egui::Order::Foreground | egui::Order::Middle))
+                .filter_map(|l| m.area_rect(l.id))
+                .max_by(|a, b| a.area().total_cmp(&b.area()))
+                .into_iter()
+                .collect()
+        })
+    }
+
+    #[test]
+    fn dialogs_keep_the_same_margin_on_both_sides_in_a_narrow_window() {
+        // 12/12/2026 : fenêtre en tuile sous Omarchy, la palette, les réglages et les
+        // grandes vues débordaient ou touchaient les bords.
+        let (mut h, _dir) = harness();
+        h.set_size(vec2(620.0, 700.0));
+        h.run_steps(3);
+        let window = h.ctx.content_rect();
+        let check = |h: &mut Harness<'static, TriApp>, what: &str| {
+            h.run_steps(4);
+            let rects = dialog_rects(h);
+            assert!(!rects.is_empty(), "{what} : une boîte");
+            for r in rects {
+                let (left, right) = (r.left() - window.left(), window.right() - r.right());
+                assert!(
+                    left >= DIALOG_AIR - 0.5 && right >= DIALOG_AIR - 0.5,
+                    "{what} : {r:?} trop près des bords de {window:?}"
+                );
+                assert!(
+                    (left - right).abs() < 2.0,
+                    "{what} : {left} à gauche, {right} à droite"
+                );
+            }
+            press(h, Key::Escape, Modifiers::NONE);
+            h.run_steps(3);
+        };
+        press(&mut h, Key::P, CMD | Modifiers::SHIFT);
+        type_text(&mut h, "coll");
+        check(&mut h, "palette");
+        act(&mut h, Action::Settings);
+        check(&mut h, "réglages");
+        act(&mut h, Action::HistogramLarge);
+        check(&mut h, "grand histogramme");
+        act(&mut h, Action::PaletteView);
+        check(&mut h, "couleurs");
+        act(&mut h, Action::Help);
+        check(&mut h, "aide");
     }
 
     #[test]

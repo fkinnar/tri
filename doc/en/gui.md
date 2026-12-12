@@ -1082,6 +1082,12 @@ system one ("cold" measurements, experiments).
   folder (copy / move, offload root, settings), Tab completes like a terminal: a single
   possible folder is taken; otherwise the common prefix, and the list of folders under
   the field.
+- **Never wider than the window** (2026-12-12, tiled windows under Omarchy): every
+  dialog (common `Dialog` frame, and the help) keeps the same margin on each side,
+  `DIALOG_AIR` (16 points); a free-width dialog wider than the window is brought back
+  inside (`fit_width`). The palette cuts titles that are too long (in full on hover), the
+  settings narrow the section list and the name column, the colours view shrinks the
+  image; palette, settings and the large views are exactly centred.
 - **Close cross** (2026-10-24, issue #39): every dialog (common `Dialog` frame) has the
   same cross at the top right, at the title's height, labelled "Close"; no more "Close"
   button at the bottom (Cancel stays in dialogs to confirm). Without a cross
