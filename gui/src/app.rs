@@ -40585,6 +40585,29 @@ mod tests {
     }
 
     #[test]
+    fn the_large_colours_take_their_letters_alone_and_after_c_elsewhere() {
+        // Retour du 12/12/2026 : comme le grand histogramme, des touches seules dans la
+        // boîte (g : N&B, m : masses…) ; ailleurs, `c g`, `c m`.
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        let grey = |h: &Harness<'_, TriApp>| h.state().palette_view_grey;
+        let before = grey(&h);
+        press(&mut h, Key::G, Modifiers::NONE);
+        h.run_steps(3);
+        assert_eq!(grey(&h), before, "g seul hors de la boîte : pas le N&B");
+        press(&mut h, Key::C, Modifiers::NONE);
+        press(&mut h, Key::G, Modifiers::NONE);
+        h.run_steps(2);
+        assert_ne!(grey(&h), before, "c g partout");
+        assert!(h.state().palette_view, "c g ouvre la boîte");
+        assert_eq!(h.state().effective_focus(), crate::actions::Scope::Colours);
+        let now = grey(&h);
+        press(&mut h, Key::G, Modifiers::NONE);
+        h.run_steps(2);
+        assert_ne!(grey(&h), now, "g seul dans la boîte");
+    }
+
+    #[test]
     fn the_large_palette_shows_the_image_in_k_colours() {
         // #492 (23/11/2026) : la palette en grand, l'image en 0 à `max` couleurs ; Échap la
         // ferme.
@@ -40778,29 +40801,6 @@ mod tests {
         h.get_by_label(&t!("cancel")).click();
         h.run_steps(3);
         assert!(h.state().palette_view, "rouverte");
-    }
-
-    #[test]
-    fn the_large_colours_take_their_letters_alone_and_after_c_elsewhere() {
-        // Retour du 12/12/2026 : comme le grand histogramme, des touches seules dans la
-        // boîte (g : N&B, m : masses…) ; ailleurs, `c g`, `c m`.
-        let (mut h, _dir) = harness();
-        h.run_steps(3);
-        let grey = |h: &Harness<'_, TriApp>| h.state().palette_view_grey;
-        let before = grey(&h);
-        press(&mut h, Key::G, Modifiers::NONE);
-        h.run_steps(3);
-        assert_eq!(grey(&h), before, "g seul hors de la boîte : pas le N&B");
-        press(&mut h, Key::C, Modifiers::NONE);
-        press(&mut h, Key::G, Modifiers::NONE);
-        h.run_steps(2);
-        assert_ne!(grey(&h), before, "c g partout");
-        assert!(h.state().palette_view, "c g ouvre la boîte");
-        assert_eq!(h.state().effective_focus(), crate::actions::Scope::Colours);
-        let now = grey(&h);
-        press(&mut h, Key::G, Modifiers::NONE);
-        h.run_steps(2);
-        assert_ne!(grey(&h), now, "g seul dans la boîte");
     }
 
     #[test]
