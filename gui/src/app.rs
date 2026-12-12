@@ -14441,7 +14441,9 @@ impl TriApp {
         if self.order.key.by_notes() {
             self.apply_sort();
             self.refilter(Reveal::Minimal);
-        } else if !self.notes_rule.is_empty() {
+        } else if !self.notes_rule.is_empty() || self.conflicts_only {
+            // Filtre « en conflit » : une photo dont on vient de trancher le désaccord en
+            // sort (retour du 12/12/2026 : elle restait dans la grille).
             self.refilter(Reveal::Minimal);
         }
     }
@@ -56901,6 +56903,32 @@ mod tests {
             "propagée au sidecar"
         );
         assert!(h.state().folder.notes.conflicts().is_empty());
+    }
+
+    #[test]
+    fn a_settled_conflict_leaves_the_conflict_filter() {
+        // Retour du 12/12/2026 : filtre « en conflit », désaccord tranché, l'image restait
+        // dans la grille.
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        let image = h.state().files[0].path.clone();
+        let mut four = tri::xmp::Notes::default();
+        four.set_stars(4);
+        tri::embedded::write(&image, &four).unwrap();
+        let mut two = tri::xmp::Notes::default();
+        two.set_stars(2);
+        tri::xmp::write(&image, &two, tri::xmp::Convention::Darktable).unwrap();
+        h.state_mut().folder.notes.reload();
+        h.run_steps(2);
+        act(&mut h, Action::FilterConflicts);
+        assert_eq!(h.state().files.len(), 1, "l'image en conflit seule");
+        h.state_mut().conflict_dialog = Some(ConflictDialog::new(image.clone(), CENTRED));
+        h.run_steps(3);
+        h.get_by_label(&t!("conflict-apply")).click();
+        h.run_steps(3);
+        assert!(h.state().folder.notes.conflict(&image).is_none(), "tranché");
+        assert!(h.state().conflicts_only, "le filtre reste");
+        assert!(h.state().files.is_empty(), "l'image tranchée en sort");
     }
 
     #[test]
