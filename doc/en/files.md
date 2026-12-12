@@ -165,8 +165,8 @@ which only one image leaves) is **copied**, never moved: both images keep their 
   `[files] carry_cache`), `--no-cache` on the command line. A moved folder keeps its
   "Bring the cache" checkbox (its whole storage follows).
 - Interface: `y` (copy, vim's *yank*) and `Ctrl+X` (move, "cut"; `x` deletes, as in vim),
-  on the selection, and right-click buttons; dialog with a field (Tab completes, up / down
-  arrows: recent ones, missing folder created if only one level is missing), copy / move
+  on the selection, and right-click buttons; dialog with a field (Tab completes; recent
+  destinations in the field's list, up / down arrows to choose, like the suggested folders; missing folder created if only one level is missing), copy / move
   toggle, progress during the copy (in a thread: the window stays alive). "Continue in
   the background" (2026-10-25, issue #72) closes the dialog: the copy goes on, its
   progress is in the status bar (a click reopens the dialog), the end is announced there

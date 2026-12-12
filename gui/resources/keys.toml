@@ -91,6 +91,9 @@ loupe = "none"
 "core.adjust.copy" = []
 "core.adjust.paste" = []
 "core.app.settings" = ["Cmd+,"]
+# Open a folder by typing its path (folders suggested as you type, Tab completes), as
+# Open in every application; ":o" in the command palette, like vim.
+"core.app.open_folder" = ["Cmd+o"]
 # Which action for a shortcut? The settings open on the shortcuts, listening to the key or
 # sequence typed, without running it. "g k" like "go keys".
 "core.app.which_key" = ["g k"]

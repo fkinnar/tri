@@ -249,7 +249,7 @@ enum Stage {
         history: Option<History>,
         root: String,
         /// Champ de la racine (complétion par Tab).
-        root_field: crate::path_field::PathField,
+        root_field: Box<crate::path_field::PathField>,
         folder: String,
         error: Option<String>,
         /// Place libre dans la destination : (destination, octets), relue quand elle

@@ -677,6 +677,9 @@ pub enum Action {
     HelpHere,
     /// Palette de commandes : chercher une action ou un réglage et le lancer.
     Palette,
+    /// Ouvrir un dossier en tapant son chemin (`Cmd+O`, `:o` ; idée du 12/12/2026 :
+    /// ouvrir un dossier sans le panneau, tout au clavier).
+    OpenFolder,
     /// Fenêtre de réglages.
     Settings,
     /// Quelle action pour ce raccourci ? Les réglages s'ouvrent sur les raccourcis, à
@@ -707,7 +710,7 @@ pub enum Action {
 
 impl Action {
     /// Toutes les actions, pour les listes (aide, fichier de raccourcis).
-    pub const ALL: [Action; 341] = [
+    pub const ALL: [Action; 342] = [
         Action::NavPrev,
         Action::NavNext,
         Action::NavUp,
@@ -1059,6 +1062,7 @@ impl Action {
         Action::ReviewDevelopments,
         Action::FileActionsAllow,
         Action::Palette,
+        Action::OpenFolder,
         Action::Settings,
         Action::WhichKey,
         Action::CheckUpdate,
@@ -1361,8 +1365,8 @@ impl Action {
             SelectToggle | SelectVisual | SelectAll | SelectClear | Compare | OffloadCut => {
                 Group::Selection
             }
-            Help | HelpHere | Palette | Settings | WhichKey | CheckUpdate | ReportIssue | Log
-            | Quit => Group::App,
+            Help | HelpHere | Palette | OpenFolder | Settings | WhichKey | CheckUpdate
+            | ReportIssue | Log | Quit => Group::App,
         }
     }
 
@@ -1806,6 +1810,7 @@ impl Action {
             Action::ReviewDevelopments => "core.view.review_developments",
             Action::FileActionsAllow => "core.file.allow_actions",
             Action::Palette => "core.app.palette",
+            Action::OpenFolder => "core.app.open_folder",
             Action::Settings => "core.app.settings",
             Action::WhichKey => "core.app.which_key",
             Action::CheckUpdate => "core.app.check_update",
@@ -3820,7 +3825,9 @@ mod tests {
             "Cmd+Q reste au système"
         );
         assert_eq!(km.action(Key::Q, Modifiers::MAC_CMD), None);
-        assert_eq!(km.action(Key::O, Modifiers::CTRL), None, "Ctrl+O : libre");
+        // Ctrl+G : libre partout (Ctrl+O, libre jusqu'au 12/12/2026, est devenu « Ouvrir un
+        // dossier » sous Linux et Windows).
+        assert_eq!(km.action(Key::G, Modifiers::CTRL), None, "Ctrl+G : libre");
         assert_eq!(km.action(Key::L, Modifiers::ALT), None);
         assert_eq!(Chord::from_event(Key::ArrowLeft, Modifiers::ALT), None);
         // Cmd+Z : annuler sur macOS, rien ailleurs (retour du 20/11/2026 : les raccourcis

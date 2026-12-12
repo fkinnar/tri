@@ -875,6 +875,12 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   fenêtre de réglages, `folder` des préréglages d'export compris) a un bouton qui ouvre
   la fenêtre de choix de dossier du système (`rfd`), au chemin tapé ou à son plus proche
   parent existant, sinon au dossier personnel ; la complétion par Tab reste.
+  **Liste sous le champ** (12/12/2026, retour de l'utilisateur : un seul contrôle pour
+  tous les champs de chemin) : tant que le champ a le clavier, les dossiers qui commencent
+  comme le texte sont proposés pendant la frappe (le nom seul, le chemin au survol ; chaque
+  dossier lu une fois, pas à chaque touche), ou les destinations récentes de « Copier /
+  déplacer vers… » tant que rien n'est tapé. Flèches haut / bas : choisir une ligne, le
+  texte la suit (au-dessus de la première, le texte d'avant revient) ; un clic aussi.
 - **Place du cache et vidage** (10/11/2026, issue n° 128, `gui/src/cache_panel.rs`) : en
   tête de la section « Cache » de la fenêtre de réglages, la place de chaque famille de
   niveaux (vignettes, aperçus boîtier, aperçus RAW, 1:1, développés, analyses) et le
@@ -1838,8 +1844,18 @@ l'aide : toutes les langues, fautes de frappe, mots-clés ; à égalité, une ac
 réglage, puis le titre le plus court). Flèches haut / bas, Tab, Ctrl+N / Ctrl+P changent
 de ligne ; **Entrée lance** l'action, ou ouvre la fenêtre de réglages filtrée sur le
 réglage (`section.clé`) ; un clic aussi ; Échap ferme. Comme dans vim, `q` (ou `quit`) tapé
-tel quel ne propose que « Quitter » : `:q` quitte (05/12/2026, `palette::ex_command`) ;
-pas de `:w`, `:wq` ni `:q!`, tout étant enregistré au fil de l'eau. Chaque action montre ses touches :
+tel quel ne propose que « Quitter » : `:q` quitte (05/12/2026, `palette::ex_command`),
+`o` (ou `open`) ouvre un dossier (`:o`, 12/12/2026) ; pas de `:w`, `:wq` ni `:q!`, tout étant enregistré au fil de l'eau.
+
+**Ouvrir un dossier** (`core.app.open_folder`, Cmd+O / Ctrl+O, `:o` ; 12/12/2026, idée de
+l'utilisateur sous Omarchy : ouvrir un dossier tout au clavier, panneau masqué ou non) :
+une boîte avec le champ de chemin, prérempli du dossier ouvert. Les sous-dossiers qui
+commencent comme le texte tapé sont proposés pendant la frappe (le nom seul, le chemin au
+survol, un clic en prend un ; chaque dossier lu une fois, pas à chaque touche :
+`PathField`, le même contrôle que tous les champs de chemin), flèches haut / bas pour choisir, Tab complète, « Parcourir… » ouvre la fenêtre du système, Entrée
+ouvre. Pas un dossier : la boîte le dit et reste ouverte. Le dossier s'ouvre dans la
+grille, montré dans l'arborescence, comme un dossier trouvé par la recherche
+(`open_dialog.rs`). Chaque action montre ses touches :
 on apprend les raccourcis en passant, et les actions sans raccourci deviennent
 accessibles au clavier. Réglages `[gui.dialogs] palette_width`, `palette_max`. Plus tard
 peut-être : basculer un oui / non directement dans la palette. Retours du même jour : un
@@ -2073,6 +2089,7 @@ Idée notée pour plus tard : un nombre après une séquence (`<leader> m 200` :
 | `core.view.pan_up` / `pan_down` | Maj+Flèche haut / bas | Maj+k / Maj+j |
 | `core.view.back` | Échap | Échap |
 | `core.app.help` | F1, ? | F1, ? |
+| `core.app.open_folder` | Cmd+O (Ctrl+O sous Linux et Windows) | Cmd+O, `:o` |
 | `core.app.quit` | Ctrl+Q (et Cmd+Q du système sur macOS) | ZZ (Maj+Z deux fois), `:q` |
 | `core.file.copy` / `core.file.move` | Ctrl+C / Ctrl+X | y / Ctrl+X |
 | `core.file.copy_stack` / `delete_stack` | Ctrl+Maj+C / Maj+Suppr | y) / d) |
