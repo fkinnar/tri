@@ -163,6 +163,60 @@ fn version_source(source: tri::versions::Source) -> Source {
     }
 }
 
+/// Panneaux latéraux masqués parce que la fenêtre est trop étroite (`[gui]
+/// min_image_width`, idée du 12/12/2026 : fenêtres en tuiles ou en colonnes d'Omarchy).
+/// Le panneau des dossiers part d'abord, puis celui des métadonnées. Leur touche les
+/// remontre sans changer ce que l'utilisateur a choisi : la fenêtre élargie, tout revient
+/// comme avant.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct NarrowPanels {
+    /// Dossiers masqués faute de place.
+    folders: bool,
+    /// Métadonnées masquées faute de place.
+    metadata: bool,
+    /// Dossiers remontrés par leur touche malgré la largeur.
+    show_folders: bool,
+    /// Métadonnées remontrées par leur touche malgré la largeur.
+    show_metadata: bool,
+}
+
+impl NarrowPanels {
+    /// Décide ce qui se masque dans une fenêtre de `width` points, pour laisser `min`
+    /// points aux images (0 : jamais), les panneaux voulus étant `folders` et `metadata`,
+    /// avec leur largeur réglée : pas celle tirée à la souris, qui ferait disparaître un
+    /// panneau qu'on élargit.
+    fn update(
+        &mut self,
+        width: f32,
+        min: f32,
+        (folders, folders_width): (bool, f32),
+        (metadata, metadata_width): (bool, f32),
+    ) {
+        let fw = if folders { folders_width } else { 0.0 };
+        let mw = if metadata { metadata_width } else { 0.0 };
+        let short = |panels: f32| min > 0.0 && width - panels < min;
+        self.folders = folders && short(fw + mw);
+        self.metadata = metadata && short(mw);
+        // Assez de place de nouveau : la touche n'a plus rien à forcer.
+        if !self.folders {
+            self.show_folders = false;
+        }
+        if !self.metadata {
+            self.show_metadata = false;
+        }
+    }
+
+    /// Vrai si le panneau des dossiers voulu se dessine.
+    fn folders_shown(&self) -> bool {
+        !self.folders || self.show_folders
+    }
+
+    /// Vrai si le panneau des métadonnées voulu se dessine.
+    fn metadata_shown(&self) -> bool {
+        !self.metadata || self.show_metadata
+    }
+}
+
 /// Comparaison des versions quittée pour le plein écran d'une version (Entrée) : elle,
 /// et d'où elle avait été ouverte (`compare_from`, `compare_from_view`), pour que les
 /// Échap suivants ramènent à la comparaison puis à son origine.
@@ -1192,6 +1246,9 @@ pub struct TriApp {
     tree: Tree,
     /// Panneau des dossiers affiché.
     folder_panel: bool,
+    /// Panneaux masqués faute de largeur (`[gui] min_image_width`), et remontrés quand même
+    /// par leur touche : voir [`TriApp::narrow_panels`].
+    narrow: NarrowPanels,
     /// Faire défiler le panneau jusqu'au dossier ouvert (au démarrage, à l'ouverture).
     reveal_folder: bool,
     /// Réglages des emplacements, pour démarrer la surveillance des volumes.
@@ -3106,6 +3163,7 @@ impl TriApp {
             folder,
             tree,
             folder_panel: gui.folders.visible,
+            narrow: NarrowPanels::default(),
             reveal_folder: true,
             places: settings.places.clone(),
             volumes: None,
@@ -18687,9 +18745,22 @@ impl TriApp {
                 // suit le canal choisi.
             }
             Action::ToggleClipping => self.clipping = !self.clipping,
-            Action::ToggleMetadata => self.metadata_panel = !self.metadata_panel,
+            // Masqué faute de place : la touche le remontre ou le remasque, sans toucher au
+            // choix de l'utilisateur (la fenêtre élargie, il revient).
+            Action::ToggleMetadata if self.narrow.metadata => {
+                self.narrow.show_metadata = !self.narrow.show_metadata;
+            }
+            Action::ToggleMetadata => {
+                self.metadata_panel = !self.metadata_panel;
+                self.narrow.show_metadata = self.metadata_panel;
+            }
+            Action::ToggleFolderPanel if self.narrow.folders => {
+                self.narrow.show_folders = !self.narrow.show_folders;
+                self.reveal_folder = self.narrow.show_folders;
+            }
             Action::ToggleFolderPanel => {
                 self.folder_panel = !self.folder_panel;
+                self.narrow.show_folders = self.folder_panel;
                 self.reveal_folder = self.folder_panel;
             }
             Action::StackToggle => self.toggle_stack(),
@@ -19890,7 +19961,7 @@ impl TriApp {
     /// (`smb://nas.local/`) y liste ses partages, une adresse complète se rejoint par
     /// Entrée.
     fn start_server_search_at(&mut self, ctx: &egui::Context, address: &str) {
-        self.folder_panel = true;
+        self.show_folder_panel();
         self.focus = crate::actions::Scope::Folders;
         self.folder_query = address.to_string();
         self.restart_folder_search(ctx);
@@ -19900,7 +19971,7 @@ impl TriApp {
     /// Ouvre la recherche : dans le panneau des dossiers s'il a le clavier, sinon celle de
     /// la grille (barre des filtres montrée, retour à la grille depuis le plein écran).
     fn start_search(&mut self) {
-        if self.focus == crate::actions::Scope::Folders && self.folder_panel {
+        if self.focus == crate::actions::Scope::Folders && self.folder_panel_shown() {
             self.focus_request = Some(folder_search_id());
             return;
         }
@@ -24744,7 +24815,37 @@ impl TriApp {
     /// panneau).
     /// Vrai si le panneau des métadonnées est dessiné (les tâches de fond y vont).
     fn metadata_panel_shown(&self) -> bool {
+        self.metadata_panel_wanted() && self.narrow.metadata_shown()
+    }
+
+    /// Vrai si le panneau des métadonnées se dessinerait avec assez de place.
+    fn metadata_panel_wanted(&self) -> bool {
         self.metadata_panel && !self.focus_mode && self.error.is_none() && !self.folder.is_none()
+    }
+
+    /// Vrai si le panneau des dossiers est dessiné.
+    fn folder_panel_shown(&self) -> bool {
+        self.folder_panel_wanted() && self.narrow.folders_shown()
+    }
+
+    /// Vrai si le panneau des dossiers se dessinerait avec assez de place.
+    fn folder_panel_wanted(&self) -> bool {
+        self.folder_panel && !self.focus_mode && self.mode == Mode::Grid
+    }
+
+    /// Affiche le panneau des dossiers, même dans une fenêtre trop étroite.
+    fn show_folder_panel(&mut self) {
+        self.folder_panel = true;
+        self.narrow.show_folders = true;
+    }
+
+    /// Masque les panneaux latéraux qui ne laisseraient pas `[gui] min_image_width` points
+    /// aux images dans une largeur de `width` points.
+    fn narrow_panels(&mut self, width: f32) {
+        let folders = (self.folder_panel_wanted(), self.gui.folders.width);
+        let metadata = (self.metadata_panel_wanted(), self.gui.metadata.width);
+        self.narrow
+            .update(width, self.gui.min_image_width, folders, metadata);
     }
 
     /// Vrai si la case `slot` de `progress` est une analyse à la demande (#564, mode
@@ -25147,7 +25248,7 @@ impl TriApp {
                     toggle(
                         ui,
                         marks::Side::Left,
-                        self.folder_panel,
+                        self.folder_panel && self.narrow.folders_shown(),
                         Action::ToggleFolderPanel,
                     )
                 })
@@ -25369,7 +25470,7 @@ impl TriApp {
                 if let Some(c) = toggle(
                     ui,
                     marks::Side::Right,
-                    self.metadata_panel,
+                    self.metadata_panel && self.narrow.metadata_shown(),
                     Action::ToggleMetadata,
                 ) {
                     clicked = Some(c);
@@ -30440,8 +30541,8 @@ impl TriApp {
             return Scope::Histogram;
         }
         match self.focus {
-            Scope::Folders if self.folder_panel && self.mode == Mode::Grid => Scope::Folders,
-            Scope::Metadata if self.metadata_panel && !self.folder.is_none() => Scope::Metadata,
+            Scope::Folders if self.folder_panel_shown() => Scope::Folders,
+            Scope::Metadata if self.metadata_panel_shown() => Scope::Metadata,
             _ => Scope::Images,
         }
     }
@@ -30480,7 +30581,7 @@ impl TriApp {
         self.focus = scope;
         match self.focus {
             Scope::Folders => {
-                self.folder_panel = true;
+                self.show_folder_panel();
                 if self.tree.cursor().is_none() {
                     if self.folder.is_none() {
                         self.tree.set_cursor(0);
@@ -30493,6 +30594,7 @@ impl TriApp {
             }
             Scope::Metadata => {
                 self.metadata_panel = true;
+                self.narrow.show_metadata = true;
                 self.scroll_to_cursor = true;
             }
             Scope::Images | Scope::Histogram | Scope::Crop | Scope::Offload | Scope::Eyedropper => {
@@ -33322,8 +33424,8 @@ impl eframe::App for TriApp {
         // Rectangles des panneaux latéraux : un clic dedans leur donne le clavier.
         let mut metadata_rect = None;
         let mut folders_rect = None;
-        if self.metadata_panel && !self.focus_mode && self.error.is_none() && !self.folder.is_none()
-        {
+        self.narrow_panels(ui.available_width());
+        if self.metadata_panel_shown() {
             let panel = egui::Panel::right("metadata")
                 .resizable(true)
                 .default_size(self.gui.metadata.width)
@@ -33380,7 +33482,7 @@ impl eframe::App for TriApp {
                 });
             metadata_rect = Some(panel.response.rect);
         }
-        if self.folder_panel && !self.focus_mode && self.mode == Mode::Grid {
+        if self.folder_panel_shown() {
             let panel = egui::Panel::left("folders")
                 .resizable(true)
                 .default_size(self.gui.folders.width)
@@ -33520,7 +33622,7 @@ impl eframe::App for TriApp {
         // couleur d'accent, il ne se voyait pas).
         if self.focus == crate::actions::Scope::Images
             && !self.focus_mode
-            && (self.folder_panel || self.metadata_panel)
+            && (self.folder_panel_shown() || self.metadata_panel_shown())
         {
             focus_mark(ui.painter(), center.response.rect, &self.gui.dialogs);
         }
@@ -46212,6 +46314,54 @@ mod tests {
             "le clavier note aussi l'image de la boîte"
         );
         assert_eq!(tri::xmp::read(&photos.join("img0.jpg")).unwrap().stars, 0);
+    }
+
+    #[test]
+    fn a_narrow_window_hides_the_folders_first_then_the_metadata() {
+        let mut n = NarrowPanels::default();
+        let both = |n: &mut NarrowPanels, width: f32| {
+            n.update(width, 400.0, (true, 280.0), (true, 280.0));
+            (n.folders_shown(), n.metadata_shown())
+        };
+        assert_eq!(both(&mut n, 1000.0), (true, true));
+        assert_eq!(both(&mut n, 900.0), (false, true), "les dossiers d'abord");
+        assert_eq!(both(&mut n, 600.0), (false, false), "puis les métadonnées");
+        // Un panneau masqué par l'utilisateur ne compte pas.
+        n.update(700.0, 400.0, (false, 280.0), (true, 280.0));
+        assert!(n.metadata_shown(), "700 - 280 laisse assez aux images");
+        // 0 : jamais.
+        n.update(100.0, 0.0, (true, 280.0), (true, 280.0));
+        assert_eq!((n.folders_shown(), n.metadata_shown()), (true, true));
+    }
+
+    #[test]
+    fn a_panel_hidden_for_lack_of_room_comes_back_on_its_key_and_with_room() {
+        let (mut h, _dir) = harness();
+        assert!(h.state().folder_panel_shown() && h.state().metadata_panel_shown());
+        h.set_size(vec2(800.0, 700.0));
+        h.run_steps(3);
+        assert!(!h.state().folder_panel_shown(), "plus assez de place");
+        assert!(h.state().metadata_panel_shown());
+        // Sa touche le remontre, sans changer le choix de l'utilisateur.
+        act(&mut h, Action::ToggleFolderPanel);
+        assert!(h.state().folder_panel_shown());
+        act(&mut h, Action::ToggleFolderPanel);
+        assert!(!h.state().folder_panel_shown());
+        assert!(h.state().folder_panel, "toujours voulu");
+        h.set_size(vec2(500.0, 700.0));
+        h.run_steps(3);
+        assert!(!h.state().metadata_panel_shown());
+        // La fenêtre élargie : tout revient.
+        h.set_size(vec2(1000.0, 700.0));
+        h.run_steps(3);
+        assert!(h.state().folder_panel_shown() && h.state().metadata_panel_shown());
+        // Masqué par l'utilisateur dans une fenêtre étroite : sa touche le montre.
+        act(&mut h, Action::ToggleFolderPanel);
+        assert!(!h.state().folder_panel_shown());
+        h.set_size(vec2(800.0, 700.0));
+        h.run_steps(3);
+        act(&mut h, Action::ToggleFolderPanel);
+        assert!(h.state().folder_panel && h.state().folder_panel_shown());
     }
 
     #[test]

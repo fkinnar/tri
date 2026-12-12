@@ -1224,6 +1224,12 @@ bar_icon_size = 24.0
 # Filter bar (type, stars, flag, colours) shown at startup; <core.view.filter_bar>
 # shows or hides it.
 filter_bar = true
+# Minimum width left to the images (points); 0: never.
+#
+# In a narrower window (tiled or column windows), the folders panel hides, then the
+# metadata panel. Their key (<core.view.folders>, <core.view.metadata>) shows them
+# anyway.
+min_image_width = 400.0
 # Without a folder argument, reopen the last folder opened (remembered in the data
 # folder: ~/.local/share/tri, ~/Library/Application Support/tri, %APPDATA%\tri).
 reopen_last = true
