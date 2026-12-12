@@ -1285,8 +1285,16 @@ impl SettingsWindow {
         }
         let screen = ctx.content_rect().size();
         // Place des marges et du titre de la boîte comprise : elle tient dans la fenêtre.
-        let size = vec2(screen.x * 0.8 - 60.0, screen.y * 0.8 - 160.0);
-        let at = ctx.content_rect().center() - size / 2.0 - vec2(20.0, 30.0);
+        let size = vec2(
+            (screen.x * 0.8 - 60.0).min(crate::app::fit_width(
+                screen.x,
+                crate::app::dialog_settings(ctx).margin,
+            )),
+            screen.y * 0.8 - 160.0,
+        );
+        // Au centre exactement, d'après sa taille réelle (même marge de chaque côté que
+        // les autres boîtes, retour du 12/12/2026).
+        let at = crate::app::CENTRED;
         let mut changed = None;
         let title = t!("settings-title");
         let modal = crate::app::modal_at("settings_window", at)
@@ -1344,7 +1352,7 @@ impl SettingsWindow {
                     }
                 });
                 ui.add_space(6.0);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.weak(t!(
                         "settings-file",
                         path = self.file.path.display().to_string()
@@ -1414,8 +1422,11 @@ impl SettingsWindow {
         hits: Option<&[(usize, Found)]>,
     ) {
         let mut open = None;
+        // Pas plus de la moitié de la largeur : une fenêtre étroite garde la place des
+        // réglages (les noms passent à la ligne).
         let _output = ScrollArea::vertical()
             .id_salt("settings_sections")
+            .max_width(ui.available_width() * 0.5)
             .max_height(height)
             .show(ui, |ui| {
                 ui.vertical(|ui| {
@@ -2142,11 +2153,14 @@ impl SettingsWindow {
         let mut reset = false;
         let row = ui.horizontal(|ui| {
             let name = if in_file { name.strong() } else { name };
+            // Colonne des noms plus étroite dans une fenêtre étroite (noms coupés, en
+            // entier au survol) : la boîte tient dans la fenêtre (12/12/2026).
+            let column = (ui.available_width() * 0.45).min(240.0);
             ui.allocate_ui_with_layout(
-                vec2(240.0, 18.0),
+                vec2(column, 18.0),
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
-                    ui.set_min_width(240.0);
+                    ui.set_min_width(column);
                     ui.add(egui::Label::new(name).truncate())
                         .on_hover_text(action.id());
                 },
@@ -2269,11 +2283,14 @@ impl SettingsWindow {
         ui.horizontal(|ui| {
             let name = RichText::new(&entry.key).monospace();
             let name = if in_file { name.strong() } else { name };
+            // Colonne des noms plus étroite dans une fenêtre étroite (noms coupés, en
+            // entier au survol) : la boîte tient dans la fenêtre (12/12/2026).
+            let column = (ui.available_width() * 0.45).min(220.0);
             ui.allocate_ui_with_layout(
-                vec2(220.0, 18.0),
+                vec2(column, 18.0),
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
-                    ui.set_min_width(220.0);
+                    ui.set_min_width(column);
                     // En gras : présent dans le fichier (issue n° 6 : on le prenait pour
                     // une erreur d'affichage), dit au survol.
                     let hover = format!("{section}.{}", entry.key);
