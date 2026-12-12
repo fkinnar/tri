@@ -56754,6 +56754,32 @@ mod tests {
     }
 
     #[test]
+    fn a_settled_conflict_leaves_the_conflict_filter() {
+        // Retour du 12/12/2026 : filtre « en conflit », désaccord tranché, l'image restait
+        // dans la grille.
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        let image = h.state().files[0].path.clone();
+        let mut four = tri::xmp::Notes::default();
+        four.set_stars(4);
+        tri::embedded::write(&image, &four).unwrap();
+        let mut two = tri::xmp::Notes::default();
+        two.set_stars(2);
+        tri::xmp::write(&image, &two, tri::xmp::Convention::Darktable).unwrap();
+        h.state_mut().folder.notes.reload();
+        h.run_steps(2);
+        act(&mut h, Action::FilterConflicts);
+        assert_eq!(h.state().files.len(), 1, "l'image en conflit seule");
+        h.state_mut().conflict_dialog = Some(ConflictDialog::new(image.clone(), CENTRED));
+        h.run_steps(3);
+        h.get_by_label(&t!("conflict-apply")).click();
+        h.run_steps(3);
+        assert!(h.state().folder.notes.conflict(&image).is_none(), "tranché");
+        assert!(h.state().conflicts_only, "le filtre reste");
+        assert!(h.state().files.is_empty(), "l'image tranchée en sort");
+    }
+
+    #[test]
     fn the_conflict_filter_keeps_the_pair_whose_jpeg_is_in_conflict() {
         // Retour du 27/11/2026 : notes différentes dans le XMP et dans DSCF4021.JPG, paire
         // regroupée : le filtre « en conflit » ne gardait que le JPEG, que la grille
@@ -56783,32 +56809,6 @@ mod tests {
         assert!(shown.contains(&raw), "le RAF de la paire : {shown:?}");
         assert!(shown.contains(&jpeg));
         assert_eq!(shown.len(), 2);
-    }
-
-    #[test]
-    fn a_settled_conflict_leaves_the_conflict_filter() {
-        // Retour du 12/12/2026 : filtre « en conflit », désaccord tranché, l'image restait
-        // dans la grille.
-        let (mut h, _dir) = harness();
-        h.run_steps(3);
-        let image = h.state().files[0].path.clone();
-        let mut four = tri::xmp::Notes::default();
-        four.set_stars(4);
-        tri::embedded::write(&image, &four).unwrap();
-        let mut two = tri::xmp::Notes::default();
-        two.set_stars(2);
-        tri::xmp::write(&image, &two, tri::xmp::Convention::Darktable).unwrap();
-        h.state_mut().folder.notes.reload();
-        h.run_steps(2);
-        act(&mut h, Action::FilterConflicts);
-        assert_eq!(h.state().files.len(), 1, "l'image en conflit seule");
-        h.state_mut().conflict_dialog = Some(ConflictDialog::new(image.clone(), CENTRED));
-        h.run_steps(3);
-        h.get_by_label(&t!("conflict-apply")).click();
-        h.run_steps(3);
-        assert!(h.state().folder.notes.conflict(&image).is_none(), "tranché");
-        assert!(h.state().conflicts_only, "le filtre reste");
-        assert!(h.state().files.is_empty(), "l'image tranchée en sort");
     }
 
     #[test]
