@@ -93,18 +93,16 @@ impl GridRender {
         }
     }
 
-    /// Le choix suivant de la liste (`f d`), en boucle.
-    pub fn next(self, engines: &[Engine]) -> GridRender {
-        let list = GridRender::choices(engines);
+    /// Le choix suivant (`forward` : `f d`) ou précédent (`Maj+R`) de la liste `list`, en
+    /// boucle.
+    pub fn step(self, list: &[GridRender], forward: bool) -> GridRender {
         let at = list.iter().position(|&r| r == self).unwrap_or(0);
-        list[(at + 1) % list.len()]
-    }
-
-    /// Le choix précédent (`Maj+R`), en boucle.
-    pub fn prev(self, engines: &[Engine]) -> GridRender {
-        let list = GridRender::choices(engines);
-        let at = list.iter().position(|&r| r == self).unwrap_or(0);
-        list[(at + list.len() - 1) % list.len()]
+        let n = list.len();
+        list[if forward {
+            (at + 1) % n
+        } else {
+            (at + n - 1) % n
+        }]
     }
 
     /// Logiciel du développement montré pour `image` : le plus récent, ou celui choisi
@@ -331,8 +329,10 @@ mod tests {
             GridRender::Engine(DT)
         );
         assert_eq!(GridRender::LibRaw.available(&[]), GridRender::LibRaw);
-        assert_eq!(GridRender::LibRaw.next(&[DT]), GridRender::Embedded);
-        assert_eq!(GridRender::Embedded.next(&[DT]), GridRender::Cover);
+        let list = GridRender::choices(&[DT]);
+        assert_eq!(GridRender::LibRaw.step(&list, true), GridRender::Embedded);
+        assert_eq!(GridRender::Embedded.step(&list, true), GridRender::Cover);
+        assert_eq!(GridRender::Embedded.step(&list, false), GridRender::LibRaw);
     }
 
     #[test]

@@ -439,11 +439,14 @@ impl TriApp {
     }
 
     /// Rendu affiché (#114, un seul pour la grille et le plein écran depuis le
-    /// 06/11/2026) : JPEG boîtier, la couverture, chaque logiciel installé, le rendu RAW.
+    /// 06/11/2026) : JPEG boîtier, la couverture, chaque logiciel installé, le rendu RAW ;
+    /// sous le filtre « Développées », ses logiciels seulement ([`TriApp::render_choices`]).
     fn render_control(&mut self, ui: &mut Ui) {
-        let engines = self.developers.engines();
-        let mut render = self.grid_render;
-        let choices = crate::grid_render::GridRender::choices(&engines);
+        // Ce qui est montré, parmi ce que le filtre « Développées » permet (retour du
+        // 12/12/2026 : la liste gardait un logiciel que le filtre écartait).
+        let shown = self.shown_render();
+        let mut render = shown;
+        let choices = self.render_choices();
         let weak = ui.visuals().weak_text_color();
         let tip = self.render_tip();
         self.side_combo(
@@ -454,10 +457,7 @@ impl TriApp {
             |c| c.label(weak),
             Some(tip),
         );
-        if self.shown_render() != self.grid_render {
-            ui.weak(t!("panel-grid-render-filtered"));
-        }
-        if render != self.grid_render {
+        if render != shown {
             self.set_grid_render(render);
             // Plein écran : l'image dans le nouveau rendu.
             if self.mode != Mode::Grid {
