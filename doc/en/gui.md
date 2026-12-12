@@ -211,7 +211,9 @@ system one ("cold" measurements, experiments).
     nothing to do, each folder's highest is computed again). **A second click** (or `f *` again; user's idea, 2026-11-28) keeps **the
     best rated of each folder**, not necessarily at the same rating (`notes::TopPerFolder`,
     after the other filters; each photo's folder, useful in "All photos", the chosen
-    folders, or with subfolders; a folder without any rating disappears); the button lights
+    folders, or with subfolders; a folder without any rating disappears; computed again at
+    every rating change, 2026-12-12: the only top photo of a folder lowered, its siblings at
+    the new best rating show up); the button lights
     up, with a small folder (`marks::small_folder`), remembered per folder
     (`FolderView::stars_top_per_folder`); a third click removes it. That third state only
     exists when the photos come from several folders (several folders, or a folder and its

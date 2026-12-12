@@ -14402,9 +14402,14 @@ impl TriApp {
         if self.order.key.by_notes() {
             self.apply_sort();
             self.refilter(Reveal::Minimal);
-        } else if !self.notes_rule.is_empty() || self.conflicts_only {
+        } else if !self.notes_rule.is_empty()
+            || self.conflicts_only
+            || self.stars_top == TopMode::PerFolder
+            || self.colors_top == TopMode::PerFolder
+        {
             // Filtre « en conflit » : une photo dont on vient de trancher le désaccord en
-            // sort (retour du 12/12/2026 : elle restait dans la grille).
+            // sort ; « les mieux notées de chaque dossier » : la meilleure de chaque dossier
+            // recalculée (retours du 12/12/2026 : la grille restait comme avant).
             self.refilter(Reveal::Minimal);
         }
     }
@@ -14413,8 +14418,8 @@ impl TriApp {
     /// changement de notes (retour du 08/12/2026) : la meilleure note n'est plus celle du
     /// filtre (une photo est passée au-dessus, ou la seule au sommet est redescendue) ;
     /// l'interrupteur s'éteint, le filtre posé reste, et `f *` vise alors la nouvelle
-    /// meilleure au lieu de tout éteindre. Par dossier, rien à faire : la meilleure de
-    /// chaque dossier se recalcule à chaque fois.
+    /// meilleure au lieu de tout éteindre. Par dossier, rien à faire ici : la meilleure de
+    /// chaque dossier se recalcule au refiltrage, que [`Self::notes_changed`] demande.
     fn follow_top_filters(&mut self) {
         let mut measured = false;
         if self.stars_top == TopMode::All {
@@ -54454,6 +54459,16 @@ mod tests {
         assert_eq!(h.state().stars_top, TopMode::PerFolder);
         assert_eq!(h.state().notes_rule.stars, None);
         assert_eq!(count(&h), 2, "la 3 étoiles et celle du sous-dossier");
+        // La 3 étoiles redescend à 2 (retour du 12/12/2026) : la meilleure de son dossier
+        // est recalculée, les deux photos à 2 étoiles y sont ; remontée, seule de nouveau.
+        rate(&mut h, &name(&first), 2);
+        assert_eq!(
+            count(&h),
+            3,
+            "les deux à 2 étoiles et celle du sous-dossier"
+        );
+        rate(&mut h, &name(&first), 3);
+        assert_eq!(count(&h), 2);
         // Les étoiles de la barre, grisées, ne font rien (28/11/2026) : inactives (ni main
         // ni clic).
         use egui_kittest::kittest::NodeT;
