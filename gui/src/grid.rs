@@ -317,6 +317,7 @@ pub fn navigate(
         | Action::ReviewDevelopments
         | Action::FileActionsAllow
         | Action::Palette
+        | Action::OpenFolder
         | Action::Settings
         | Action::WhichKey
         | Action::CheckUpdate

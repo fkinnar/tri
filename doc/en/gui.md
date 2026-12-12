@@ -1726,8 +1726,16 @@ you are (`cheatsheet::applies`, without the palette) and **every setting**
 tie, an action before a setting, then the shortest title). Up / Down arrows, Tab,
 Ctrl+N / Ctrl+P change line; **Enter runs** the action, or opens the settings window
 filtered on the setting (`section.key`); a click too; Esc closes. As in vim, `q` (or
-`quit`) typed as is only offers "Quit": `:q` quits (2026-12-05, `palette::ex_command`);
-no `:w`, `:wq` or `:q!`, since everything is saved as you go. Each action shows its
+`quit`) typed as is only offers "Quit": `:q` quits (2026-12-05, `palette::ex_command`),
+`o` (or `open`) opens a folder (`:o`, 2026-12-12); no `:w`, `:wq` or `:q!`, since everything is saved as you go.
+
+**Open a folder** (`core.app.open_folder`, Cmd+O / Ctrl+O, `:o`; 2026-12-12, idea of the
+user under Omarchy: a folder opened with the keyboard alone, panel hidden or not): a box
+with the path field, filled with the open folder. The subfolders starting like the typed
+text are listed as you type (names only, the path on hover, a click takes one; each folder
+read once, not on every key: `PathField::live`), Tab completes, "Browse…" opens the
+system's window, Enter opens. Not a folder: said in the box, which stays open. The folder
+opens in the grid, shown in the tree, like a folder found by the search (`open_dialog.rs`). Each action shows its
 keys: shortcuts are learnt along the way, and actions without a shortcut become reachable
 from the keyboard. Settings `[gui.dialogs] palette_width`, `palette_max`. Maybe later:
 toggle a yes / no right in the palette. Feedback of the same day: a title, a roomier
@@ -1952,6 +1960,7 @@ Idea noted for later: a number after a sequence (`<leader> m 200`: loupe at 200 
 | `core.view.pan_up` / `pan_down` | Shift+Up arrow / down | Shift+k / Shift+j |
 | `core.view.back` | Esc | Esc |
 | `core.app.help` | F1, ? | F1, ? |
+| `core.app.open_folder` | Cmd+O (Ctrl+O on Linux and Windows) | Cmd+O, `:o` |
 | `core.app.quit` | Ctrl+Q (and the system's Cmd+Q on macOS) | ZZ (Shift+Z twice), `:q` |
 | `core.file.copy` / `core.file.move` | Ctrl+C / Ctrl+X | y / Ctrl+X |
 | `core.file.copy_stack` / `delete_stack` | Ctrl+Shift+C / Shift+Delete | y) / d) |

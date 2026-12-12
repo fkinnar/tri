@@ -16,9 +16,49 @@ pub struct PathField {
     cursor_to_end: bool,
     /// Dossier choisi par « Parcourir… » depuis le dernier [`PathField::take_browsed`].
     browsed: bool,
+    /// Propositions pendant la frappe, pas seulement sur Tab ([`PathField::live`]).
+    live: bool,
+    /// Sous-dossiers du dernier dossier lu pour les propositions (son chemin tapé, ses
+    /// sous-dossiers) : un seul accès disque par dossier, pas un par touche (NAS).
+    listing: Option<(String, Vec<String>)>,
 }
 
 impl PathField {
+    /// Champ qui propose les dossiers pendant la frappe (« Ouvrir un dossier… », idée du
+    /// 12/12/2026) ; un clic sur une proposition la prend.
+    pub fn live() -> Self {
+        PathField {
+            live: true,
+            cursor_to_end: true,
+            ..PathField::default()
+        }
+    }
+
+    /// Dossiers qui commencent comme `text` (casse ignorée) : les sous-dossiers du dossier
+    /// tapé, lus une fois par dossier.
+    pub fn suggest(&mut self, text: &str) -> Vec<String> {
+        let sep = std::path::MAIN_SEPARATOR;
+        let parent = match text.rfind(['/', sep]) {
+            Some(i) => &text[..=i],
+            None => return Vec::new(),
+        };
+        if self.listing.as_ref().is_none_or(|(p, _)| p != parent) {
+            self.listing = Some((parent.to_string(), tri::files::complete_dir(parent)));
+        }
+        let wanted = text.to_lowercase();
+        let hidden = text[parent.len()..].starts_with('.');
+        self.listing
+            .as_ref()
+            .map(|(_, all)| {
+                all.iter()
+                    .filter(|d| d.to_lowercase().starts_with(&wanted))
+                    .cloned()
+                    .collect()
+            })
+            .filter(|_: &Vec<String>| !hidden)
+            .unwrap_or_default()
+    }
+
     /// Le texte a été remplacé par l'appelant (destination récente…) : curseur en fin,
     /// propositions effacées.
     pub fn replaced(&mut self) {
@@ -95,9 +135,34 @@ impl PathField {
         if field.changed() {
             self.candidates.clear();
         }
+        if self.live && self.candidates.is_empty() {
+            self.candidates = self.suggest(text);
+        }
         let shown = crate::app::dialog_settings(&ctx).completions;
+        let mut picked = None;
         for candidate in self.candidates.iter().take(shown) {
-            ui.weak(candidate);
+            if self.live {
+                // Le nom seul (le début est dans le champ), le chemin entier au survol.
+                let name = std::path::Path::new(candidate)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| candidate.clone());
+                if ui
+                    .add(egui::Button::new(name).frame(false))
+                    .on_hover_text(candidate.as_str())
+                    .clicked()
+                {
+                    picked = Some(candidate.clone());
+                }
+            } else {
+                ui.weak(candidate);
+            }
+        }
+        if let Some(dir) = picked {
+            *text = dir;
+            self.replaced();
+            field.mark_changed();
+            ctx.memory_mut(|m| m.request_focus(id));
         }
         field
     }
@@ -151,5 +216,36 @@ mod tests {
         field.complete(&mut text);
         assert_eq!(text, format!("{base}Photos-202"), "début commun");
         assert_eq!(field.candidates.len(), 2, "et la liste");
+    }
+
+    #[test]
+    fn a_live_field_suggests_folders_as_you_type_reading_each_folder_once() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["Photos-2025", "Photos-2026", "Autre", ".cache"] {
+            std::fs::create_dir(dir.path().join(name)).unwrap();
+        }
+        std::fs::write(dir.path().join("photo.jpg"), b"").unwrap();
+        let sep = std::path::MAIN_SEPARATOR;
+        let base = format!("{}{sep}", dir.path().display());
+        let mut field = PathField::live();
+        assert_eq!(
+            field.suggest(&base),
+            [
+                format!("{base}Autre{sep}"),
+                format!("{base}Photos-2025{sep}"),
+                format!("{base}Photos-2026{sep}")
+            ],
+            "les dossiers seulement, sans les cachés"
+        );
+        // Le dossier lu sert aux touches suivantes : un dossier créé entre-temps n'y est
+        // pas (pas de nouvel accès disque).
+        std::fs::create_dir(dir.path().join("Photos-2027")).unwrap();
+        assert_eq!(
+            field.suggest(&format!("{base}photos-2026")),
+            [format!("{base}Photos-2026{sep}")],
+            "casse ignorée"
+        );
+        assert_eq!(field.suggest(&format!("{base}ph")).len(), 2);
+        assert!(field.suggest("sans-separateur").is_empty());
     }
 }

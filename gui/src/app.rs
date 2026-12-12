@@ -1741,6 +1741,8 @@ pub struct TriApp {
     locating: Option<Locating>,
     /// La boîte « Retrouver… » (pas trouvé automatiquement).
     locate_dialog: Option<crate::locate_dialog::LocateDialog>,
+    /// Boîte « Ouvrir un dossier » (`Cmd+O`, `:o`).
+    open_dialog: Option<crate::open_dialog::OpenDialog>,
     /// Boîte « Métadonnées de création » (#277), et la pose en cours en fond.
     iptc_dialog: Option<crate::iptc_dialog::IptcDialog>,
     iptc_job: Option<std::sync::mpsc::Receiver<EmbedReport>>,
@@ -3330,6 +3332,7 @@ impl TriApp {
             offline_absent,
             locating: None,
             locate_dialog: None,
+            open_dialog: None,
             iptc_dialog: None,
             iptc_job: None,
             #[cfg(test)]
@@ -5147,6 +5150,34 @@ impl TriApp {
     }
 
     /// La boîte « Retrouver… » : le dossier tapé est vérifié, puis suivi.
+    /// Boîte « Ouvrir un dossier » : le dossier choisi s'ouvre dans la grille, montré dans
+    /// l'arborescence, comme un dossier trouvé par la recherche.
+    fn open_dialog(&mut self, ctx: &egui::Context) {
+        let Some(dialog) = &mut self.open_dialog else {
+            return;
+        };
+        match dialog.show(ctx) {
+            Some(crate::open_dialog::Request::Open(dir)) => {
+                self.open_dialog = None;
+                if self.mode == Mode::Compare {
+                    self.leave_compare();
+                }
+                self.mode = Mode::Grid;
+                self.zoom = None;
+                self.zoom_anchor = None;
+                self.tree.reveal(&dir);
+                self.tree.point_at(&dir);
+                if dir != self.folder.dir {
+                    self.open_folder(&dir);
+                }
+                self.reveal_folder = true;
+                self.focus = crate::actions::Scope::Images;
+            }
+            Some(crate::open_dialog::Request::Close) => self.open_dialog = None,
+            None => {}
+        }
+    }
+
     fn locate_dialog(&mut self, ctx: &egui::Context) {
         let Some(dialog) = &mut self.locate_dialog else {
             return;
@@ -17142,6 +17173,11 @@ impl TriApp {
                 ctx.send_viewport_cmd(ViewportCommand::Close)
             }
             Action::Help => self.help = !self.help,
+            Action::OpenFolder => {
+                let start = (!self.folder.is_none() && !tri::folder::is_virtual(&self.folder.dir))
+                    .then(|| self.folder.dir.clone());
+                self.open_dialog = Some(crate::open_dialog::OpenDialog::new(start.as_deref()));
+            }
             Action::Palette => {
                 self.help = false;
                 self.help_here = None;
@@ -33591,6 +33627,7 @@ impl eframe::App for TriApp {
         }
         self.dates_dialog(&ctx);
         self.locate_dialog(&ctx);
+        self.open_dialog(&ctx);
         self.iptc_dialog(&ctx);
         self.remote_dialog(&ctx);
         self.login_dialog(&ctx);
@@ -46212,6 +46249,39 @@ mod tests {
             "le clavier note aussi l'image de la boîte"
         );
         assert_eq!(tri::xmp::read(&photos.join("img0.jpg")).unwrap().stars, 0);
+    }
+
+    #[test]
+    fn a_folder_is_opened_by_typing_its_path() {
+        let (mut h, dir) = harness();
+        let other = dir.path().join("autre");
+        std::fs::create_dir(&other).unwrap();
+        image::RgbImage::from_pixel(64, 48, image::Rgb([200, 50, 50]))
+            .save(other.join("x0.jpg"))
+            .unwrap();
+        // Depuis le plein écran : retour à la grille du dossier ouvert.
+        act(&mut h, Action::Open);
+        assert_eq!(h.state().mode, Mode::View);
+        act(&mut h, Action::OpenFolder);
+        let start = h.state().open_dialog.as_ref().unwrap().text.clone();
+        let sep = std::path::MAIN_SEPARATOR;
+        assert_eq!(start, format!("{}{sep}", h.state().folder.dir.display()));
+        // Pas un dossier : la boîte le dit et reste ouverte.
+        let ok = t!("open-folder-ok");
+        h.state_mut().open_dialog.as_mut().unwrap().text =
+            other.join("x0.jpg").to_string_lossy().into_owned();
+        h.run_steps(2);
+        h.get_by_label(&ok).click();
+        h.run_steps(2);
+        assert!(h.state().open_dialog.as_ref().unwrap().error.is_some());
+        h.state_mut().open_dialog.as_mut().unwrap().text = format!("{}{sep}", other.display());
+        h.run_steps(2);
+        h.get_by_label(&ok).click();
+        run_until(&mut h, |app| {
+            app.open_dialog.is_none() && app.folder.dir == other && app.files.len() == 1
+        });
+        assert_eq!(h.state().mode, Mode::Grid);
+        assert_eq!(h.state().focus, crate::actions::Scope::Images);
     }
 
     #[test]

@@ -66,6 +66,7 @@ mod note_writes;
 mod offline_return;
 mod offload;
 mod offload_picker;
+mod open_dialog;
 mod pairs_dialog;
 mod palette;
 mod palette_view;

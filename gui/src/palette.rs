@@ -124,9 +124,14 @@ pub fn split_prefix(query: &str, prefixes: Prefixes) -> (Only, &str) {
 }
 
 /// Commandes de vim reconnues dans la palette, tapées telles quelles : `q` (`:q`)
-/// quitte. Pas de `:w`, `:wq` ni `:q!` : tout est enregistré au fil de l'eau
-/// (05/12/2026, décidé avec l'utilisateur).
-const EX_COMMANDS: &[(&str, Action)] = &[("q", Action::Quit), ("quit", Action::Quit)];
+/// quitte, `o` (`:o`) ouvre un dossier (12/12/2026). Pas de `:w`, `:wq` ni `:q!` : tout
+/// est enregistré au fil de l'eau (05/12/2026, décidé avec l'utilisateur).
+const EX_COMMANDS: &[(&str, Action)] = &[
+    ("q", Action::Quit),
+    ("quit", Action::Quit),
+    ("o", Action::OpenFolder),
+    ("open", Action::OpenFolder),
+];
 
 /// L'action de la commande de vim `query` ([`EX_COMMANDS`]), ou `None`.
 pub fn ex_command(query: &str) -> Option<Action> {
@@ -469,6 +474,25 @@ mod tests {
         );
         assert!(first_elsewhere.is_some());
         assert!(last_here < first_elsewhere, "{hits:?}");
+    }
+
+    #[test]
+    fn o_is_the_open_command() {
+        // 12/12/2026 : `:o` ouvre un dossier, comme `:q` quitte.
+        for query in ["o", " o ", "open"] {
+            let hits = search(
+                &keymap(),
+                &|_| true,
+                query,
+                PREFIXES,
+                &[Place::Grid],
+                &settings(),
+                20,
+            );
+            let items: Vec<Item> = hits.into_iter().map(|h| h.item).collect();
+            assert_eq!(items, [Item::Action(Action::OpenFolder)], "{query:?}");
+        }
+        assert_eq!(ex_command("op"), None);
     }
 
     #[test]
