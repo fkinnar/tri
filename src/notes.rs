@@ -341,13 +341,33 @@ fn read_notes(
     memory: &mut crate::reconcile::Memory,
     cache: &mut ReadCache,
 ) -> (Entry, Option<Vec<String>>) {
-    let mut sidecars: Vec<PathBuf> = match crate::developments::get(image) {
+    read_notes_with(image, index, memory, cache, &sidecars::inactive())
+}
+
+/// Sidecars qui portent les notes de `image` : celui d'un développement, sinon ceux de la
+/// photo, sans les formats des logiciels `inactive` ([`sidecars::set_inactive`]).
+fn notes_sidecars(
+    image: &Path,
+    index: &SidecarIndex,
+    inactive: &[crate::develop::Engine],
+) -> Vec<PathBuf> {
+    match crate::developments::get(image) {
         Some(development) => development.notes_sidecars(index),
-        None => sidecars::formats()
-            .iter()
+        None => sidecars::note_formats(inactive)
             .flat_map(|f| f.existing_all(image, index))
             .collect(),
-    };
+    }
+}
+
+/// [`read_notes`], les logiciels inactifs donnés (`inactive`).
+fn read_notes_with(
+    image: &Path,
+    index: &SidecarIndex,
+    memory: &mut crate::reconcile::Memory,
+    cache: &mut ReadCache,
+    inactive: &[crate::develop::Engine],
+) -> (Entry, Option<Vec<String>>) {
+    let mut sidecars = notes_sidecars(image, index, inactive);
     if sidecars.len() > 1 {
         // Le plus récent en tête (celui qu'on montre comme « lu »).
         sidecars.sort_by_key(|p| {
@@ -548,13 +568,7 @@ fn gcd_dir_photo(gcd: &Path) -> PathBuf {
 fn remember(image: &Path, notes: &Notes) {
     let dir = dir_of(image);
     let index = SidecarIndex::new(&dir);
-    let sidecars: Vec<PathBuf> = match crate::developments::get(image) {
-        Some(development) => development.notes_sidecars(&index),
-        None => sidecars::formats()
-            .iter()
-            .flat_map(|f| f.existing_all(image, &index))
-            .collect(),
-    };
+    let sidecars = notes_sidecars(image, &index, &sidecars::inactive());
     let Ok(sources) = sources_of(image, &sidecars) else {
         return;
     };
@@ -2133,6 +2147,42 @@ mod tests {
             std::slice::from_ref(&a)
         );
         assert_eq!(again.notes(&a).stars, 5, "la note posée dans Greycard");
+    }
+
+    #[test]
+    fn the_sidecar_of_an_inactive_software_no_longer_counts() {
+        // Retour du 12/12/2026 : Greycard désinstallé, son `.gcd` (1 étoile) entrait encore
+        // en désaccord avec le XMP (4 étoiles). Sans lui : le XMP seul, ni lu ni écrit.
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("A.RAF");
+        std::fs::write(&a, b"raw").unwrap();
+        let mut four = Notes::default();
+        four.set_stars(4);
+        xmp::write(&a, &four, Convention::Darktable).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let gcd = dir.path().join("A.RAF.gcd");
+        std::fs::write(&gcd, r#"{"meta": {"rating": 1}, "saved": 1}"#).unwrap();
+        let index = SidecarIndex::new(dir.path());
+        let read = |inactive: &[crate::develop::Engine]| {
+            let mut memory = crate::reconcile::Memory::open(dir.path());
+            let mut cache = ReadCache::open_in(None, dir.path());
+            read_notes_with(&a, &index, &mut memory, &mut cache, inactive).0
+        };
+        let with = read(&[]);
+        assert!(
+            with.sidecars.contains(&gcd),
+            "Greycard là : son .gcd compte"
+        );
+        let without = read(&[crate::develop::Engine::Greycard]);
+        assert!(!without.sidecars.contains(&gcd), "Greycard parti : plus lu");
+        assert!(without.conflict.is_none());
+        assert_eq!(without.notes.stars, 4);
+        assert_eq!(
+            sidecars::note_formats(&[crate::develop::Engine::Greycard])
+                .map(|f| f.id())
+                .collect::<Vec<_>>(),
+            ["xmp", "rrdata", "pp3", "arp"]
+        );
     }
 
     #[test]

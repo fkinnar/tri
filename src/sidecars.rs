@@ -208,6 +208,41 @@ impl Format for Gcd {
     }
 }
 
+/// Logiciels absents ou désactivés (retour du 12/12/2026 : Greycard désinstallé, son
+/// `.gcd` comptait encore dans la synchronisation des notes) : leurs sidecars propres ne
+/// sont plus ni lus ni écrits pour les notes. `None` : pas encore connus, tout compte
+/// (moteur seul, tests). Posé par l'interface et la ligne de commande, qui connaissent les
+/// logiciels installés ([`set_inactive`]).
+static INACTIVE: std::sync::RwLock<Option<Vec<Engine>>> = std::sync::RwLock::new(None);
+
+/// Retient les logiciels inactifs `engines` ; renvoie l'ensemble d'avant s'il change
+/// (`Some(None)` : ils n'étaient pas encore connus), `None` sinon.
+pub fn set_inactive(mut engines: Vec<Engine>) -> Option<Option<Vec<Engine>>> {
+    engines.sort_by_key(|e| e.id());
+    let mut current = INACTIVE.write().unwrap_or_else(|e| e.into_inner());
+    if current.as_ref() == Some(&engines) {
+        return None;
+    }
+    Some(current.replace(engines))
+}
+
+/// Logiciels inactifs retenus ([`set_inactive`]) ; vide s'ils ne sont pas encore connus.
+pub fn inactive() -> Vec<Engine> {
+    INACTIVE
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .unwrap_or_default()
+}
+
+/// Formats qui portent les notes d'une photo : tous, sauf ceux des logiciels `inactive`.
+pub fn note_formats(inactive: &[Engine]) -> impl Iterator<Item = &'static dyn Format> + '_ {
+    formats()
+        .iter()
+        .copied()
+        .filter(move |f| f.engine().is_none_or(|e| !inactive.contains(&e)))
+}
+
 /// Tous les formats, le XMP d'abord (celui que `tri` lit et écrit toujours).
 pub fn formats() -> &'static [&'static dyn Format] {
     static ALL: [&dyn Format; 5] = [&Xmp, &Rrdata, &PP3, &ARP, &Gcd];

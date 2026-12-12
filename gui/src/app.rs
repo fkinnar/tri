@@ -2991,6 +2991,44 @@ impl TriApp {
         self.set_developers(developers);
     }
 
+    /// Logiciels absents ou désactivés : leurs sidecars ne comptent plus dans les notes
+    /// (retour du 12/12/2026 : Greycard désinstallé, son `.gcd` entrait encore en
+    /// désaccord ; [`tri::sidecars::set_inactive`]). Si ça change pendant la lecture des
+    /// notes, elle reprend ; après, le dossier est relu s'il le faut : au lancement,
+    /// seulement si une photo comptait un sidecar d'un logiciel devenu inactif ; ensuite
+    /// (réglages), toujours. Pas dans les tests : réglage commun à tout le programme, il
+    /// changerait la lecture des notes des autres tests.
+    fn sync_inactive_engines(&mut self) {
+        if cfg!(test) {
+            return;
+        }
+        let active = self.developers.engines();
+        let inactive: Vec<tri::develop::Engine> = tri::develop::Engine::ALL
+            .into_iter()
+            .filter(|e| !active.contains(e))
+            .collect();
+        let Some(before) = tri::sidecars::set_inactive(inactive.clone()) else {
+            return;
+        };
+        if self.folder.is_none() {
+            return;
+        }
+        if self.loading.is_some() {
+            self.start_loading();
+            return;
+        }
+        let counted = || {
+            tri::sidecars::formats().iter().any(|f| {
+                f.engine().is_some_and(|e| inactive.contains(&e))
+                    && self.folder.notes.has_format(*f)
+            })
+        };
+        if before.is_some() || counted() {
+            let dir = self.folder.dir.clone();
+            self.open_folder(&dir);
+        }
+    }
+
     /// Logiciels de développement actifs remplacés (réglages appliqués) : moteur,
     /// fenêtre de réglages, rendu de la grille et filtre « Développées » suivent.
     fn set_developers(&mut self, developers: tri::develop::Developers) {
@@ -3001,6 +3039,7 @@ impl TriApp {
             w.set_developers(developers.engines(), developers.found());
         }
         self.developers = developers;
+        self.sync_inactive_engines();
         // Autres logiciels : les rendus en échec sont réessayés.
         for s in &mut self.status {
             if matches!(s.developed, Avail::Failed(_)) {
@@ -15908,11 +15947,14 @@ impl TriApp {
             return Some(Level::Standard);
         }
         // Une autre couverture choisie (un développement, le JPEG d'une paire) : pas la
-        // photo.
-        let chosen = self
-            .dev_preferred
-            .iter()
-            .any(|k| camera_photo(&self.camera_raw, k) == photo);
+        // photo. Pas un développement d'un logiciel absent ou désactivé, masqué : la
+        // couverture par défaut, comme dans la pile (12/12/2026) ; le choix reste retenu
+        // pour le jour où le logiciel revient.
+        let engines = self.developers.engines();
+        let chosen = self.dev_preferred.iter().any(|k| {
+            camera_photo(&self.camera_raw, k) == photo
+                && tri::developments::get(k).is_none_or(|d| engines.contains(&d.engine))
+        });
         // Rien de choisi : la couverture par défaut (#391) ; le JPEG d'une paire
         // regroupée est une image à part (la couverture, pas la photo).
         let paired = self.camera_raw.values().any(|raw| raw == photo);
@@ -16364,6 +16406,7 @@ impl TriApp {
         );
         trace(|| format!("logiciels de développement : {developers:?}"));
         self.developers = developers.clone();
+        self.sync_inactive_engines();
         let shared = tri::develop::SharedDevelopers::from(developers);
         let producer = CachedPreviews {
             cache: cache.clone(),
@@ -40767,6 +40810,39 @@ mod tests {
         h.get_by_label(&t!("cancel")).click();
         h.run_steps(3);
         assert!(h.state().palette_view, "rouverte");
+    }
+
+    #[test]
+    fn a_cover_from_missing_software_gives_way_to_the_default_cover() {
+        // Question du 12/12/2026 : un développement de RapidRAW mis en couverture, puis
+        // RapidRAW désinstallé : la couverture par défaut, et le choix gardé.
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        let photo = h.state().files[0].path.clone();
+        let dev = tri::developments::Development {
+            engine: tri::develop::Engine::RapidRaw,
+            copy: tri::developments::Copy::Main,
+            photo: photo.clone(),
+            sidecar: photo.with_extension("jpg.rrdata"),
+        };
+        tri::developments::register(&dev);
+        let app = h.state_mut();
+        app.gui.grid.cover_default = crate::grid_render::CoverDefault::Camera;
+        app.dev_preferred.insert(dev.path());
+        app.developers =
+            fake_darktable().with(Arc::new(FakeDeveloper(tri::develop::Engine::RapidRaw)));
+        assert_eq!(
+            app.photo_cover_level(&photo),
+            None,
+            "RapidRAW là : son développement"
+        );
+        app.developers = fake_darktable();
+        assert_eq!(
+            app.photo_cover_level(&photo),
+            Some(Level::Thumbnail),
+            "RapidRAW parti : la couverture par défaut"
+        );
+        assert!(app.dev_preferred.contains(&dev.path()), "le choix gardé");
     }
 
     #[test]

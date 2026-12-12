@@ -1567,6 +1567,7 @@ fn embed_notes(
     dry_run: bool,
     import: bool,
 ) -> AnyResult<()> {
+    note_engines(settings)?;
     let mut book = tri::notes::NoteBook::load_files(files, settings.xmp.sidecar);
     let images: Vec<PathBuf> = files
         .iter()
@@ -1618,9 +1619,30 @@ fn embed_notes(
     }
 }
 
+/// Logiciels de développement installés et actifs ; ceux qui ne le sont pas sont retenus
+/// comme inactifs : leurs sidecars ne comptent pas dans les notes (12/12/2026, Greycard
+/// désinstallé ; [`tri::sidecars::set_inactive`]). À appeler avant de lire des notes.
+fn note_engines(settings: &EngineSettings) -> AnyResult<Vec<tri::develop::Engine>> {
+    let cache = settings.open_cache()?;
+    let installed = tri::develop::Developers::find(
+        &settings.develop,
+        &cache.root().join("develop"),
+        settings.develop.high_quality,
+    )
+    .engines();
+    tri::sidecars::set_inactive(
+        tri::develop::Engine::ALL
+            .into_iter()
+            .filter(|e| !installed.contains(e))
+            .collect(),
+    );
+    Ok(installed)
+}
+
 /// `--conflicts` : images dont les sources de notes se contredisent (chaque source et ses
 /// notes), et fusions faites à la lecture (voir `tri::reconcile`).
 fn conflicts(settings: &EngineSettings, files: &[tri::media::MediaFile]) -> AnyResult<()> {
+    note_engines(settings)?;
     let mut book = tri::notes::NoteBook::load_files(files, settings.xmp.sidecar);
     for (image, from) in book.take_merged() {
         println!(
@@ -1690,6 +1712,7 @@ fn generate_sidecars(
     dry_run: bool,
     rewrite: bool,
 ) -> AnyResult<()> {
+    note_engines(settings)?;
     let mut book = tri::notes::NoteBook::load_files(files, settings.xmp.sidecar);
     let images: Vec<PathBuf> = files.iter().map(|f| f.path.clone()).collect();
     let report = book.generate(&images, formats, dry_run, rewrite);
@@ -1841,16 +1864,10 @@ fn rate(settings: &EngineSettings, args: &Args) -> AnyResult<()> {
     for dir in &dirs {
         files.extend(scan(dir, 1)?);
     }
-    let mut book = tri::notes::NoteBook::load_files(&files, settings.xmp.sidecar);
     // Les mêmes sidecars que l'interface : ceux des logiciels installés et du dossier,
     // et les notes inscrites dans les images selon `[xmp] embed`.
-    let cache = settings.open_cache()?;
-    let installed = tri::develop::Developers::find(
-        &settings.develop,
-        &cache.root().join("develop"),
-        settings.develop.high_quality,
-    )
-    .engines();
+    let installed = note_engines(settings)?;
+    let mut book = tri::notes::NoteBook::load_files(&files, settings.xmp.sidecar);
     let creates = settings
         .sidecars
         .creates(&installed, |f| book.has_format(f));
