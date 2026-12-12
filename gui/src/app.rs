@@ -25752,18 +25752,29 @@ impl TriApp {
             })
             .collect();
         dialog.init(&conflict, &choosable);
+        // Un vrai tableau (retour du 07/11/2026) : lignes alternées, colonnes de largeur
+        // fixe, valeurs centrées ; la date de modification de chaque source (08/11/2026,
+        // idée de l'utilisateur) : un indice, un sidecar de 2012 face à un de 2026. La boîte
+        // a la largeur du tableau ; dans une fenêtre étroite, les colonnes se resserrent
+        // (retour du 12/12/2026 : le tableau débordait de la boîte, et la boîte de la
+        // fenêtre).
+        let icon = self.gui.dialogs.icon_size;
+        // La colonne de l'icône : l'icône et un peu d'air.
+        let icon_column = icon + 12.0;
+        let full = CONFLICT_LABEL + CONFLICT_DATE + 3.0 * CONFLICT_FIELD + icon_column;
+        // Seules les colonnes de texte se resserrent (pas celle de l'icône).
+        let fit = fit_width(ctx.content_rect().width(), self.gui.dialogs.margin);
+        let k = ((fit - icon_column) / (full - icon_column)).min(1.0);
+        let (label_w, date_w, field_w) =
+            (CONFLICT_LABEL * k, CONFLICT_DATE * k, CONFLICT_FIELD * k);
+        let width = full.min(fit);
         let modal = modal_at("conflict_dialog", dialog.at)
             .title(t!("conflict-title", name = shown_name(&dialog.image)))
+            .width(Some(width))
             .show(ctx, |ui| {
                 ui.label(t!("conflict-intro", fields = names.join(", ")));
                 ui.add_space(6.0);
-                // Un vrai tableau (retour du 07/11/2026) : lignes alternées, colonnes de
-                // largeur fixe, valeurs centrées.
                 let h = ui.spacing().interact_size.y + 6.0;
-                let (label_w, field_w, icon) = (210.0, 110.0, self.gui.dialogs.icon_size);
-                // Date de modification de chaque source (08/11/2026, idée de
-                // l'utilisateur) : un indice, un sidecar de 2012 face à un de 2026.
-                let date_w = 140.0;
                 let accent = marks::accent_mark(ui.ctx());
                 // Cellules de taille fixe, dessinées ici : texte centré ; une valeur à
                 // choisir est une zone cliquable à sa taille, fond de sélection du thème.
@@ -25826,12 +25837,15 @@ impl TriApp {
                         egui::Layout::left_to_right(egui::Align::Center),
                         |ui| {
                             ui.add_space(8.0);
-                            ui.label(text);
+                            ui.add(egui::Label::new(text).truncate());
                         },
                     );
                 };
                 egui::Grid::new("conflict_sources")
                     .num_columns(6)
+                    // Les colonnes à leur largeur, pas au moins celle d'un bouton (la
+                    // colonne de l'icône, plus étroite).
+                    .min_col_width(0.0)
                     .striped(true)
                     .spacing(vec2(0.0, 0.0))
                     .show(ui, |ui| {
@@ -35095,6 +35109,12 @@ pub(crate) fn large_width(ctx: &egui::Context, d: &crate::settings::DialogSettin
 /// Largeur minimale de la colonne de droite de la grande vue des couleurs (réglages,
 /// palette ; points) : la place de sa ligne la plus large.
 const PALETTE_VIEW_COLUMN: f32 = 300.0;
+
+/// Colonnes du tableau des notes en désaccord (points, resserrées dans une fenêtre
+/// étroite) : source, date de modification, chaque champ.
+const CONFLICT_LABEL: f32 = 210.0;
+const CONFLICT_DATE: f32 = 140.0;
+const CONFLICT_FIELD: f32 = 110.0;
 
 /// Air laissé entre une boîte et chaque bord de la fenêtre (points), le même partout.
 pub(crate) const DIALOG_AIR: f32 = 16.0;
@@ -56707,6 +56727,49 @@ mod tests {
         assert!(shown.contains(&raw), "le RAF de la paire : {shown:?}");
         assert!(shown.contains(&jpeg));
         assert_eq!(shown.len(), 2);
+    }
+
+    #[test]
+    fn the_conflict_dialog_holds_its_table_and_fits_a_narrow_window() {
+        // Retour du 12/12/2026 : le tableau débordait de la boîte, et la boîte de la
+        // fenêtre.
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        let image = h.state().files[0].path.clone();
+        let mut four = tri::xmp::Notes::default();
+        four.set_stars(4);
+        tri::embedded::write(&image, &four).unwrap();
+        let mut two = tri::xmp::Notes::default();
+        two.set_stars(2);
+        tri::xmp::write(&image, &two, tri::xmp::Convention::Darktable).unwrap();
+        h.state_mut().folder.notes.reload();
+        h.run_steps(2);
+        for width in [1000.0, 620.0] {
+            h.set_size(vec2(width, 700.0));
+            h.state_mut().conflict_dialog = Some(ConflictDialog::new(image.clone(), CENTRED));
+            h.run_steps(5);
+            let window = h.ctx.content_rect();
+            let r = dialog_rects(&h)[0];
+            assert!(
+                r.left() >= window.left() + DIALOG_AIR - 0.5
+                    && r.right() <= window.right() - DIALOG_AIR + 0.5,
+                "{width} : {r:?} dans {window:?}"
+            );
+            // Le tableau dans la boîte : ses lignes ne dépassent pas le cadre.
+            let rows = h
+                .query_all_by_label_contains("étoile")
+                .map(|n| n.rect())
+                .collect::<Vec<_>>();
+            assert!(!rows.is_empty());
+            for row in rows {
+                assert!(
+                    row.right() <= r.right() + 0.5,
+                    "{width} : {row:?} hors de {r:?}"
+                );
+            }
+            h.state_mut().conflict_dialog = None;
+            h.run_steps(2);
+        }
     }
 
     #[test]
