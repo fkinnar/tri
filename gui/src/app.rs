@@ -26006,8 +26006,10 @@ impl TriApp {
         // la marge commune des boîtes (retour du 12/12/2026), et l'image en hauteur aussi.
         let window = ctx.content_rect();
         // Entre l'image et la colonne : l'espace posé et l'écart des éléments, deux fois.
-        let fit =
-            fit_width(window.width(), self.gui.dialogs.margin) - 2.0 * self.gui.dialogs.spacing;
+        // La largeur commune des grandes boîtes : l'image à gauche, la colonne prend le
+        // reste.
+        let large = large_width(ctx, &self.gui.dialogs);
+        let fit = large - 2.0 * self.gui.dialogs.spacing;
         let side = self
             .gui
             .palette_view
@@ -26065,8 +26067,8 @@ impl TriApp {
             _ => Vec::new(),
         };
         let modal = modal_at("palette_view", CENTRED)
+            .width(Some(large))
             .title(name)
-            .free_width()
             .show(ctx, |ui| {
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
@@ -26107,7 +26109,7 @@ impl TriApp {
                     });
                     ui.add_space(16.0);
                     ui.vertical(|ui| {
-                        ui.set_width((side * 0.6).max(PALETTE_VIEW_COLUMN));
+                        ui.set_width(ui.available_width().max(PALETTE_VIEW_COLUMN));
                         // Les réglages à droite de l'image, au-dessus de la palette (retour
                         // du 23/11/2026 : dessous, la boîte était déséquilibrée).
                         // Le cran : 0 l'image, 1 la moyenne, n couleurs ; en « Auto », le
@@ -26647,7 +26649,12 @@ impl TriApp {
             .unwrap_or_default();
         let screen = ctx.content_rect().size();
         let fraction = self.gui.histogram.large.clamp(0.2, 1.0);
-        let size = vec2(screen.x * fraction, screen.y * fraction * 0.6);
+        // La largeur commune des grandes boîtes (12/12/2026) ; la hauteur, une part de la
+        // fenêtre.
+        let size = vec2(
+            large_width(ctx, &self.gui.dialogs),
+            screen.y * fraction * 0.6,
+        );
         let (mut scale, mut channel) = (false, None);
         // Comme les autres boîtes (titre, déplaçable : retour du 17/10/2026), ouverte au
         // centre et à sa propre largeur.
@@ -26663,7 +26670,10 @@ impl TriApp {
             let photo = analysis
                 .as_ref()
                 .filter(|_| self.histogram_photo && exposure.is_some());
-            let block = photo.map_or(0.0, |_| size.y + spacing);
+            // La photo au plus d'un tiers de la largeur : l'histogramme reste lisible dans
+            // une fenêtre étroite (retour du 12/12/2026).
+            let side = size.y.min(size.x / 3.0);
+            let block = photo.map_or(0.0, |_| side + spacing);
             let row = ui.horizontal_top(|ui| {
                 let (rect, _) =
                     ui.allocate_exact_size(vec2(size.x - block, size.y), Sense::hover());
@@ -26834,7 +26844,7 @@ impl TriApp {
                 }
                 if let Some(texture) = photo {
                     ui.add_space(spacing);
-                    self.analysis_block(ui, texture, size.y);
+                    self.analysis_block(ui, texture, side);
                 }
             });
             let _ = row;
@@ -32192,7 +32202,8 @@ impl TriApp {
         let screen = ctx.content_rect();
         // Centrée : sa largeur, marges du cadre comprises.
         let at = egui::pos2(
-            screen.center().x - width / 2.0 - self.gui.dialogs.margin,
+            // (le trait du cadre, et le décalage de `modal_at`, compris).
+            screen.center().x - width / 2.0 - self.gui.dialogs.margin - 1.0 - 4.0,
             screen.top() + screen.height() * 0.12,
         );
         let shown = modal_at("palette", at)
@@ -32569,15 +32580,10 @@ impl TriApp {
         // Largeur réglée, et une colonne des libellés plus étroite que les plus longs
         // (retour du 13/11/2026 : place pour les raccourcis et les formes des commandes ;
         // un libellé trop long passe sur deux lignes).
-        let width = self
-            .gui
-            .dialogs
-            .help_width
-            .min(ctx.content_rect().width() * 0.9)
-            .min(fit_width(
-                ctx.content_rect().width(),
-                self.gui.dialogs.margin,
-            ));
+        let width = self.gui.dialogs.large_width.min(fit_width(
+            ctx.content_rect().width(),
+            self.gui.dialogs.margin,
+        ));
         // Deux colonnes, comme les réglages (15/11/2026) : les thèmes à gauche, leurs lignes
         // à droite.
         let topics_width = self.gui.dialogs.help_topics_width.min(width * 0.4);
@@ -32598,6 +32604,8 @@ impl TriApp {
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
             .constrain_to(ctx.content_rect().shrink(DIALOG_AIR))
+            // La marge intérieure des autres boîtes : même largeur, même marge autour.
+            .frame(egui::Frame::window(&ctx.global_style()).inner_margin(self.gui.dialogs.margin))
             .show(ctx, |ui| {
                 // Le contenu à cette largeur : la zone défilante (qui ne rétrécit pas) prenait
                 // sinon toute la place disponible, au-delà de la barre de titre.
@@ -35076,6 +35084,14 @@ pub(crate) fn fit_width(window: f32, margin: f32) -> f32 {
     (window - 2.0 * (margin + 1.0) - 2.0 * DIALOG_AIR).max(DIALOG_AIR * 6.0)
 }
 
+/// Largeur du contenu des grandes boîtes (aide, réglages, grand histogramme, couleurs) :
+/// `[gui.dialogs] large_width`, la même pour toutes, sans dépasser la fenêtre — d'où la
+/// même marge autour de chacune (retour du 12/12/2026).
+pub(crate) fn large_width(ctx: &egui::Context, d: &crate::settings::DialogSettings) -> f32 {
+    d.large_width
+        .min(fit_width(ctx.content_rect().width(), d.margin))
+}
+
 /// Largeur minimale de la colonne de droite de la grande vue des couleurs (réglages,
 /// palette ; points) : la place de sa ligne la plus large.
 const PALETTE_VIEW_COLUMN: f32 = 300.0;
@@ -35236,17 +35252,28 @@ impl Dialog {
             // Première image, taille encore inconnue : à peu près au centre.
             None => ctx.content_rect().center() - vec2(d.min_width / 2.0, 80.0),
         };
-        let pos = ctx
+        let mut pos = ctx
             .data(|data| data.get_temp::<egui::Pos2>(pos_id))
             .unwrap_or(start);
+        // La même marge de chaque côté pour toutes les boîtes (retour du 12/12/2026) :
+        // la boîte gardée à `DIALOG_AIR` des bords, d'après sa largeur à l'image
+        // précédente (pas par la zone : elle porte aussi le fond grisé, qui doit couvrir
+        // toute la fenêtre).
+        let window = ctx.content_rect();
+        if let Some(w) = ctx.data(|data| data.get_temp::<f32>(width_id))
+            && w <= window.width() - 2.0 * DIALOG_AIR
+        {
+            pos.x = pos
+                .x
+                .clamp(window.left() + DIALOG_AIR, window.right() - DIALOG_AIR - w);
+        }
         let area = egui::Area::new(self.id)
             .kind(egui::UiKind::Modal)
             .sense(Sense::hover())
             .order(egui::Order::Foreground)
             .interactable(true)
             .fixed_pos(pos)
-            // La même marge de chaque côté, pour toutes les boîtes (retour du 12/12/2026).
-            .constrain_to(ctx.content_rect().shrink(DIALOG_AIR));
+            .constrain(true);
         let frame = egui::Frame::popup(&ctx.global_style()).inner_margin(d.margin);
         let mut moved = egui::Vec2::ZERO;
         let mut closed = false;
@@ -36945,40 +36972,69 @@ mod tests {
     #[test]
     fn dialogs_keep_the_same_margin_on_both_sides_in_a_narrow_window() {
         // 12/12/2026 : fenêtre en tuile sous Omarchy, la palette, les réglages et les
-        // grandes vues débordaient ou touchaient les bords.
-        let (mut h, _dir) = harness();
-        h.set_size(vec2(620.0, 700.0));
-        h.run_steps(3);
-        let window = h.ctx.content_rect();
-        let check = |h: &mut Harness<'static, TriApp>, what: &str| {
-            h.run_steps(4);
-            let rects = dialog_rects(h);
-            assert!(!rects.is_empty(), "{what} : une boîte");
-            for r in rects {
+        // grandes vues débordaient ou touchaient les bords ; puis les grandes boîtes
+        // n'avaient pas toutes la même marge.
+        for width in [620.0, 960.0] {
+            let (mut h, _dir) = harness();
+            h.set_size(vec2(width, 700.0));
+            h.run_steps(3);
+            let window = h.ctx.content_rect();
+            let check = |h: &mut Harness<'static, TriApp>, what: &str| -> f32 {
+                h.run_steps(4);
+                let rects = dialog_rects(h);
+                assert!(!rects.is_empty(), "{what} : une boîte");
+                let r = rects[0];
                 let (left, right) = (r.left() - window.left(), window.right() - r.right());
                 assert!(
                     left >= DIALOG_AIR - 0.5 && right >= DIALOG_AIR - 0.5,
-                    "{what} : {r:?} trop près des bords de {window:?}"
+                    "{what} ({width}) : {r:?} trop près des bords de {window:?}"
                 );
                 assert!(
                     (left - right).abs() < 2.0,
-                    "{what} : {left} à gauche, {right} à droite"
+                    "{what} ({width}) : {left} à gauche, {right} à droite"
+                );
+                press(h, Key::Escape, Modifiers::NONE);
+                h.run_steps(3);
+                left
+            };
+            press(&mut h, Key::P, CMD | Modifiers::SHIFT);
+            type_text(&mut h, "coll");
+            check(&mut h, "palette");
+            // Les grandes boîtes : la même marge (la fenêtre est plus étroite que leur
+            // largeur commune).
+            let mut margins = Vec::new();
+            act(&mut h, Action::Settings);
+            margins.push(("réglages", check(&mut h, "réglages")));
+            act(&mut h, Action::HistogramLarge);
+            margins.push(("grand histogramme", check(&mut h, "grand histogramme")));
+            act(&mut h, Action::PaletteView);
+            margins.push(("couleurs", check(&mut h, "couleurs")));
+            act(&mut h, Action::Help);
+            margins.push(("aide", check(&mut h, "aide")));
+            for (what, m) in &margins {
+                assert!(
+                    (m - margins[0].1).abs() < 2.0,
+                    "{width} : {what} {m}, réglages {}",
+                    margins[0].1
                 );
             }
-            press(h, Key::Escape, Modifiers::NONE);
-            h.run_steps(3);
-        };
-        press(&mut h, Key::P, CMD | Modifiers::SHIFT);
-        type_text(&mut h, "coll");
-        check(&mut h, "palette");
+        }
+    }
+
+    #[test]
+    fn the_grey_backdrop_of_a_dialog_covers_the_whole_window() {
+        // Retour du 12/12/2026 : borner la boîte par sa zone bornait aussi le fond grisé.
+        let (mut h, _dir) = harness();
+        h.set_size(vec2(620.0, 700.0));
         act(&mut h, Action::Settings);
-        check(&mut h, "réglages");
-        act(&mut h, Action::HistogramLarge);
-        check(&mut h, "grand histogramme");
-        act(&mut h, Action::PaletteView);
-        check(&mut h, "couleurs");
-        act(&mut h, Action::Help);
-        check(&mut h, "aide");
+        h.run_steps(4);
+        let window = h.ctx.content_rect();
+        let covered = h.output().shapes.iter().any(|c| {
+            c.clip_rect.contains_rect(window)
+                && matches!(&c.shape, egui::Shape::Rect(r) if r.rect.contains_rect(window)
+                    && r.fill.a() > 0 && r.fill.a() < 255)
+        });
+        assert!(covered, "un fond grisé sur toute la fenêtre");
     }
 
     #[test]

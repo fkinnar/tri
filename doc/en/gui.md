@@ -1087,7 +1087,13 @@ system one ("cold" measurements, experiments).
   `DIALOG_AIR` (16 points); a free-width dialog wider than the window is brought back
   inside (`fit_width`). The palette cuts titles that are too long (in full on hover), the
   settings narrow the section list and the name column, the colours view shrinks the
-  image; palette, settings and the large views are exactly centred.
+  image; palette, settings and the large views are exactly centred. The **large
+  dialogs** (help, settings, large histogram, colours) share one width,
+  `[gui.dialogs] large_width` (1200 points, `help_width` before): in a narrower window,
+  they all have the same margin. The dialog is kept away from the edges from its measured
+  width, not through its area (which also carries the grey background: bounded with it,
+  it left a light band around, 2026-12-12 feedback). Large histogram with its photo: the
+  photo takes at most a third of the width.
 - **Close cross** (2026-10-24, issue #39): every dialog (common `Dialog` frame) has the
   same cross at the top right, at the title's height, labelled "Close"; no more "Close"
   button at the bottom (Cancel stays in dialogs to confirm). Without a cross

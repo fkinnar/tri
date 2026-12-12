@@ -1609,8 +1609,11 @@ focus_line_width = 2.0
 focus_line_length = 24.0
 # Côté des boutons à icône (actions sur le fichier, dans la boîte du clic droit), en points.
 icon_size = 34.0
-# Largeur de l'aide (<core.app.help>), en points (au plus 90 % de la fenêtre).
-help_width = 1200.0
+# Largeur des grandes boîtes : aide, réglages, grand histogramme, couleurs (points).
+#
+# La même pour toutes ; dans une fenêtre plus étroite, elles en prennent toute la largeur,
+# moins la même marge de chaque côté.
+large_width = 1200.0
 # Largeur de sa colonne des libellés, en points : un libellé plus long passe à la ligne.
 help_label_width = 480.0
 # Largeur de la liste des thèmes, à gauche de l'aide, en points.
@@ -1891,8 +1894,9 @@ menu_inline = ["open", "files"]
 # Histogramme (données du capteur pour un RAW), en haut du panneau des métadonnées :
 # affiché au démarrage (<core.view.histogram>), échelle "ev" (IL sous la saturation) ou
 # "linear" (<core.view.histogram_scale> bascule). Grand histogramme
-# (<core.view.histogram_large>, ou clic sur l'histogramme du panneau) : part
-# de la largeur de la fenêtre.
+# (<core.view.histogram_large>, ou clic sur l'histogramme du panneau) : sa hauteur,
+# part de la hauteur de la fenêtre (sa largeur : celle des grandes boîtes,
+# [gui.dialogs] large_width).
 visible = true
 scale = "ev"
 large = 0.7

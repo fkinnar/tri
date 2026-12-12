@@ -860,8 +860,11 @@ pub struct DialogSettings {
     pub focus_line_length: f32,
     /// Côté des boutons à icône (actions sur le fichier de la boîte du clic droit).
     pub icon_size: f32,
-    /// Largeur de l'aide (F1), points (au plus 90 % de la fenêtre).
-    pub help_width: f32,
+    /// Largeur des grandes boîtes (aide, réglages, grand histogramme, couleurs), points :
+    /// la même pour toutes, et la même marge autour, la fenêtre étroite (12/12/2026).
+    /// `help_width` avant, encore accepté.
+    #[serde(alias = "help_width")]
+    pub large_width: f32,
     /// Largeur de sa colonne des libellés, points : au-delà, sur deux lignes.
     pub help_label_width: f32,
     /// Largeur de la liste des thèmes, à gauche de l'aide (points).
@@ -944,7 +947,7 @@ impl Default for DialogSettings {
             focus_line_width: 2.0,
             focus_line_length: 24.0,
             icon_size: 34.0,
-            help_width: 1200.0,
+            large_width: 1200.0,
             help_label_width: 480.0,
             help_topics_width: 230.0,
             help_row_padding: 3.0,
@@ -1834,7 +1837,8 @@ pub struct HistogramSettings {
     pub visible: bool,
     /// Échelle au démarrage (`Maj+I` bascule).
     pub scale: HistogramScale,
-    /// Grand histogramme (`Maj+E`) : part de la largeur de la fenêtre (0,2 à 1).
+    /// Grand histogramme (`Maj+E`) : sa hauteur, part de la hauteur de la fenêtre (0,2 à 1,
+    /// fois 0,6) ; sa largeur est celle des grandes boîtes (`[gui.dialogs] large_width`).
     pub large: f32,
     /// IL montrés sous la saturation, en échelle IL : 0 (défaut) = plage utile de
     /// l'image (~13,9 IL pour un RAW 14 bits, ~11,7 pour un JPEG) ; positif : plafond.
@@ -2200,6 +2204,15 @@ mod tests {
         let text = include_str!("../../doc/config.example.toml");
         let parsed: AppSettings = tri::settings::parse(text).unwrap();
         assert_eq!(parsed, AppSettings::default());
+    }
+
+    #[test]
+    fn the_old_help_width_still_sets_the_large_dialogs() {
+        // `help_width` devenu `large_width` le 12/12/2026 : un fichier qui l'a encore reste
+        // valide, et garde sa valeur.
+        let parsed: AppSettings =
+            tri::settings::parse("[gui.dialogs]\nhelp_width = 900.0\n").unwrap();
+        assert_eq!(parsed.gui.dialogs.large_width, 900.0);
     }
 
     #[test]
