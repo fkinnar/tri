@@ -3825,7 +3825,9 @@ mod tests {
             "Cmd+Q reste au système"
         );
         assert_eq!(km.action(Key::Q, Modifiers::MAC_CMD), None);
-        assert_eq!(km.action(Key::O, Modifiers::CTRL), None, "Ctrl+O : libre");
+        // Ctrl+G : libre partout (Ctrl+O, libre jusqu'au 12/12/2026, est devenu « Ouvrir un
+        // dossier » sous Linux et Windows).
+        assert_eq!(km.action(Key::G, Modifiers::CTRL), None, "Ctrl+G : libre");
         assert_eq!(km.action(Key::L, Modifiers::ALT), None);
         assert_eq!(Chord::from_event(Key::ArrowLeft, Modifiers::ALT), None);
         // Cmd+Z : annuler sur macOS, rien ailleurs (retour du 20/11/2026 : les raccourcis
