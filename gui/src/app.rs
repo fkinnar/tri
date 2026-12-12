@@ -46252,39 +46252,6 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_is_opened_by_typing_its_path() {
-        let (mut h, dir) = harness();
-        let other = dir.path().join("autre");
-        std::fs::create_dir(&other).unwrap();
-        image::RgbImage::from_pixel(64, 48, image::Rgb([200, 50, 50]))
-            .save(other.join("x0.jpg"))
-            .unwrap();
-        // Depuis le plein écran : retour à la grille du dossier ouvert.
-        act(&mut h, Action::Open);
-        assert_eq!(h.state().mode, Mode::View);
-        act(&mut h, Action::OpenFolder);
-        let start = h.state().open_dialog.as_ref().unwrap().text.clone();
-        let sep = std::path::MAIN_SEPARATOR;
-        assert_eq!(start, format!("{}{sep}", h.state().folder.dir.display()));
-        // Pas un dossier : la boîte le dit et reste ouverte.
-        let ok = t!("open-folder-ok");
-        h.state_mut().open_dialog.as_mut().unwrap().text =
-            other.join("x0.jpg").to_string_lossy().into_owned();
-        h.run_steps(2);
-        h.get_by_label(&ok).click();
-        h.run_steps(2);
-        assert!(h.state().open_dialog.as_ref().unwrap().error.is_some());
-        h.state_mut().open_dialog.as_mut().unwrap().text = format!("{}{sep}", other.display());
-        h.run_steps(2);
-        h.get_by_label(&ok).click();
-        run_until(&mut h, |app| {
-            app.open_dialog.is_none() && app.folder.dir == other && app.files.len() == 1
-        });
-        assert_eq!(h.state().mode, Mode::Grid);
-        assert_eq!(h.state().focus, crate::actions::Scope::Images);
-    }
-
-    #[test]
     fn the_folder_panel_opens_another_folder() {
         let (mut h, dir) = harness();
         let other = dir.path().join("autre");
@@ -57051,6 +57018,39 @@ mod tests {
         h.run_steps(2);
         assert_eq!(h.state().folder.notes.notes(&files[1]).stars, 5);
         assert_eq!(h.state().folder.notes.notes(&files[0]).stars, 3);
+    }
+
+    #[test]
+    fn a_folder_is_opened_by_typing_its_path() {
+        let (mut h, dir) = harness();
+        let other = dir.path().join("autre");
+        std::fs::create_dir(&other).unwrap();
+        image::RgbImage::from_pixel(64, 48, image::Rgb([200, 50, 50]))
+            .save(other.join("x0.jpg"))
+            .unwrap();
+        // Depuis le plein écran : retour à la grille du dossier ouvert.
+        act(&mut h, Action::Open);
+        assert_eq!(h.state().mode, Mode::View);
+        act(&mut h, Action::OpenFolder);
+        let start = h.state().open_dialog.as_ref().unwrap().text.clone();
+        let sep = std::path::MAIN_SEPARATOR;
+        assert_eq!(start, format!("{}{sep}", h.state().folder.dir.display()));
+        // Pas un dossier : la boîte le dit et reste ouverte.
+        let ok = t!("open-folder-ok");
+        h.state_mut().open_dialog.as_mut().unwrap().text =
+            other.join("x0.jpg").to_string_lossy().into_owned();
+        h.run_steps(2);
+        h.get_by_label(&ok).click();
+        h.run_steps(2);
+        assert!(h.state().open_dialog.as_ref().unwrap().error.is_some());
+        h.state_mut().open_dialog.as_mut().unwrap().text = format!("{}{sep}", other.display());
+        h.run_steps(2);
+        h.get_by_label(&ok).click();
+        run_until(&mut h, |app| {
+            app.open_dialog.is_none() && app.folder.dir == other && app.files.len() == 1
+        });
+        assert_eq!(h.state().mode, Mode::Grid);
+        assert_eq!(h.state().focus, crate::actions::Scope::Images);
     }
 
     #[test]
