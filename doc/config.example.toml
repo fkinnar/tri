@@ -1241,6 +1241,12 @@ bar_icon_size = 24.0
 # Barre de filtres (type, étoiles, drapeau, couleurs) affichée au démarrage ;
 # <core.view.filter_bar> l'affiche ou la masque.
 filter_bar = true
+# Largeur minimale laissée aux images (points) ; 0 : jamais.
+#
+# Dans une fenêtre plus étroite (fenêtres en tuiles ou en colonnes), le panneau des dossiers
+# se masque, puis celui des métadonnées. Leur touche (<core.view.folders>,
+# <core.view.metadata>) les remontre quand même.
+min_image_width = 400.0
 # Sans dossier en argument, rouvrir le dernier dossier ouvert (mémorisé dans le dossier de
 # données : ~/.local/share/tri, ~/Library/Application Support/tri, %APPDATA%\tri).
 reopen_last = true

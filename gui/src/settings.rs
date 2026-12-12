@@ -287,6 +287,10 @@ pub struct GuiSettings {
     pub bar_icon_size: f32,
     /// Barre de filtres affichée au démarrage (Maj+F l'affiche ou la masque).
     pub filter_bar: bool,
+    /// Largeur minimale laissée aux images (points) : une fenêtre plus étroite masque le
+    /// panneau des dossiers, puis celui des métadonnées (fenêtres en tuiles ou en colonnes,
+    /// idée du 12/12/2026) ; leur touche les remontre. 0 : jamais.
+    pub min_image_width: f32,
     /// Sans dossier en argument, rouvrir le dernier dossier ouvert.
     pub reopen_last: bool,
     /// Tri par date de prise de vue en mode léger : à partir de ce nombre de dates à lire,
@@ -405,6 +409,7 @@ impl Default for GuiSettings {
             analysis_refilter_ms: 5000,
             bar_icon_size: 24.0,
             filter_bar: true,
+            min_image_width: 400.0,
             reopen_last: true,
             sort_dates_ask: 200,
             image_focus: true,

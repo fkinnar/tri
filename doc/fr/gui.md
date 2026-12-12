@@ -162,7 +162,10 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   « décharger » passe à l'accent et « éjecter » en rouge (`[gui.colors] error`) : deux
   petites icônes voisines à ne pas confondre (24/10/2026, issue n° 41). Le
   dossier ouvert est déplié et montré au démarrage. `Maj+D` affiche ou masque le
-  panneau ; réglages `[gui.folders]` (affiché, largeur, retrait, dossiers cachés). Sans
+  panneau. Fenêtre étroite (tuiles, colonnes, 12/12/2026) : faute de laisser
+  `[gui] min_image_width` points aux images (400), le panneau des dossiers se masque,
+  puis celui des métadonnées ; leur touche les remontre sans changer le choix enregistré,
+  et ils reviennent quand la fenêtre s'élargit (`NarrowPanels`). Réglages `[gui.folders]` (affiché, largeur, retrait, dossiers cachés). Sans
   dossier en argument, `tri-gui` rouvre le dernier dossier ouvert (`[gui] reopen_last`,
   mémorisé par le moteur dans le dossier de données), sinon s'ouvre sur le panneau,
   avec au centre, en grand et en gris, l'invitation à choisir un dossier. Dernier dossier

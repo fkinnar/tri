@@ -150,7 +150,10 @@ system one ("cold" measurements, experiments).
   icon, not clickable: no accidental ejection (user's idea, 2026-10-17). On hover, the
   "offload" icon turns to the accent and "eject" to red (`[gui.colors] error`): two
   small neighbouring icons not to be confused (2026-10-24, issue #41). The open folder
-  is expanded and shown at startup. `Shift+D` shows or hides the panel; settings
+  is expanded and shown at startup. `Shift+D` shows or hides the panel. Narrow window (tiles, columns, 2026-12-12):
+  when the images would get less than `[gui] min_image_width` points (400), the folders
+  panel hides, then the metadata panel; their key shows them anyway without changing the
+  saved choice, and they come back when the window gets wider (`NarrowPanels`). Settings
   `[gui.folders]` (shown, width, indent, hidden folders). Without a folder argument,
   `tri-gui` reopens the last opened folder (`[gui] reopen_last`, remembered by the engine
   in the data folder), otherwise opens on the panel, with the invitation to pick a folder
