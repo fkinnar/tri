@@ -1910,6 +1910,9 @@ pub enum Scope {
     Metadata,
     /// Le grand histogramme (boîte ouverte).
     Histogram,
+    /// Les couleurs en grand (boîte ouverte) : leurs touches seules (`g` N&B, `m`
+    /// masses…), comme dans le grand histogramme ; ailleurs, après `c`.
+    Colours,
     /// Le recadrage (plein écran).
     Crop,
     /// La galerie de toute la carte (boîte de déchargement, #600) : ses touches propres
@@ -1921,6 +1924,12 @@ pub enum Scope {
 }
 
 impl Action {
+    /// Préfixe qui atteint l'action d'un panneau hors de ce panneau : `c` pour les couleurs
+    /// (`c g` partout, `g` seul dans les couleurs en grand ; 12/12/2026).
+    pub fn prefix(self) -> Option<Chord> {
+        (self.scope() == Some(Scope::Colours)).then_some(plain(Key::C))
+    }
+
     /// Panneau où l'action vaut ; `None` : partout.
     pub fn scope(self) -> Option<Scope> {
         use Action::*;
@@ -1945,6 +1954,8 @@ impl Action {
             HistogramRed | HistogramGreen | HistogramBlue | HistogramAll | HistogramLuminance
             | HistogramPhoto | HistogramCamera | HistogramAfter | HistogramScale
             | HistogramChannel => Some(Scope::Histogram),
+            ColoursPerceived | ColoursAuto | ColoursMassesAuto | ColoursSmoothMore
+            | ColoursSmoothLess | ColoursMasses | ColoursGrey => Some(Scope::Colours),
             OffloadCut => Some(Scope::Offload),
             EyedropperZoom | EyedropperLoupe => Some(Scope::Eyedropper),
             _ => None,
@@ -2696,8 +2707,11 @@ impl Keymap {
         // Une séquence du leader atteint les actions de tous les panneaux (`<leader> i r` :
         // un canal de l'histogramme, sans l'ouvrir en grand).
         let by_leader = |k: &[Chord]| k.len() > 1 && Some(k[0]) == self.leader;
-        let usable =
-            |k: &[Chord], a: &Action| a.scope().is_none_or(|s| s == self.focus) || by_leader(k);
+        // Et le préfixe d'un panneau, partout (`c g` : le N&B des couleurs).
+        let by_prefix = |k: &[Chord], a: &Action| k.len() > 1 && a.prefix() == Some(k[0]);
+        let usable = |k: &[Chord], a: &Action| {
+            a.scope().is_none_or(|s| s == self.focus) || by_leader(k) || by_prefix(k, a)
+        };
         // Une touche du panneau actif l'emporte sur une action générale, qui l'emporte sur
         // celle d'un autre panneau (par le leader : `<leader> r d` développe dans darktable
         // depuis les images, ouvre le dossier dans darktable depuis les dossiers).

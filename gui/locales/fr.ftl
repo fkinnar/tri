@@ -546,6 +546,7 @@ place-view = Plein écran
 place-compare = Comparaison
 place-crop = Version
 place-histogram = Grand histogramme
+place-colours = Couleurs en grand
 place-folders = Panneau des dossiers
 place-metadata = Panneau des métadonnées
 help-here-search-hint = Tapez pour filtrer…

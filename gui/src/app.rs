@@ -25504,6 +25504,7 @@ impl TriApp {
                 crate::actions::Scope::Metadata => Some(t!("focus-metadata")),
                 crate::actions::Scope::Images
                 | crate::actions::Scope::Histogram
+                | crate::actions::Scope::Colours
                 | crate::actions::Scope::Crop
                 | crate::actions::Scope::Offload
                 | crate::actions::Scope::Eyedropper => None,
@@ -30671,6 +30672,7 @@ impl TriApp {
         match self.effective_focus() {
             Scope::Crop => Place::Crop,
             Scope::Histogram => Place::Histogram,
+            Scope::Colours => Place::Colours,
             // La galerie de déchargement n'a pas d'aide « ici » à elle.
             Scope::Offload => Place::Grid,
             Scope::Folders => Place::Folders,
@@ -30698,6 +30700,11 @@ impl TriApp {
         }
         if self.histogram_large {
             return Scope::Histogram;
+        }
+        // Couleurs en grand : g, m, p… seules, comme dans le grand histogramme (retour du
+        // 12/12/2026).
+        if self.palette_view {
+            return Scope::Colours;
         }
         match self.focus {
             Scope::Folders if self.folder_panel_shown() => Scope::Folders,
@@ -30756,8 +30763,12 @@ impl TriApp {
                 self.narrow.show_metadata = true;
                 self.scroll_to_cursor = true;
             }
-            Scope::Images | Scope::Histogram | Scope::Crop | Scope::Offload | Scope::Eyedropper => {
-            }
+            Scope::Images
+            | Scope::Histogram
+            | Scope::Colours
+            | Scope::Crop
+            | Scope::Offload
+            | Scope::Eyedropper => {}
         }
     }
 
@@ -40767,6 +40778,29 @@ mod tests {
         h.get_by_label(&t!("cancel")).click();
         h.run_steps(3);
         assert!(h.state().palette_view, "rouverte");
+    }
+
+    #[test]
+    fn the_large_colours_take_their_letters_alone_and_after_c_elsewhere() {
+        // Retour du 12/12/2026 : comme le grand histogramme, des touches seules dans la
+        // boîte (g : N&B, m : masses…) ; ailleurs, `c g`, `c m`.
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        let grey = |h: &Harness<'_, TriApp>| h.state().palette_view_grey;
+        let before = grey(&h);
+        press(&mut h, Key::G, Modifiers::NONE);
+        h.run_steps(3);
+        assert_eq!(grey(&h), before, "g seul hors de la boîte : pas le N&B");
+        press(&mut h, Key::C, Modifiers::NONE);
+        press(&mut h, Key::G, Modifiers::NONE);
+        h.run_steps(2);
+        assert_ne!(grey(&h), before, "c g partout");
+        assert!(h.state().palette_view, "c g ouvre la boîte");
+        assert_eq!(h.state().effective_focus(), crate::actions::Scope::Colours);
+        let now = grey(&h);
+        press(&mut h, Key::G, Modifiers::NONE);
+        h.run_steps(2);
+        assert_ne!(grey(&h), now, "g seul dans la boîte");
     }
 
     #[test]
