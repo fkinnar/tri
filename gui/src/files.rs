@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 
-use eframe::egui::{self, Key, Modifiers, Pos2, ScrollArea};
+use eframe::egui::{self, Key, Pos2, ScrollArea};
 use tri::files::{self, DeletePlan, FileError, FileSettings, TransferMode};
 
 /// Boîte ouverte.
@@ -697,11 +697,9 @@ pub struct Transfer {
     at: Pos2,
     /// Première image : le champ prend le focus.
     fresh: bool,
-    /// Champ du chemin (complétion par Tab).
+    /// Champ du chemin (complétion par Tab), avec les destinations récentes (la plus
+    /// récente d'abord) dans sa liste, choisies aux flèches comme les dossiers proposés.
     field: crate::path_field::PathField,
-    /// Destinations récentes (la plus récente d'abord), et celle montrée par les flèches.
-    recents: Vec<PathBuf>,
-    recent: Option<usize>,
     /// Erreur au lancement (création du dossier…), montrée dans la boîte.
     error: Option<String>,
     job: Option<Job>,
@@ -920,9 +918,9 @@ impl FileDialog {
             input: dest.map(tilde).unwrap_or_default(),
             at,
             fresh: true,
-            field: Default::default(),
-            recents,
-            recent: None,
+            field: crate::path_field::PathField::with_recents(
+                recents.iter().map(|p| tilde(p)).collect(),
+            ),
             error: None,
             job: None,
             pairs: None,
@@ -1561,34 +1559,6 @@ impl Transfer {
             && dest.parent().is_some_and(Path::is_dir);
         let (mut confirm, mut cancel) = (false, false);
         let id = destination_field_id();
-        let focused = ctx.memory(|m| m.has_focus(id));
-        // Flèches pour les destinations récentes (Tab : le champ de chemin).
-        let (up, down) = if focused {
-            ctx.input_mut(|i| {
-                (
-                    i.consume_key(Modifiers::NONE, Key::ArrowUp),
-                    i.consume_key(Modifiers::NONE, Key::ArrowDown),
-                )
-            })
-        } else {
-            (false, false)
-        };
-        if up && !self.recents.is_empty() {
-            let i = self
-                .recent
-                .map_or(0, |i| (i + 1).min(self.recents.len() - 1));
-            self.use_recent(i);
-        }
-        if down {
-            match self.recent {
-                Some(0) | None => {
-                    self.recent = None;
-                    self.input.clear();
-                }
-                Some(i) => self.use_recent(i - 1),
-            }
-        }
-        let mut picked = None;
         let modal = crate::app::modal_at("transfer_dialog", self.at)
             .title(title)
             .show(ctx, |ui| {
@@ -1600,9 +1570,6 @@ impl Transfer {
                 let field = self.field.show(ui, id, &mut self.input, 420.0);
                 if std::mem::take(&mut self.fresh) {
                     field.request_focus();
-                }
-                if field.changed() {
-                    self.recent = None;
                 }
                 let enter = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                 ui.weak(t!("transfer-hint"));
@@ -1672,16 +1639,6 @@ impl Transfer {
                 if let Some(e) = &self.error {
                     ui.colored_label(ui.visuals().error_fg_color, e);
                 }
-                if !self.recents.is_empty() {
-                    ui.add_space(6.0);
-                    ui.weak(t!("transfer-recent"));
-                    for (i, recent) in self.recents.iter().enumerate() {
-                        let text = tilde(recent);
-                        if ui.selectable_label(self.recent == Some(i), text).clicked() {
-                            picked = Some(i);
-                        }
-                    }
-                }
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     let ok = plan.is_ok() || create;
@@ -1695,10 +1652,6 @@ impl Transfer {
             });
         if pairs != settings.pairs {
             self.pairs = Some(pairs);
-        }
-        if let Some(i) = picked {
-            self.use_recent(i);
-            ctx.memory_mut(|m| m.request_focus(id));
         }
         if confirm {
             self.start(ctx, settings, &dest, create);
@@ -1720,14 +1673,6 @@ impl Transfer {
                 [one] => t!("transfer-folder-title", name = file_name(one)),
                 _ => t!("transfer-folders-title", n = dirs.len()),
             },
-        }
-    }
-
-    fn use_recent(&mut self, i: usize) {
-        if let Some(path) = self.recents.get(i) {
-            self.recent = Some(i);
-            self.input = tilde(path);
-            self.field.replaced();
         }
     }
 

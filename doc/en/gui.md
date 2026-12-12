@@ -834,6 +834,12 @@ system one ("cold" measurements, experiments).
   export, offload, copy from a server, folders of the settings window, `folder` of export
   presets included) has a button opening the system's folder chooser (`rfd`), at the typed
   path or its nearest existing parent, otherwise at the home folder; Tab completion stays.
+  **List under the field** (2026-12-12, user feedback: one control for every path
+  field): while the field has the keyboard, the folders starting like the text are
+  suggested as you type (name only, path on hover; each folder read once, not on every
+  key), or the recent destinations of "Copy / move to…" while nothing is typed. Up / down
+  arrows: choose a line, the text follows (above the first one, the previous text comes
+  back); a click too.
 - **Cache size and clearing** (2026-11-10, issue #128, `gui/src/cache_panel.rs`): at the
   top of the "Cache" section of the settings window, the size of each family of levels
   (thumbnails, camera previews, RAW previews, 1:1, developed, analyses) and the total,
@@ -1733,7 +1739,7 @@ filtered on the setting (`section.key`); a click too; Esc closes. As in vim, `q`
 user under Omarchy: a folder opened with the keyboard alone, panel hidden or not): a box
 with the path field, filled with the open folder. The subfolders starting like the typed
 text are listed as you type (names only, the path on hover, a click takes one; each folder
-read once, not on every key: `PathField::live`), Tab completes, "Browse…" opens the
+read once, not on every key: `PathField`, the same control as every path field), up / down arrows to choose, Tab completes, "Browse…" opens the
 system's window, Enter opens. Not a folder: said in the box, which stays open. The folder
 opens in the grid, shown in the tree, like a folder found by the search (`open_dialog.rs`). Each action shows its
 keys: shortcuts are learnt along the way, and actions without a shortcut become reachable

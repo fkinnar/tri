@@ -172,7 +172,7 @@ gardent leurs notes.
   dossier déplacé garde sa case « Emporter le cache » (tout son rangement suit).
 - Interface : `y` (copier, *yank* de vim) et `Ctrl+X` (déplacer, « couper » ; `x` supprime,
   comme dans vim), sur la sélection,
-  et boutons du clic droit ; boîte avec champ (Tab complète, flèches haut / bas : récentes,
+  et boutons du clic droit ; boîte avec champ (Tab complète ; destinations récentes dans la liste du champ, flèches haut / bas pour choisir, comme les dossiers proposés ;
   dossier absent créé s'il n'en manque qu'un niveau), bascule copier / déplacer,
   progression pendant la copie (dans un fil : la fenêtre reste vivante). « Continuer en
   arrière-plan » (25/10/2026, issue n° 72) referme la boîte : la copie continue, sa

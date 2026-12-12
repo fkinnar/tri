@@ -1,7 +1,7 @@
 //! Boîte « Ouvrir un dossier » (`Cmd+O`, `:o` dans la palette ; idée du 12/12/2026, sous
 //! Omarchy : ouvrir un dossier tout au clavier, sans passer par le panneau des dossiers).
 //! On tape le chemin : les dossiers qui commencent ainsi sont proposés pendant la frappe,
-//! Tab complète, « Parcourir… » ouvre la fenêtre du système ([`PathField::live`]).
+//! Tab complète, « Parcourir… » ouvre la fenêtre du système ([`PathField`]).
 
 use std::path::PathBuf;
 
@@ -42,9 +42,12 @@ impl OpenDialog {
                 }
             })
             .unwrap_or_default();
+        let mut field = PathField::default();
+        // Curseur en fin du dossier prérempli : on tape la suite.
+        field.replaced();
         OpenDialog {
             text,
-            field: PathField::live(),
+            field,
             error: None,
         }
     }

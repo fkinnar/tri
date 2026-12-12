@@ -872,6 +872,12 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   fenêtre de réglages, `folder` des préréglages d'export compris) a un bouton qui ouvre
   la fenêtre de choix de dossier du système (`rfd`), au chemin tapé ou à son plus proche
   parent existant, sinon au dossier personnel ; la complétion par Tab reste.
+  **Liste sous le champ** (12/12/2026, retour de l'utilisateur : un seul contrôle pour
+  tous les champs de chemin) : tant que le champ a le clavier, les dossiers qui commencent
+  comme le texte sont proposés pendant la frappe (le nom seul, le chemin au survol ; chaque
+  dossier lu une fois, pas à chaque touche), ou les destinations récentes de « Copier /
+  déplacer vers… » tant que rien n'est tapé. Flèches haut / bas : choisir une ligne, le
+  texte la suit (au-dessus de la première, le texte d'avant revient) ; un clic aussi.
 - **Place du cache et vidage** (10/11/2026, issue n° 128, `gui/src/cache_panel.rs`) : en
   tête de la section « Cache » de la fenêtre de réglages, la place de chaque famille de
   niveaux (vignettes, aperçus boîtier, aperçus RAW, 1:1, développés, analyses) et le
@@ -1843,7 +1849,7 @@ l'utilisateur sous Omarchy : ouvrir un dossier tout au clavier, panneau masqué 
 une boîte avec le champ de chemin, prérempli du dossier ouvert. Les sous-dossiers qui
 commencent comme le texte tapé sont proposés pendant la frappe (le nom seul, le chemin au
 survol, un clic en prend un ; chaque dossier lu une fois, pas à chaque touche :
-`PathField::live`), Tab complète, « Parcourir… » ouvre la fenêtre du système, Entrée
+`PathField`, le même contrôle que tous les champs de chemin), flèches haut / bas pour choisir, Tab complète, « Parcourir… » ouvre la fenêtre du système, Entrée
 ouvre. Pas un dossier : la boîte le dit et reste ouverte. Le dossier s'ouvre dans la
 grille, montré dans l'arborescence, comme un dossier trouvé par la recherche
 (`open_dialog.rs`). Chaque action montre ses touches :

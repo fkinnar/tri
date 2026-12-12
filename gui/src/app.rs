@@ -45864,9 +45864,10 @@ mod tests {
         assert!(dest.join("img0.jpg").exists() && !photos.join("img0.jpg").exists());
         assert_eq!(h.state().files.len(), 2, "dossier relu");
         assert!(h.state().file_error.is_none());
-        // y : copier ; la destination récente revient par la flèche du haut.
+        // Copier : la destination récente, en tête de la liste du champ, choisie par la
+        // flèche du bas (12/12/2026 : la même liste que les dossiers proposés).
         press(&mut h, Key::C, CMD);
-        press(&mut h, Key::ArrowUp, Modifiers::NONE);
+        press(&mut h, Key::ArrowDown, Modifiers::NONE);
         press(&mut h, Key::Enter, Modifiers::NONE);
         run_until(&mut h, |app| app.file_dialog.is_none());
         assert!(dest.join("img1.jpg").exists() && photos.join("img1.jpg").exists());
@@ -57018,6 +57019,34 @@ mod tests {
         h.run_steps(2);
         assert_eq!(h.state().folder.notes.notes(&files[1]).stars, 5);
         assert_eq!(h.state().folder.notes.notes(&files[0]).stars, 3);
+    }
+
+    #[test]
+    fn a_folder_is_chosen_with_the_arrows_and_opened_with_enter() {
+        let (mut h, dir) = harness();
+        let photos = h.state().folder.dir.clone();
+        for name in ["a-vide", "b-images"] {
+            std::fs::create_dir(photos.join(name)).unwrap();
+        }
+        image::RgbImage::from_pixel(64, 48, image::Rgb([200, 50, 50]))
+            .save(photos.join("b-images").join("x0.jpg"))
+            .unwrap();
+        press(&mut h, Key::O, CMD);
+        assert!(h.state().open_dialog.is_some());
+        h.run_steps(2);
+        assert!(h.ctx.egui_wants_keyboard_input(), "le champ a le clavier");
+        press(&mut h, Key::ArrowDown, Modifiers::NONE);
+        press(&mut h, Key::ArrowDown, Modifiers::NONE);
+        let sep = std::path::MAIN_SEPARATOR;
+        assert_eq!(
+            h.state().open_dialog.as_ref().unwrap().text,
+            format!("{}{sep}b-images{sep}", photos.display())
+        );
+        press(&mut h, Key::Enter, Modifiers::NONE);
+        run_until(&mut h, |app| {
+            app.open_dialog.is_none() && app.folder.dir == photos.join("b-images")
+        });
+        let _ = dir;
     }
 
     #[test]
