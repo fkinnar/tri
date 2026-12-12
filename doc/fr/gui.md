@@ -225,7 +225,9 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
     28/11/2026) garde **les mieux notées de chaque dossier**, pas forcément à la même note
     (`notes::TopPerFolder`, après les autres filtres ; le dossier de chaque photo, utile
     dans « Toutes les photos », les dossiers choisis, ou avec les sous-dossiers ; un
-    dossier sans note disparaît) ; le bouton s'allume, un petit dossier en plus
+    dossier sans note disparaît ; recalculée à chaque changement de note, 12/12/2026 : la
+    seule photo du haut d'un dossier redescendue, ses voisines à la nouvelle meilleure note
+    apparaissent) ; le bouton s'allume, un petit dossier en plus
     (`marks::small_folder`), retenu par dossier (`FolderView::stars_top_per_folder`) ; un
     troisième clic l'enlève. Ce troisième état n'existe que si les photos viennent de
     plusieurs dossiers (plusieurs dossiers, ou un dossier et ses sous-dossiers :
