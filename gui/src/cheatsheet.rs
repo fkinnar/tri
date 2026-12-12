@@ -20,6 +20,8 @@ pub enum Place {
     Crop,
     /// Grand histogramme ouvert.
     Histogram,
+    /// Couleurs en grand ouvertes.
+    Colours,
     /// Panneau des dossiers (il a le clavier).
     Folders,
     /// Panneau des métadonnées (il a le clavier).
@@ -38,6 +40,7 @@ impl Place {
             Place::Grid | Place::View | Place::Compare => Scope::Images,
             Place::Crop => Scope::Crop,
             Place::Histogram => Scope::Histogram,
+            Place::Colours => Scope::Colours,
             Place::Folders => Scope::Folders,
             Place::Metadata => Scope::Metadata,
         }
@@ -235,6 +238,8 @@ mod tests {
         assert!(has(Place::Metadata, Action::MetaCopy));
         assert!(has(Place::Histogram, Action::HistogramRed));
         assert!(!has(Place::Histogram, Action::NavNext));
+        assert!(has(Place::Colours, Action::ColoursGrey));
+        assert!(!has(Place::Colours, Action::NavNext));
         assert!(has(Place::Crop, Action::CropSave));
         assert!(has(Place::Crop, Action::Back));
         assert!(!has(Place::Crop, Action::NavNext));
@@ -255,6 +260,7 @@ mod tests {
             Place::Compare,
             Place::Crop,
             Place::Histogram,
+            Place::Colours,
             Place::Folders,
             Place::Metadata,
         ] {

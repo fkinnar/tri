@@ -18749,6 +18749,18 @@ impl TriApp {
                     return;
                 }
                 let visible = self.colours_visible();
+                // Le lissage des masses en mode simple (masses décochées, ou couleurs cachées,
+                // qui repartiraient des réglages par défaut) : rien, le lissage n'y a pas de
+                // sens (retour du 12/12/2026 : `l` dans la boîte simple cochait les masses ;
+                // avant le mode simple, il les allumait).
+                if (!visible || !self.palette_view_masses)
+                    && matches!(
+                        action,
+                        Action::ColoursSmoothMore | Action::ColoursSmoothLess
+                    )
+                {
+                    return;
+                }
                 if !visible {
                     self.reset_colours();
                 }
@@ -25554,6 +25566,7 @@ impl TriApp {
                 crate::actions::Scope::Metadata => Some(t!("focus-metadata")),
                 crate::actions::Scope::Images
                 | crate::actions::Scope::Histogram
+                | crate::actions::Scope::Colours
                 | crate::actions::Scope::Crop
                 | crate::actions::Scope::Offload
                 | crate::actions::Scope::Eyedropper => None,
@@ -30721,6 +30734,7 @@ impl TriApp {
         match self.effective_focus() {
             Scope::Crop => Place::Crop,
             Scope::Histogram => Place::Histogram,
+            Scope::Colours => Place::Colours,
             // La galerie de déchargement n'a pas d'aide « ici » à elle.
             Scope::Offload => Place::Grid,
             Scope::Folders => Place::Folders,
@@ -30748,6 +30762,11 @@ impl TriApp {
         }
         if self.histogram_large {
             return Scope::Histogram;
+        }
+        // Couleurs en grand : g, m, p… seules, comme dans le grand histogramme (retour du
+        // 12/12/2026).
+        if self.palette_view {
+            return Scope::Colours;
         }
         match self.focus {
             Scope::Folders if self.folder_panel_shown() => Scope::Folders,
@@ -30806,8 +30825,12 @@ impl TriApp {
                 self.narrow.show_metadata = true;
                 self.scroll_to_cursor = true;
             }
-            Scope::Images | Scope::Histogram | Scope::Crop | Scope::Offload | Scope::Eyedropper => {
-            }
+            Scope::Images
+            | Scope::Histogram
+            | Scope::Colours
+            | Scope::Crop
+            | Scope::Offload
+            | Scope::Eyedropper => {}
         }
     }
 
@@ -40208,7 +40231,7 @@ mod tests {
         };
         // En grille, chaque raccourci ouvre la boîte (rien ne se voyait, retour du
         // 06/12/2026).
-        for key in [Key::G, Key::M, Key::P, Key::Num3, Key::L] {
+        for key in [Key::G, Key::M, Key::P, Key::Num3] {
             h.state_mut().palette_view = false;
             leader_c(&mut h, key);
             assert!(h.state().palette_view, "{key:?} en grille : la boîte");
@@ -40217,6 +40240,11 @@ mod tests {
                 "{key:?} en grille : pas sur l'image"
             );
         }
+        // Sauf le lissage (`c l`) : couleurs cachées, le mode simple, sans lissage ; rien
+        // (retour du 12/12/2026).
+        h.state_mut().palette_view = false;
+        leader_c(&mut h, Key::L);
+        assert!(!h.state().palette_view, "c l caché : rien");
         // Retour du 06/12/2026, en grille : `c m`, `c g`, Échap, `c m` montrait masses
         // et N&B ; boîte cachée, tout repart des réglages par défaut : les masses seules.
         h.state_mut().palette_view = false;
@@ -40348,13 +40376,25 @@ mod tests {
         h.state_mut().palette_view_masses = false;
         let step = h.state().gui.palette_view.masses_smooth_step;
         let start = h.state().palette_view_masses_smooth;
+        // Mode simple (masses décochées) : le lissage n'a pas de sens, rien ne change
+        // (retour du 12/12/2026).
+        leader_c(&mut h);
+        press(&mut h, Key::L, Modifiers::NONE);
+        assert!(
+            !h.state().palette_view_masses,
+            "mode simple : pas de masses"
+        );
+        assert!(h.state().palette_view_masses_auto, "ni « Auto » retiré");
+        assert!((h.state().palette_view_masses_smooth - start).abs() < 1e-6);
+        // Masses cochées : un cran.
+        h.state_mut().palette_view_masses = true;
         leader_c(&mut h);
         press(&mut h, Key::L, Modifiers::NONE);
         assert!(
             !h.state().palette_view_masses_auto,
             "un cran : « Auto » retiré"
         );
-        assert!(h.state().palette_view_masses, "les masses allumées");
+        assert!(h.state().palette_view_masses, "les masses restent");
         let more = h.state().palette_view_masses_smooth;
         assert!((more - (start + step)).abs() < 1e-6, "{more}");
         // Juste après, « l » ou « L » seuls continuent (comme le repeat-time de tmux).
@@ -40621,6 +40661,43 @@ mod tests {
         h.run_steps(2);
         assert_eq!(h.state().mode, Mode::Grid);
         assert!(!h.state().colours_on_image);
+    }
+
+    #[test]
+    fn the_large_colours_take_their_letters_alone_and_after_c_elsewhere() {
+        // Retour du 12/12/2026 : comme le grand histogramme, des touches seules dans la
+        // boîte (g : N&B, m : masses…) ; ailleurs, `c g`, `c m`.
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        let grey = |h: &Harness<'_, TriApp>| h.state().palette_view_grey;
+        let before = grey(&h);
+        press(&mut h, Key::G, Modifiers::NONE);
+        h.run_steps(3);
+        assert_eq!(grey(&h), before, "g seul hors de la boîte : pas le N&B");
+        press(&mut h, Key::C, Modifiers::NONE);
+        press(&mut h, Key::G, Modifiers::NONE);
+        h.run_steps(2);
+        assert_ne!(grey(&h), before, "c g partout");
+        assert!(h.state().palette_view, "c g ouvre la boîte");
+        assert_eq!(h.state().effective_focus(), crate::actions::Scope::Colours);
+        let now = grey(&h);
+        press(&mut h, Key::G, Modifiers::NONE);
+        h.run_steps(2);
+        assert_ne!(grey(&h), now, "g seul dans la boîte");
+        // l / L sans les masses : rien (retour du 12/12/2026 : ils les cochaient).
+        h.state_mut().palette_view_masses = false;
+        let smooth = h.state().palette_view_masses_smooth;
+        press(&mut h, Key::L, Modifiers::NONE);
+        press(&mut h, Key::L, Modifiers::SHIFT);
+        h.run_steps(2);
+        assert!(!h.state().palette_view_masses, "pas de masses");
+        assert_eq!(h.state().palette_view_masses_smooth, smooth);
+        // Avec les masses : l lisse un cran de plus.
+        h.state_mut().palette_view_masses = true;
+        h.state_mut().palette_view_masses_auto = false;
+        press(&mut h, Key::L, Modifiers::NONE);
+        h.run_steps(2);
+        assert!(h.state().palette_view_masses_smooth > smooth);
     }
 
     #[test]

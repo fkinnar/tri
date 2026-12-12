@@ -202,6 +202,8 @@ loupe = "none"
 # Prefix "c", like "f" for the filters (2026-11-28, owner's idea; after the leader only
 # until then); after the leader too: "<leader> c 3". 0 to 8: the number of colours (0 the
 # image, 1 its average); p: perceived colours or not. The view opens if it is closed.
+# In the large colours view, the same letters work alone (g, m, p, *, /, l, L), like
+# the large histogram's (2026-12-12); the digits stay the stars there.
 "core.colours.step.0" = ["c 0"]
 "core.colours.step.1" = ["c 1"]
 "core.colours.step.2" = ["c 2"]
@@ -211,20 +213,20 @@ loupe = "none"
 "core.colours.step.6" = ["c 6"]
 "core.colours.step.7" = ["c 7"]
 "core.colours.step.8" = ["c 8"]
-"core.colours.perceived" = ["c p"]
+"core.colours.perceived" = ["c p", "p"]
 # v (voir): the shown image itself in the chosen step (full screen, cropping a version).
 "core.colours.image" = ["c v"]
 # *: "auto", the number of colours found from the photo.
-"core.colours.auto" = ["c *"]
+"core.colours.auto" = ["c *", "*"]
 # /: "auto" smoothing of the masses (the strongest that keeps every colour); l / L: stronger
 # / weaker by one step (auto turned off).
-"core.colours.masses_auto" = ["c /"]
-"core.colours.smooth_more" = ["c l"]
-"core.colours.smooth_less" = ["c L"]
+"core.colours.masses_auto" = ["c /", "/"]
+"core.colours.smooth_more" = ["c l", "l"]
+"core.colours.smooth_less" = ["c L", "L"]
 # m: "masses" mode, specks taken by their mass and edges smoothed (a map for composition).
-"core.colours.masses" = ["c m"]
+"core.colours.masses" = ["c m", "m"]
 # g: grey ("N&B"), each colour as a grey, black to white in even steps.
-"core.colours.grey" = ["c g"]
+"core.colours.grey" = ["c g", "g"]
 
 # --- Filters (f) ---
 # Prefix "f", followed by the matching rating key. "f f" changes the file type,
