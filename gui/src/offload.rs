@@ -163,8 +163,10 @@ pub(crate) const WHOLE_CARD: usize = usize::MAX;
 /// Les lignes des séances `sessions` de `plan` (#507, #600) : une ligne par séance s'il y en a
 /// plusieurs ; une seule séance n'a pas de ligne, mais sa galerie (retour du 25/11/2026 :
 /// une carte d'un seul jour n'avait pas de « Choisir les photos… »). Cochées d'office :
-/// celles qui ont du nouveau (toutes, si la carte est déjà déchargée). Sans coupures :
-/// toute la carte en une séance (carte suivante vers la séance d'avant, issue n° 37).
+/// celles qui ont du nouveau ; la dernière seule si toutes en ont ou aucune (retour du
+/// 13/12/2026 : sans historique, toute la carte était cochée, alors que seule la dernière
+/// séance intéresse d'habitude). Sans coupures : toute la carte en une séance (carte
+/// suivante vers la séance d'avant, issue n° 37).
 fn session_rows(plan: &Plan, sessions: Vec<offload::Session>) -> Vec<SessionRow> {
     // Comptes remplis par la boîte, selon les choix du moment.
     let mut rows: Vec<SessionRow> = sessions
@@ -182,12 +184,78 @@ fn session_rows(plan: &Plan, sessions: Vec<offload::Session>) -> Vec<SessionRow>
             }
         })
         .collect();
-    if rows.iter().all(|r| !r.on) {
-        for row in &mut rows {
-            row.on = true;
-        }
+    if !Tick::New.useful(&rows) {
+        Tick::Last.apply(&mut rows);
     }
     rows
+}
+
+/// Les boutons qui cochent les séances d'un coup (retour du 13/12/2026).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tick {
+    /// Toutes les séances.
+    All,
+    /// La dernière seule.
+    Last,
+    /// Celles qui ont des photos jamais déchargées.
+    New,
+}
+
+impl Tick {
+    const ALL: [Tick; 3] = [Tick::All, Tick::Last, Tick::New];
+
+    /// Vrai si la séance `i` (sur `n`, `row`) est cochée par ce choix.
+    fn keeps(self, i: usize, n: usize, row: &SessionRow) -> bool {
+        match self {
+            Tick::All => true,
+            Tick::Last => i + 1 == n,
+            Tick::New => !row.known,
+        }
+    }
+
+    /// Coche les séances `rows` selon ce choix.
+    fn apply(self, rows: &mut [SessionRow]) {
+        let n = rows.len();
+        for (i, row) in rows.iter_mut().enumerate() {
+            row.on = self.keeps(i, n, row);
+        }
+    }
+
+    /// Faux quand ce choix revient à un autre (masqué) : « Nouvelles » quand toutes les
+    /// séances ont du nouveau, ou aucune.
+    fn useful(self, rows: &[SessionRow]) -> bool {
+        match self {
+            Tick::New => {
+                let new = rows.iter().filter(|r| !r.known).count();
+                new > 0 && new < rows.len()
+            }
+            _ => true,
+        }
+    }
+
+    /// Vrai si `rows` sont cochées exactement selon ce choix.
+    fn matches(self, rows: &[SessionRow]) -> bool {
+        let n = rows.len();
+        rows.iter()
+            .enumerate()
+            .all(|(i, row)| row.on == self.keeps(i, n, row))
+    }
+
+    fn label(self) -> String {
+        match self {
+            Tick::All => t!("offload-tick-all"),
+            Tick::Last => t!("offload-tick-last"),
+            Tick::New => t!("offload-tick-new"),
+        }
+    }
+
+    fn tip(self) -> String {
+        match self {
+            Tick::All => t!("offload-tick-all-tip"),
+            Tick::Last => t!("offload-tick-last-tip"),
+            Tick::New => t!("offload-tick-new-tip"),
+        }
+    }
 }
 
 /// Les séances après un passage dans la galerie de toute la carte (#600) : coupées à
@@ -1200,6 +1268,18 @@ impl OffloadDialog {
                                 {
                                     pick = Some(WHOLE_CARD);
                                 }
+                                for tick in Tick::ALL {
+                                    if !tick.useful(sessions) {
+                                        continue;
+                                    }
+                                    if ui
+                                        .selectable_label(tick.matches(sessions), tick.label())
+                                        .on_hover_text(tick.tip())
+                                        .clicked()
+                                    {
+                                        tick.apply(sessions);
+                                    }
+                                }
                             });
                             egui::Grid::new("offload_sessions")
                                 .num_columns(4)
@@ -1722,4 +1802,56 @@ fn session_cache(previews: &SessionPreviews, destination: &Path) {
     let _ = previews
         .cache
         .apply(previews.location, destination, &removable);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    /// Une carte de trois jours, les deux premiers déjà déchargés si `known`.
+    fn rows(known: [bool; 3]) -> Vec<SessionRow> {
+        let items = known
+            .iter()
+            .enumerate()
+            .map(|(i, &known)| offload::Item {
+                source: PathBuf::from(format!("/CARTE/IMG{i}.jpg")),
+                size: 10,
+                modified: chrono::Local
+                    .with_ymd_and_hms(2026, 12, 10 + i as u32, 12, 0, 0)
+                    .unwrap()
+                    .into(),
+                kind: tri::media::MediaKind::Flat,
+                known,
+            })
+            .collect();
+        let plan = Plan {
+            source: PathBuf::from("/CARTE"),
+            items,
+            ignored: 0,
+        };
+        let sessions = plan.sessions(&Default::default());
+        assert_eq!(sessions.len(), 3);
+        session_rows(&plan, sessions)
+    }
+
+    fn on(rows: &[SessionRow]) -> Vec<bool> {
+        rows.iter().map(|r| r.on).collect()
+    }
+
+    #[test]
+    fn the_sessions_with_new_photos_are_ticked_else_the_last_one() {
+        // Retour du 13/12/2026 : sans historique, toute la carte était cochée.
+        assert_eq!(on(&rows([false; 3])), [false, false, true]);
+        assert_eq!(on(&rows([true; 3])), [false, false, true]);
+        let mut r = rows([true, false, false]);
+        assert_eq!(on(&r), [false, true, true]);
+        assert!(Tick::New.matches(&r) && Tick::New.useful(&r));
+        Tick::All.apply(&mut r);
+        assert_eq!(on(&r), [true; 3]);
+        assert!(Tick::All.matches(&r) && !Tick::Last.matches(&r));
+        Tick::Last.apply(&mut r);
+        assert_eq!(on(&r), [false, false, true]);
+        assert!(!Tick::New.useful(&rows([false; 3])));
+    }
 }

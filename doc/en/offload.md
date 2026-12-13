@@ -128,8 +128,10 @@ them, never the rest of the card.
 
 - **Dialog**: with several sessions, one row per session (checkbox with the day and times, folder, number of images
   and size to copy, or "already offloaded") instead of the "Session folder" field.
-  Checked by default: those with something new. **One folder per checked session**
-  (`YYYY-MM-DD_` to complete), copied one after the other in the same thread; the reports
+  Checked by default: those with something new; the last one only if all of them have
+  (card never offloaded, empty history) or none. The "All", "Last" and "New" buttons tick
+  at once ("New" hidden when it amounts to one of the others). **One folder per checked
+  session** (`YYYY-MM-DD_` to complete), copied one after the other in the same thread; the reports
   are put end to end (`Report::absorb`), the newest session opened at the end.
 - **Command line**: `tri --offload <card> --session YYYY-MM-DD` only offloads that day
   (folder named after it; `YYYY-MM-DD_HHMM` when the day has several sessions); `--dry-run` lists the sessions.
