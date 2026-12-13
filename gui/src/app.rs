@@ -53771,8 +53771,8 @@ mod tests {
         );
         settle_dialog(&mut h);
         // Rien de déjà déchargé : la dernière séance seule, cochée d'office (retour du
-        // 13/12/2026) ; « Toutes » et « Dernière » cochent d'un coup, « Auto » revient au
-        // choix d'office.
+        // 13/12/2026) ; « Toutes », « Dernière » et « Auto » (les séances nouvelles)
+        // cochent d'un coup.
         assert!(h.query_by_label_contains("2 à copier").is_some());
         // « Toutes » et « Dernière » existent ailleurs : la boîte est dessinée en dernier.
         h.get_all_by_label(&t!("offload-tick-all"))
@@ -53795,9 +53795,15 @@ mod tests {
         h.get_by_label(&t!("offload-tick-auto")).click();
         h.run_steps(2);
         assert!(
-            h.query_by_label_contains("2 à copier").is_some(),
-            "Auto : d'office"
+            h.query_by_label_contains("4 à copier").is_some(),
+            "Auto : tout est nouveau"
         );
+        h.get_all_by_label(&t!("offload-tick-last"))
+            .last()
+            .unwrap()
+            .click();
+        h.run_steps(2);
+        assert!(h.query_by_label_contains("2 à copier").is_some());
         h.get_by_label("2026-11-11  12:00–12:00").click();
         h.run_steps(2);
         assert!(h.query_by_label_contains("3 à copier").is_some());

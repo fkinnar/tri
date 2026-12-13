@@ -162,10 +162,8 @@ pub(crate) const WHOLE_CARD: usize = usize::MAX;
 
 /// Les lignes des séances `sessions` de `plan` (#507, #600) : une ligne par séance s'il y en a
 /// plusieurs ; une seule séance n'a pas de ligne, mais sa galerie (retour du 25/11/2026 :
-/// une carte d'un seul jour n'avait pas de « Choisir les photos… »). Cochées d'office :
-/// celles qui ont du nouveau ; la dernière seule si toutes en ont ou aucune (retour du
-/// 13/12/2026 : sans historique, toute la carte était cochée, alors que seule la dernière
-/// séance intéresse d'habitude). Sans coupures : toute la carte en une séance (carte
+/// une carte d'un seul jour n'avait pas de « Choisir les photos… »). Cochées d'office
+/// selon [`Tick::default_for`]. Sans coupures : toute la carte en une séance (carte
 /// suivante vers la séance d'avant, issue n° 37).
 fn session_rows(plan: &Plan, sessions: Vec<offload::Session>) -> Vec<SessionRow> {
     // Comptes remplis par la boîte, selon les choix du moment.
@@ -184,7 +182,7 @@ fn session_rows(plan: &Plan, sessions: Vec<offload::Session>) -> Vec<SessionRow>
             }
         })
         .collect();
-    Tick::Auto.apply(&mut rows);
+    Tick::default_for(&rows).apply(&mut rows);
     rows
 }
 
@@ -195,25 +193,35 @@ enum Tick {
     All,
     /// La dernière seule.
     Last,
-    /// Le choix d'office : celles qui ont des photos jamais déchargées ; la dernière seule
-    /// si toutes en ont ou aucune.
+    /// Celles qui ont des photos jamais déchargées.
     Auto,
 }
 
 impl Tick {
     const ALL: [Tick; 3] = [Tick::All, Tick::Last, Tick::Auto];
 
+    /// Le choix d'office : Auto quand la carte a déjà été déchargée en partie (des séances
+    /// connues, d'autres non) ; sinon la dernière (retour du 13/12/2026 : sans historique,
+    /// toute la carte était cochée, alors que seule la dernière séance intéresse
+    /// d'habitude).
+    fn default_for(rows: &[SessionRow]) -> Tick {
+        let new = rows.iter().filter(|r| !r.known).count();
+        if new > 0 && new < rows.len() {
+            Tick::Auto
+        } else {
+            Tick::Last
+        }
+    }
+
     /// Ce que ce choix coche dans `rows`, séance par séance.
     fn wanted(self, rows: &[SessionRow]) -> Vec<bool> {
         let n = rows.len();
-        let new = rows.iter().filter(|r| !r.known).count();
-        let by_news = self == Tick::Auto && new > 0 && new < n;
         rows.iter()
             .enumerate()
             .map(|(i, row)| match self {
                 Tick::All => true,
-                _ if by_news => !row.known,
-                _ => i + 1 == n,
+                Tick::Last => i + 1 == n,
+                Tick::Auto => !row.known,
             })
             .collect()
     }
@@ -224,13 +232,6 @@ impl Tick {
         for (row, on) in rows.iter_mut().zip(wanted) {
             row.on = on;
         }
-    }
-
-    /// Vrai si `rows` sont cochées exactement selon ce choix.
-    fn matches(self, rows: &[SessionRow]) -> bool {
-        rows.iter()
-            .zip(self.wanted(rows))
-            .all(|(row, on)| row.on == on)
     }
 
     fn label(self) -> String {
@@ -322,6 +323,9 @@ enum Stage {
         /// Séances de la carte (#507), quand elle en a plusieurs : un dossier par séance
         /// cochée.
         sessions: Vec<SessionRow>,
+        /// Le bouton qui a coché les séances (Toutes, Dernière, Auto), allumé seul ;
+        /// `None` : choisies à la main.
+        tick: Option<Tick>,
         /// « Oublier cette carte » (#602) : confirmation demandée, puis le nombre
         /// d'images oubliées (ou l'erreur).
         forget: Option<Option<Result<usize, String>>>,
@@ -716,8 +720,10 @@ impl OffloadDialog {
                                 Some(_) => plan.sessions_at(&[], self.settings.day_cut),
                                 None => proposed,
                             };
+                            let sessions = session_rows(&plan, sessions);
                             Stage::Ready {
-                                sessions: session_rows(&plan, sessions),
+                                tick: Some(Tick::default_for(&sessions)),
+                                sessions,
                                 forget: None,
                                 plan,
                                 history: Some(history),
@@ -934,6 +940,7 @@ impl OffloadDialog {
             plan,
             history,
             sessions,
+            tick,
             present,
             forget,
             ..
@@ -951,6 +958,7 @@ impl OffloadDialog {
                     row.known = false;
                     row.on = true;
                 }
+                *tick = Some(Tick::All);
                 *present = None;
             }
             *forget = Some(Some(result));
@@ -1018,6 +1026,7 @@ impl OffloadDialog {
                     if let Stage::Ready {
                         plan,
                         sessions,
+                        tick,
                         folder,
                         ..
                     } = &mut self.stage
@@ -1027,17 +1036,21 @@ impl OffloadDialog {
                         // choix de photos.
                         let made = plan.sessions_of(&parts, self.settings.day_cut);
                         *sessions = rows_after_gallery(plan, made, sessions, &files);
+                        *tick = None;
                         if let [one] = sessions.as_slice()
                             && self.folder_here.is_none()
                         {
                             folder.clone_from(&one.folder);
                         }
-                    } else if let Stage::Ready { sessions, .. } = &mut self.stage
+                    } else if let Stage::Ready { sessions, tick, .. } = &mut self.stage
                         && let Some(r) = sessions.get_mut(row)
                     {
                         let all = r.session.items.len() == files.len();
                         r.picked = (!all).then_some(files);
-                        r.on = true;
+                        if !r.on {
+                            r.on = true;
+                            *tick = None;
+                        }
                     }
                     self.picker = None;
                 }
@@ -1111,6 +1124,7 @@ impl OffloadDialog {
                         free,
                         present,
                         sessions,
+                        tick,
                         forget,
                         ..
                     } => {
@@ -1260,13 +1274,14 @@ impl OffloadDialog {
                                 {
                                     pick = Some(WHOLE_CARD);
                                 }
-                                for tick in Tick::ALL {
+                                for button in Tick::ALL {
                                     if ui
-                                        .selectable_label(tick.matches(sessions), tick.label())
-                                        .on_hover_text(tick.tip())
+                                        .selectable_label(*tick == Some(button), button.label())
+                                        .on_hover_text(button.tip())
                                         .clicked()
                                     {
-                                        tick.apply(sessions);
+                                        button.apply(sessions);
+                                        *tick = Some(button);
                                     }
                                 }
                             });
@@ -1285,7 +1300,9 @@ impl OffloadDialog {
                                             clock(row.session.start),
                                             clock(row.session.end)
                                         );
-                                        ui.checkbox(&mut row.on, label);
+                                        if ui.checkbox(&mut row.on, label).changed() {
+                                            *tick = None;
+                                        }
                                         // Largeur imposée : dans la grille, le champ se
                                         // réduisait à quelques caractères.
                                         let h = ui.spacing().interact_size.y;
@@ -1835,16 +1852,17 @@ mod tests {
         assert_eq!(on(&rows([true; 3])), [false, false, true]);
         let mut r = rows([true, false, false]);
         assert_eq!(on(&r), [false, true, true]);
-        assert!(Tick::Auto.matches(&r) && !Tick::Last.matches(&r));
+        assert_eq!(Tick::default_for(&r), Tick::Auto);
         Tick::All.apply(&mut r);
         assert_eq!(on(&r), [true; 3]);
-        assert!(Tick::All.matches(&r) && !Tick::Last.matches(&r));
         Tick::Last.apply(&mut r);
         assert_eq!(on(&r), [false, false, true]);
-        // Auto revient au choix d'office.
         Tick::Auto.apply(&mut r);
         assert_eq!(on(&r), [false, true, true]);
-        let fresh = rows([false; 3]);
-        assert!(Tick::Auto.matches(&fresh) && Tick::Last.matches(&fresh));
+        // Rien de déchargé : la dernière d'office, Auto coche tout ce qui est nouveau.
+        let mut fresh = rows([false; 3]);
+        assert_eq!(Tick::default_for(&fresh), Tick::Last);
+        Tick::Auto.apply(&mut fresh);
+        assert_eq!(on(&fresh), [true; 3]);
     }
 }

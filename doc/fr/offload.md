@@ -136,8 +136,9 @@ carte ensuite ne touchent qu'elles, jamais le reste de la carte.
 - **Boîte** : avec plusieurs séances, une ligne par séance (case avec le jour et les heures, dossier, nombre d'images et
   taille à copier, ou « déjà déchargée ») à la place du champ « Dossier de la séance ».
   Cochées d'office : celles qui ont du nouveau ; la dernière seule si toutes en ont (carte
-  jamais déchargée, historique vide) ou aucune. Les boutons « Toutes » et « Dernière » cochent
-  d'un coup, « Auto » revient au choix d'office. **Un dossier par séance cochée**
+  jamais déchargée, historique vide) ou aucune. Les boutons « Toutes », « Dernière » et
+  « Auto » (celles qui ont du nouveau) cochent d'un coup ; seul celui choisi est allumé,
+  aucun après un choix à la main. **Un dossier par séance cochée**
   (`AAAA-MM-JJ_` à compléter), copiées l'une après l'autre dans le même fil ; les bilans
   sont mis bout à bout (`Report::absorb`), la plus récente séance ouverte à la fin.
 - **Ligne de commande** : `tri --offload <carte> --session AAAA-MM-JJ` ne décharge que ce
