@@ -1323,6 +1323,13 @@ auto_advance = false
 # image plutôt que de rester sur l'image sélectionnée ; <core.filter.restart> ou le bouton
 # de la barre du bas l'active ou le désactive (retenu d'un lancement à l'autre).
 filter_restart = false
+# Filtres verrouillés : une note changée, la grille suit le filtre.
+#
+# Verrouillés, une note changée sous un filtre qui la regarde (étoiles, couleurs, drapeau,
+# « en conflit », les mieux notées) le recalcule : la grille suit. Déverrouillés, ce
+# filtre saute, et <core.filter.stars.top> vise ensuite la nouvelle meilleure note ;
+# <core.filter.lock> ou le bouton de la barre du bas l'active ou le désactive (retenu).
+filter_lock = true
 # Annuler (<core.edit.undo>) : nombre de pas gardés dans l'historique de la session
 # (<core.edit.history> le montre). Rien n'est gardé d'un lancement à l'autre.
 history = 200

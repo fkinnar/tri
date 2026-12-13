@@ -53,6 +53,8 @@ pub struct DisplayState {
     pub auto_advance: Option<bool>,
     /// Après un changement de filtre, la première image (<core.filter.restart>).
     pub filter_restart: Option<bool>,
+    /// Filtres verrouillés (<core.filter.lock>).
+    pub filter_lock: Option<bool>,
     /// Plein écran : passer en revue les développements (case de la section « Vue »).
     pub review_developments: Option<bool>,
     /// En entrant dans une pile : couverture ou première image (bouton du mode pile).

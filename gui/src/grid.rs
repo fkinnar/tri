@@ -116,6 +116,7 @@ pub fn navigate(
         | Action::SetReference
         | Action::FilterSimilar
         | Action::FilterRestart
+        | Action::FilterLock
         | Action::FilterCount
         | Action::SortNext
         | Action::SortReverse

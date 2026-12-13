@@ -205,9 +205,10 @@ system one ("cold" measurements, experiments).
     after the dots), the highest colour of the colour order, only the colour changing
     ("and" / "or" kept). No stars (or no colour of the order) among them: nothing changes,
     and it is said. **A rating that changes the highest** (a photo goes above it, or the
-    only one at the top comes down; feedback of 2026-12-08) turns the button off without
-    touching the filter: nothing you are looking at disappears, and `f *` then aims at the
-    new highest instead of removing everything (`TriApp::follow_top_filters`; per folder,
+    only one at the top comes down; feedback of 2026-12-08): with **locked** filters
+    (default, 2026-12-13), the filter follows the new highest; **unlocked**, it drops, and
+    `f *` then aims at the new highest (see "Lock the filters"; a rating coming from
+    elsewhere only turns the button off) (`TriApp::follow_top_filters`; per folder,
     nothing to do, each folder's highest is computed again). **A second click** (or `f *` again; user's idea, 2026-11-28) keeps **the
     best rated of each folder**, not necessarily at the same rating (`notes::TopPerFolder`,
     after the other filters; each photo's folder, useful in "All photos", the chosen
@@ -1165,6 +1166,15 @@ system one ("cold" measurements, experiments).
   `f g` (`core.filter.restart`) or the bottom bar button (funnel and "|‹", next to the
   stack entry) turns it on or off, remembered from one launch to the next; a message
   says which one is on.
+- **Lock the filters** (`[gui] filter_lock`, on by default; feedback of 2026-12-13):
+  locked, a rating changed under a filter that looks at it recomputes it and the grid
+  follows (a photo below the threshold leaves, "in conflict" loses the settled image, the
+  best rated follow the new best rating). Unlocked, the filter the change touches
+  **drops** (stars, colours, flag, "in conflict"), the others stay, and the status bar
+  says so ("Filter removed: stars"): the photo stays in sight, and `f *` aims at the best
+  again (`TriApp::drop_touched_filters`, from the before / after notes of the history
+  step). `f v` (`core.filter.lock`) or the padlock of the filter bar, next to clearing,
+  remembered from one launch to the next.
 - **The filters in use, large** (`f k`, "kount", `core.filter.count`, the user's idea,
   2026-11-18): a box in the middle of the image area, the filters one per line ("No
   filter" otherwise), then the number of photos left, large (`[gui.grid]
@@ -1992,6 +2002,7 @@ Idea noted for later: a number after a sequence (`<leader> m 200`: loupe at 200 
 | `core.stack.open` / `core.stack.close` | ( ( / ) ) | ( ( / ) ) |
 | `core.stack.enter` | Ctrl+Shift+S | Ctrl+Shift+S |
 | `core.filter.restart` | f g | f g |
+| `core.filter.lock` | f v | f v |
 | `core.filter.count` | f k | f k |
 | `core.dev.next` / `core.dev.prev` | Shift+W / Shift+Q | Shift+W / Shift+Q |
 | `core.dev.toggle` / `core.dev.fold_all` | — (`s`, `Shift+S` do it) | — |

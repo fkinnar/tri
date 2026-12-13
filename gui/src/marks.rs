@@ -1025,6 +1025,23 @@ pub fn bar_icon(painter: &Painter, rect: Rect, action: Action, color: Color32) {
             ));
             painter.line_segment([p(0.75, 0.5), p(0.75, 0.8)], thin);
         }
+        Action::FilterLock => {
+            // Verrouiller les filtres : un cadenas (corps et anse en arc).
+            painter.add(Shape::closed_line(
+                vec![p(0.22, 0.46), p(0.78, 0.46), p(0.78, 0.88), p(0.22, 0.88)],
+                stroke,
+            ));
+            let arc: Vec<Pos2> = (0..=12)
+                .map(|k| {
+                    let a = PI * k as f32 / 12.0;
+                    p(0.5 - 0.19 * a.cos(), 0.3 - 0.18 * a.sin())
+                })
+                .collect();
+            let mut shackle = vec![p(0.31, 0.46)];
+            shackle.extend(arc);
+            shackle.push(p(0.69, 0.46));
+            painter.add(Shape::line(shackle, stroke));
+        }
         Action::DevPrev | Action::DevNext => {
             // Développement précédent / suivant : deux chevrons, comme ‹ › doublés.
             // Symétriques (#240) : chaque chevron large de 0,26, la paire centrée.
