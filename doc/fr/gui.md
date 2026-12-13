@@ -211,13 +211,15 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
     indifférentes, `f p` acceptées, `f u` sans les rejetées, `f x` rejetées (la même
     séquence retire le filtre), `f 6`…`f 9`, `f °`, `f ,`, `f .` couleurs (ajouter / retirer),
     `f d` tout effacer (Échap ne fait que fermer le menu). **Au plus haut** (25/11/2026) :
-    `f *` (ou le bouton ⤒ après les étoiles) règle le filtre d'étoiles sur la plus haute
+    `f *` (ou le bouton ⤒★ groupé avec le cadenas, après les couleurs) règle le filtre d'étoiles sur la plus haute
     note des photos affichées, cherchée sans le filtre d'étoiles en cours, la comparaison
     (≥ = ≤) gardée : après une passe de N à N + 1 étoiles, les N + 1 sans chercher le
-    chiffre, ou à froid les mieux notées ; `f Maj+O` (ou le ⤒ après les pastilles), la
+    chiffre, ou à froid les mieux notées ; `f Maj+O` (ou le ⤒●), la
     couleur la plus haute de l'ordre des couleurs, seule la couleur changeant (« et » /
-    « ou » gardés). Sans étoile (ou sans couleur de l'ordre) parmi elles : rien ne change,
-    et c'est dit. **Une note qui change la plus haute** (une photo passe au-dessus, ou la
+    « ou » gardés). Sans étoile (ou sans couleur de l'ordre) parmi elles : allumé quand
+    même, toutes passent, et la première note (ou couleur) le fait suivre (13/12/2026).
+    Éteint au bouton, le filtre fixe posé avant revient (« ≥ 2 », le max allumé puis
+    éteint : « ≥ 2 » ; `stars_before_top`, `colors_before_top`). **Une note qui change la plus haute** (une photo passe au-dessus, ou la
     seule au sommet redescend ; retour du 08/12/2026) : filtres **verrouillés** (défaut,
     13/12/2026), le filtre suit la nouvelle plus haute ; **déverrouillés**, l'interrupteur
     saute mais la note qu'il avait posée reste (aux 2 étoiles, une passe à 3 : le filtre
@@ -234,7 +236,7 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
     troisième clic l'enlève. Ce troisième état n'existe que si les photos viennent de
     plusieurs dossiers (plusieurs dossiers, ou un dossier et ses sous-dossiers :
     `photos_from_several_folders`) ; dans un seul, il ne changerait rien, le deuxième clic
-    enlève alors le filtre. Dans cet état, les étoiles et la comparaison (ou les pastilles
+    éteint alors le filtre. Dans cet état, les étoiles et la comparaison (ou les pastilles
     et ∧ / ∨) sont grisées à leur place et ne réagissent plus à la souris (retour du
     28/11/2026 : plus clair) ; au clavier, un filtre d'étoiles le quitte. Pareil pour les
     couleurs. Aussi après le leader

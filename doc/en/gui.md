@@ -198,13 +198,14 @@ system one ("cold" measurements, experiments).
     `f p` picked,
     `f u` without rejected, `f x` rejected (the same sequence removes the filter),
     `f 6`…`f 9`, `f °`, `f ,`, `f .` colours (add / remove), `f d` clear everything (Esc only closes the
-    menu). **Highest** (2026-11-25): `f *` (or the ⤒ button after the stars) sets the star
+    menu). **Highest** (2026-11-25): `f *` (or the ⤒★ button, grouped with the padlock after the colours) sets the star
     filter to the highest rating of the photos shown, looked for without the current star
     filter, the comparison (≥ = ≤) kept: after a pass from N to N + 1 stars, the N + 1
-    without looking for the digit, or from scratch the best rated; `f Shift+O` (or the ⤒
-    after the dots), the highest colour of the colour order, only the colour changing
-    ("and" / "or" kept). No stars (or no colour of the order) among them: nothing changes,
-    and it is said. **A rating that changes the highest** (a photo goes above it, or the
+    without looking for the digit, or from scratch the best rated; `f Shift+O` (or the ⤒●), the highest colour of the colour order, only the colour changing
+    ("and" / "or" kept). No stars (or no colour of the order) among them: lit anyway, all
+    of them pass, and the first rating (or colour) makes it follow (2026-12-13). Turned off
+    with the button, the fixed filter set before comes back ("≥ 2", the best turned on
+    then off: "≥ 2"; `stars_before_top`, `colors_before_top`). **A rating that changes the highest** (a photo goes above it, or the
     only one at the top comes down; feedback of 2026-12-08): with **locked** filters
     (default, 2026-12-13), the filter follows the new highest; **unlocked**, the switch
     drops but the rating it had set stays (at 2 stars, one goes to 3: the filter stays at
@@ -220,7 +221,7 @@ system one ("cold" measurements, experiments).
     (`FolderView::stars_top_per_folder`); a third click removes it. That third state only
     exists when the photos come from several folders (several folders, or a folder and its
     subfolders: `photos_from_several_folders`); in a single one it would change nothing, so
-    the second click removes the filter. In that state, the stars and the comparison (or
+    the second click turns the filter off. In that state, the stars and the comparison (or
     the dots and ∧ / ∨) are greyed in place and no longer react to the mouse (feedback of
     2026-11-28: clearer); from the keyboard, a star filter leaves it. Same for the colours.
     After the leader too (`<leader> f 3`): its menu lists them under "f".
