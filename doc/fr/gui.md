@@ -1245,16 +1245,16 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   bas (entonnoir et « |‹ », à côté de l'entrée dans les piles) l'allume ou l'éteint,
   retenu d'un lancement à l'autre ; un message dit lequel est actif.
 - **Verrouiller les filtres** (`[gui] filter_lock`, activé par défaut ; retour du
-  13/12/2026) : verrouillés, une note changée sous un filtre qui la regarde le recalcule
-  et la grille suit (une photo passée sous le seuil sort, « en conflit » perd l'image
-  tranchée, les mieux notées suivent la nouvelle meilleure note). Déverrouillés, le
-  filtre que la modification touche **saute** (étoiles, couleurs, drapeau, « en
-  conflit » ; pour les mieux notées et la meilleure couleur, seul l'interrupteur, la
-  valeur posée reste), les autres restent, et la barre d'état le dit (« Filtre retiré :
-  étoiles ») : la photo reste sous les yeux, et `f *` vise de nouveau la meilleure
+  13/12/2026) : concerne les filtres **dynamiques**, les mieux notées et la meilleure
+  couleur. Verrouillés, une note changée les recalcule : ils suivent la nouvelle
+  meilleure note ou couleur. Déverrouillés, une note qui les touche (étoiles pour l'un,
+  couleurs pour l'autre) les fait **sauter** : seul l'interrupteur, la valeur qu'ils
+  avaient posée reste en filtre fixe (aux 2 étoiles, une passe à 3 : le filtre reste à
+  « au moins 2 »), la barre d'état le dit, et `f *` vise ensuite la nouvelle meilleure
   (`TriApp::drop_touched_filters`, d'après les notes avant / après du pas d'historique).
-  `f v` (`core.filter.lock`) ou le cadenas de la barre des filtres, à côté de
-  l'effacement, retenu d'un lancement à l'autre.
+  Les filtres **fixes** (étoiles, couleurs, drapeau, « en conflit ») ne sautent jamais :
+  la grille suit toujours. `f v` (`core.filter.lock`) ou le cadenas de la barre des
+  filtres, à côté de l'effacement, retenu d'un lancement à l'autre.
 - **Les filtres en cours, en grand** (`f k`, « kount », `core.filter.count`, idée de
   l'utilisateur, 18/11/2026) : un encadré au milieu de la zone des images, les filtres un
   par ligne (« Aucun filtre » sinon), puis le nombre de photos qui restent, en grand

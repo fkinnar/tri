@@ -335,9 +335,9 @@ pub struct GuiSettings {
     /// Après un changement de filtre, repartir de la première image plutôt que de rester
     /// sur l'image (<core.filter.restart> l'active ou le désactive, retenu).
     pub filter_restart: bool,
-    /// Filtres verrouillés : une note changée sous un filtre qui la regarde le recalcule
-    /// (la grille suit) ; déverrouillés, ce filtre saute (<core.filter.lock>, retenu ;
-    /// retour du 13/12/2026).
+    /// Filtres verrouillés : une note changée recalcule les filtres dynamiques (les mieux
+    /// notées, la meilleure couleur) ; déverrouillés, ils sautent, la valeur posée reste
+    /// (<core.filter.lock>, retenu ; retour du 13/12/2026).
     pub filter_lock: bool,
     /// Annuler : nombre de pas gardés dans l'historique de la session (les plus anciens
     /// sont oubliés).

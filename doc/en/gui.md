@@ -1168,15 +1168,15 @@ system one ("cold" measurements, experiments).
   stack entry) turns it on or off, remembered from one launch to the next; a message
   says which one is on.
 - **Lock the filters** (`[gui] filter_lock`, on by default; feedback of 2026-12-13):
-  locked, a rating changed under a filter that looks at it recomputes it and the grid
-  follows (a photo below the threshold leaves, "in conflict" loses the settled image, the
-  best rated follow the new best rating). Unlocked, the filter the change touches
-  **drops** (stars, colours, flag, "in conflict"; for the best rated and best colour,
-  only the switch, the value set stays), the others stay, and the status bar
-  says so ("Filter removed: stars"): the photo stays in sight, and `f *` aims at the best
-  again (`TriApp::drop_touched_filters`, from the before / after notes of the history
-  step). `f v` (`core.filter.lock`) or the padlock of the filter bar, next to clearing,
-  remembered from one launch to the next.
+  about the **dynamic** filters, the best rated and the best colour. Locked, a rating
+  changed recomputes them: they follow the new best rating or colour. Unlocked, a rating
+  that touches them (stars for one, colours for the other) **drops** them: only the
+  switch, the value they had set stays as a fixed filter (at 2 stars, one goes to 3: the
+  filter stays at "at least 2"), the status bar says so, and `f *` then aims at the new
+  best (`TriApp::drop_touched_filters`, from the before / after notes of the history
+  step). The **fixed** filters (stars, colours, flag, "in conflict") never drop: the
+  grid always follows. `f v` (`core.filter.lock`) or the padlock of the filter bar, next
+  to clearing, remembered from one launch to the next.
 - **The filters in use, large** (`f k`, "kount", `core.filter.count`, the user's idea,
   2026-11-18): a box in the middle of the image area, the filters one per line ("No
   filter" otherwise), then the number of photos left, large (`[gui.grid]

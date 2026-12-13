@@ -1306,12 +1306,13 @@ auto_advance = false
 # rather than staying on the selected one; <core.filter.restart> or the bottom bar button
 # turns it on or off (remembered from one launch to the next).
 filter_restart = false
-# Locked filters: a rating changed, the grid follows the filter.
+# Locked filters: the best rated and the best colour follow the ratings.
 #
-# Locked, a rating changed under a filter that looks at it (stars, colours, flag,
-# "in conflict", the best rated) recomputes it: the grid follows. Unlocked, that filter
-# drops, and <core.filter.stars.top> then targets the new best rating;
-# <core.filter.lock> or the bottom bar button turns it on or off (remembered).
+# Locked, a rating changed recomputes the dynamic filters (the best rated, the best
+# colour): they follow the new best. Unlocked, they drop, the value set stays as a fixed
+# filter, and <core.filter.stars.top> then targets the new best rating. Fixed filters
+# never drop; <core.filter.lock> or the filter bar padlock turns it on or off
+# (remembered).
 filter_lock = true
 # Undo (<core.edit.undo>): number of steps kept in the session history
 # (<core.edit.history> shows it). Nothing is kept from one launch to the next.

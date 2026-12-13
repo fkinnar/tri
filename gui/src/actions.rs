@@ -217,9 +217,9 @@ pub enum Action {
     /// Après un changement de filtre, repartir de la première image (`[gui]
     /// filter_restart`, bouton de la barre du bas ; retour du 16/11/2026).
     FilterRestart,
-    /// Verrouiller les filtres (`[gui] filter_lock`, bouton de la barre du bas ; retour
-    /// du 13/12/2026) : verrouillés, une note changée recalcule le filtre ; sinon, le
-    /// filtre qu'elle touche saute.
+    /// Verrouiller les filtres dynamiques (`[gui] filter_lock`, cadenas de la barre des
+    /// filtres ; retour du 13/12/2026) : verrouillés, les mieux notées et la meilleure
+    /// couleur suivent les notes ; sinon, ils sautent, la valeur posée reste.
     FilterLock,
     /// Les filtres en cours et le nombre de photos qui restent, en grand au milieu de
     /// l'écran (`f k`, idée de l'utilisateur, 18/11/2026).
