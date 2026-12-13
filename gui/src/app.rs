@@ -14475,19 +14475,25 @@ impl TriApp {
             changes.iter().any(|c| field(&c.before, &c.after))
         };
         let mut dropped = Vec::new();
-        if touched(|a, b| a.stars != b.stars)
-            && (self.notes_rule.stars.is_some() || self.stars_top != TopMode::Off)
-        {
-            self.notes_rule.stars = None;
-            self.stars_top = TopMode::Off;
-            dropped.push(t!("filter-dropped-stars"));
+        // Les mieux notées / la meilleure couleur : seul l'interrupteur saute, la valeur
+        // qu'il avait posée reste (retour du 13/12/2026 : on regarde les 2 étoiles, une
+        // passe à 3, le filtre reste à 2 étoiles, pas à 0) ; par dossier, rien de fixe
+        // derrière, plus de filtre.
+        if touched(|a, b| a.stars != b.stars) {
+            if self.stars_top != TopMode::Off {
+                self.stars_top = TopMode::Off;
+                dropped.push(t!("filter-dropped-stars-top"));
+            } else if self.notes_rule.stars.take().is_some() {
+                dropped.push(t!("filter-dropped-stars"));
+            }
         }
-        if touched(|a, b| a.colors != b.colors)
-            && (self.notes_rule.colors.is_some() || self.colors_top != TopMode::Off)
-        {
-            self.notes_rule.colors = None;
-            self.colors_top = TopMode::Off;
-            dropped.push(t!("filter-dropped-colors"));
+        if touched(|a, b| a.colors != b.colors) {
+            if self.colors_top != TopMode::Off {
+                self.colors_top = TopMode::Off;
+                dropped.push(t!("filter-dropped-colors-top"));
+            } else if self.notes_rule.colors.take().is_some() {
+                dropped.push(t!("filter-dropped-colors"));
+            }
         }
         if touched(|a, b| a.flag != b.flag) && self.notes_rule.flags.is_some() {
             self.notes_rule.flags = None;
@@ -19112,6 +19118,7 @@ impl TriApp {
         };
         let mut done: HashSet<PathBuf> = HashSet::new();
         let mut error = None;
+        let mut jobs = Vec::new();
         for path in targets {
             if !done.insert(path.clone()) {
                 continue;
@@ -19133,7 +19140,7 @@ impl TriApp {
                 false,
             );
             match result {
-                Ok(Some(job)) => self.submit_notes(job),
+                Ok(Some(job)) => jobs.push(job),
                 Ok(None) => {}
                 Err(e) => {
                     error.get_or_insert(t!("rating-not-saved", error = e.to_string()));
@@ -19141,10 +19148,14 @@ impl TriApp {
             }
         }
         self.note_error = error;
-        // Un seul pas pour toute la sélection.
+        // Un seul pas pour toute la sélection ; les filtres touchés avant d'écrire (voir
+        // `rate_path`).
         if let Some(step) = tri::history::notes_step(&self.folder.notes, before) {
             self.drop_touched_filters(&step);
             self.history.push(step);
+        }
+        for job in jobs {
+            self.submit_notes(job);
         }
         self.notes_changed();
     }
@@ -19247,6 +19258,12 @@ impl TriApp {
             },
             false,
         );
+        // Filtres touchés avant d'écrire : une écriture finie aussitôt (disque rapide,
+        // tests) suit les mieux notées, qui éteindrait l'interrupteur avant qu'on le voie.
+        if let Some(step) = tri::history::notes_step(&self.folder.notes, before) {
+            self.drop_touched_filters(&step);
+            self.history.push(step);
+        }
         self.note_error = match result {
             Ok(job) => {
                 if let Some(job) = job {
@@ -19256,10 +19273,6 @@ impl TriApp {
             }
             Err(e) => Some(t!("rating-not-saved", error = e.to_string())),
         };
-        if let Some(step) = tri::history::notes_step(&self.folder.notes, before) {
-            self.drop_touched_filters(&step);
-            self.history.push(step);
-        }
         // Couverture des piles : la meilleure, qui a pu changer.
         self.stacks_dirty = true;
         // Filtre sur les notes : l'image peut ne plus y correspondre ; tri par note : elle
@@ -54711,17 +54724,20 @@ mod tests {
         // Redescendue à 3 : les deux à 3 reviennent.
         rate(&mut h, "img0.jpg", Action::Stars(3));
         assert_eq!(h.state().files.len(), 2);
-        // Déverrouillés : la note touche le filtre d'étoiles, il saute (dit) ; la photo
-        // reste sous les yeux.
+        // Déverrouillés : la note touche les mieux notées, l'interrupteur saute (dit), le
+        // filtre posé reste à 3 étoiles ; rien ne disparaît.
         act(&mut h, Action::FilterLock);
         assert!(!h.state().filter_lock);
         rate(&mut h, "img0.jpg", Action::Stars(4));
         assert_eq!(h.state().stars_top, TopMode::Off);
-        assert_eq!(h.state().notes_rule.stars, None);
-        assert_eq!(h.state().files.len(), total);
+        assert_eq!(
+            h.state().notes_rule.stars,
+            Some(tri::notes::StarsRule::AtLeast(3))
+        );
+        assert_eq!(h.state().files.len(), 2);
         assert_eq!(
             h.state().hint.as_deref(),
-            Some(t!("filter-dropped", filters = t!("filter-dropped-stars")).as_str())
+            Some(t!("filter-dropped", filters = t!("filter-dropped-stars-top")).as_str())
         );
         // `f *` : la nouvelle meilleure.
         act(&mut h, Action::FilterStarsTop);
@@ -54746,8 +54762,17 @@ mod tests {
         assert_eq!(h.state().colors_top, TopMode::All);
         rate(&mut h, "img0.jpg", Action::Color(high));
         assert_eq!(h.state().colors_top, TopMode::Off);
-        assert!(h.state().notes_rule.colors.is_none());
+        assert_eq!(
+            h.state()
+                .notes_rule
+                .colors
+                .as_ref()
+                .map(|r| r.any_of.clone()),
+            Some(vec![low]),
+            "la couleur d'avant reste"
+        );
         // Verrouillées : le filtre suit la nouvelle couleur du haut.
+        act(&mut h, Action::FilterClear);
         act(&mut h, Action::FilterLock);
         rate(&mut h, "img0.jpg", Action::Color(low));
         act(&mut h, Action::FilterColorTop);

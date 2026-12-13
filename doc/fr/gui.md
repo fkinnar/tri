@@ -219,8 +219,9 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
     « ou » gardés). Sans étoile (ou sans couleur de l'ordre) parmi elles : rien ne change,
     et c'est dit. **Une note qui change la plus haute** (une photo passe au-dessus, ou la
     seule au sommet redescend ; retour du 08/12/2026) : filtres **verrouillés** (défaut,
-    13/12/2026), le filtre suit la nouvelle plus haute ; **déverrouillés**, il saute, et
-    `f *` vise ensuite la nouvelle plus haute (voir « Verrouiller les filtres » ; une note
+    13/12/2026), le filtre suit la nouvelle plus haute ; **déverrouillés**, l'interrupteur
+    saute mais la note qu'il avait posée reste (aux 2 étoiles, une passe à 3 : le filtre
+    reste à 2), et `f *` vise ensuite la nouvelle plus haute (voir « Verrouiller les filtres » ; une note
     venue d'ailleurs éteint seulement le bouton) (`TriApp::follow_top_filters` ; par dossier, rien à
     faire, la plus haute de chaque dossier se recalcule). **Un deuxième clic** (ou `f *` de nouveau ; idée de l'utilisateur,
     28/11/2026) garde **les mieux notées de chaque dossier**, pas forcément à la même note
@@ -1248,7 +1249,8 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   et la grille suit (une photo passée sous le seuil sort, « en conflit » perd l'image
   tranchée, les mieux notées suivent la nouvelle meilleure note). Déverrouillés, le
   filtre que la modification touche **saute** (étoiles, couleurs, drapeau, « en
-  conflit »), les autres restent, et la barre d'état le dit (« Filtre retiré :
+  conflit » ; pour les mieux notées et la meilleure couleur, seul l'interrupteur, la
+  valeur posée reste), les autres restent, et la barre d'état le dit (« Filtre retiré :
   étoiles ») : la photo reste sous les yeux, et `f *` vise de nouveau la meilleure
   (`TriApp::drop_touched_filters`, d'après les notes avant / après du pas d'historique).
   `f v` (`core.filter.lock`) ou le cadenas de la barre des filtres, à côté de

@@ -206,8 +206,9 @@ system one ("cold" measurements, experiments).
     ("and" / "or" kept). No stars (or no colour of the order) among them: nothing changes,
     and it is said. **A rating that changes the highest** (a photo goes above it, or the
     only one at the top comes down; feedback of 2026-12-08): with **locked** filters
-    (default, 2026-12-13), the filter follows the new highest; **unlocked**, it drops, and
-    `f *` then aims at the new highest (see "Lock the filters"; a rating coming from
+    (default, 2026-12-13), the filter follows the new highest; **unlocked**, the switch
+    drops but the rating it had set stays (at 2 stars, one goes to 3: the filter stays at
+    2), and `f *` then aims at the new highest (see "Lock the filters"; a rating coming from
     elsewhere only turns the button off) (`TriApp::follow_top_filters`; per folder,
     nothing to do, each folder's highest is computed again). **A second click** (or `f *` again; user's idea, 2026-11-28) keeps **the
     best rated of each folder**, not necessarily at the same rating (`notes::TopPerFolder`,
@@ -1170,7 +1171,8 @@ system one ("cold" measurements, experiments).
   locked, a rating changed under a filter that looks at it recomputes it and the grid
   follows (a photo below the threshold leaves, "in conflict" loses the settled image, the
   best rated follow the new best rating). Unlocked, the filter the change touches
-  **drops** (stars, colours, flag, "in conflict"), the others stay, and the status bar
+  **drops** (stars, colours, flag, "in conflict"; for the best rated and best colour,
+  only the switch, the value set stays), the others stay, and the status bar
   says so ("Filter removed: stars"): the photo stays in sight, and `f *` aims at the best
   again (`TriApp::drop_touched_filters`, from the before / after notes of the history
   step). `f v` (`core.filter.lock`) or the padlock of the filter bar, next to clearing,
