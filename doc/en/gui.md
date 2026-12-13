@@ -1175,8 +1175,10 @@ system one ("cold" measurements, experiments).
   filter stays at "at least 2"), the status bar says so, and `f *` then aims at the new
   best (`TriApp::drop_touched_filters`, from the before / after notes of the history
   step). The **fixed** filters (stars, colours, flag, "in conflict") never drop: the
-  grid always follows. `f v` (`core.filter.lock`) or the padlock of the filter bar, next
-  to clearing, remembered from one launch to the next.
+  grid always follows. `f v` (`core.filter.lock`) or the padlock of the filter bar,
+  remembered from one launch to the next. In the bar, the two dynamic filters and the
+  padlock are grouped after the colours: ⤒ and a small star (the best rated), ⤒ and a
+  small dot (the best colour), then the padlock (`marks::top_of`).
 - **The filters in use, large** (`f k`, "kount", `core.filter.count`, the user's idea,
   2026-11-18): a box in the middle of the image area, the filters one per line ("No
   filter" otherwise), then the number of photos left, large (`[gui.grid]

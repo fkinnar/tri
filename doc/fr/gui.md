@@ -1254,7 +1254,10 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   (`TriApp::drop_touched_filters`, d'après les notes avant / après du pas d'historique).
   Les filtres **fixes** (étoiles, couleurs, drapeau, « en conflit ») ne sautent jamais :
   la grille suit toujours. `f v` (`core.filter.lock`) ou le cadenas de la barre des
-  filtres, à côté de l'effacement, retenu d'un lancement à l'autre.
+  filtres, retenu d'un lancement à l'autre. Dans la barre, les deux filtres dynamiques
+  et le cadenas sont groupés après les couleurs : ⤒ et une petite étoile (les mieux
+  notées), ⤒ et une petite pastille (la meilleure couleur), puis le cadenas
+  (`marks::top_of`).
 - **Les filtres en cours, en grand** (`f k`, « kount », `core.filter.count`, idée de
   l'utilisateur, 18/11/2026) : un encadré au milieu de la zone des images, les filtres un
   par ligne (« Aucun filtre » sinon), puis le nombre de photos qui restent, en grand

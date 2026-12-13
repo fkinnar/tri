@@ -1670,6 +1670,25 @@ pub fn to_top(painter: &Painter, rect: Rect, color: Color32) {
     );
 }
 
+/// Les mieux notées ([`Action::FilterStarsTop`]) ou la meilleure couleur
+/// ([`Action::FilterColorTop`]), groupées avec le cadenas (retour du 13/12/2026) : la
+/// flèche ⤒ à gauche, et en haut à droite une petite étoile ou une petite pastille (le
+/// coin bas-droit reste au petit dossier, [`small_folder`]).
+pub fn top_of(painter: &Painter, rect: Rect, stars: bool, color: Color32) {
+    let side = rect.width();
+    let arrow = Rect::from_center_size(
+        pos2(rect.left() + side * 0.36, rect.center().y),
+        vec2(side * 0.8, side * 0.8),
+    );
+    to_top(painter, arrow, color);
+    let mark = pos2(rect.left() + side * 0.74, rect.top() + side * 0.3);
+    if stars {
+        star(painter, mark, side * 0.2, color);
+    } else {
+        painter.circle_filled(mark, side * 0.14, color);
+    }
+}
+
 /// Un petit dossier dans le coin bas-droit de `rect` (« les mieux notées » de chaque
 /// dossier, 28/11/2026).
 pub fn small_folder(painter: &Painter, rect: Rect, color: Color32) {

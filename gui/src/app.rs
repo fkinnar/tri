@@ -29437,7 +29437,7 @@ impl TriApp {
             TopMode::Off => ui.style().interact(&response).fg_stroke.color,
             _ => crate::marks::accent_mark(ui.ctx()),
         };
-        marks::to_top(ui.painter(), rect, color);
+        marks::top_of(ui.painter(), rect, action == Action::FilterStarsTop, color);
         if mode == TopMode::PerFolder {
             marks::small_folder(ui.painter(), rect, color);
         }
@@ -29491,10 +29491,6 @@ impl TriApp {
                 if response.clicked() && !stars_off {
                     clicked.push(Action::FilterStars(if n == current { 0 } else { n }));
                 }
-            }
-            // Les mieux notées (25/11/2026) : la plus haute note affichée, même comparaison.
-            if self.top_button(ui, size, Action::FilterStarsTop, self.stars_top) {
-                clicked.push(Action::FilterStarsTop);
             }
             ui.separator();
             // Drapeaux : trois boutons combinables (acceptées, neutres, rejetées ;
@@ -29571,9 +29567,32 @@ impl TriApp {
                     clicked.push(Action::FilterColor(color));
                 }
             }
-            // La couleur la plus haute de l'ordre des couleurs, parmi les photos affichées.
+            ui.separator();
+            // Les filtres dynamiques et leur cadenas, ensemble (retour du 13/12/2026) : les
+            // mieux notées (la plus haute note affichée, même comparaison ; 25/11/2026), la
+            // couleur la plus haute de l'ordre des couleurs, puis le verrou.
+            if self.top_button(ui, size, Action::FilterStarsTop, self.stars_top) {
+                clicked.push(Action::FilterStarsTop);
+            }
             if self.top_button(ui, size, Action::FilterColorTop, self.colors_top) {
                 clicked.push(Action::FilterColorTop);
+            }
+            let tip = self.action_tip(Action::FilterLock);
+            let (rect, response) =
+                marks::clickable_named(ui, size, &Action::FilterLock.label(), &tip);
+            let color = if self.filter_lock {
+                marks::accent_mark(ui.ctx())
+            } else {
+                ui.style().interact(&response).fg_stroke.color
+            };
+            marks::bar_icon(
+                ui.painter(),
+                rect.shrink(size * 0.12),
+                Action::FilterLock,
+                color,
+            );
+            if response.clicked() {
+                clicked.push(Action::FilterLock);
             }
             ui.separator();
             // Interrupteurs des filtres sur l'analyse et les développements : triangle
@@ -29670,25 +29689,6 @@ impl TriApp {
                         clicked.push(Action::FilterClear);
                     }
                 });
-                // Verrouiller les filtres (retour du 13/12/2026), à côté de l'effacement :
-                // allumé, à l'accent.
-                let tip = self.action_tip(Action::FilterLock);
-                let (rect, response) =
-                    marks::clickable_named(ui, size, &Action::FilterLock.label(), &tip);
-                let color = if self.filter_lock {
-                    marks::accent_mark(ui.ctx())
-                } else {
-                    ui.style().interact(&response).fg_stroke.color
-                };
-                marks::bar_icon(
-                    ui.painter(),
-                    rect.shrink(size * 0.12),
-                    Action::FilterLock,
-                    color,
-                );
-                if response.clicked() {
-                    clicked.push(Action::FilterLock);
-                }
                 // Inverser les filtres sur le contenu : grisé sans eux ; allumé, à
                 // l'accent.
                 let tip = self.action_tip(Action::FilterInvert);
