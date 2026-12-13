@@ -165,12 +165,12 @@ pub(crate) const WHOLE_CARD: usize = usize::MAX;
 /// une carte d'un seul jour n'avait pas de « Choisir les photos… »). Cochées d'office
 /// selon [`Tick::default_for`]. Sans coupures : toute la carte en une séance (carte
 /// suivante vers la séance d'avant, issue n° 37).
-fn session_rows(plan: &Plan, sessions: Vec<offload::Session>) -> Vec<SessionRow> {
+fn session_rows(plan: &Plan, sessions: Vec<offload::Session>, raw_only: bool) -> Vec<SessionRow> {
     // Comptes remplis par la boîte, selon les choix du moment.
     let mut rows: Vec<SessionRow> = sessions
         .into_iter()
         .map(|session| {
-            let known = session.items.iter().all(|&i| plan.items[i].known);
+            let known = session_known(plan, &session, raw_only);
             SessionRow {
                 folder: session.folder(),
                 count: 0,
@@ -184,6 +184,18 @@ fn session_rows(plan: &Plan, sessions: Vec<offload::Session>) -> Vec<SessionRow>
         .collect();
     Tick::default_for(&rows).apply(&mut rows);
     rows
+}
+
+/// Vrai si toutes les images de `session` qu'on copierait sont déjà déchargées : RAW
+/// seulement (`raw_only`), les JPEG d'une prise RAW+JPEG ne comptent pas (retour du
+/// 13/12/2026 : jamais copiés, ils gardaient la séance « à décharger », cochée).
+fn session_known(plan: &Plan, session: &offload::Session, raw_only: bool) -> bool {
+    session
+        .items
+        .iter()
+        .map(|&i| &plan.items[i])
+        .filter(|i| !raw_only || i.kind == tri::media::MediaKind::Raw)
+        .all(|i| i.known)
 }
 
 /// Les boutons qui cochent les séances d'un coup (retour du 13/12/2026).
@@ -260,8 +272,9 @@ fn rows_after_gallery(
     sessions: Vec<offload::Session>,
     before: &[SessionRow],
     files: &HashSet<PathBuf>,
+    raw_only: bool,
 ) -> Vec<SessionRow> {
-    let mut rows = session_rows(plan, sessions);
+    let mut rows = session_rows(plan, sessions, raw_only);
     for row in &mut rows {
         let sources: Vec<&PathBuf> = row
             .session
@@ -720,7 +733,7 @@ impl OffloadDialog {
                                 Some(_) => plan.sessions_at(&[], self.settings.day_cut),
                                 None => proposed,
                             };
-                            let sessions = session_rows(&plan, sessions);
+                            let sessions = session_rows(&plan, sessions, self.settings.raw_only);
                             Stage::Ready {
                                 tick: Some(Tick::default_for(&sessions)),
                                 sessions,
@@ -1035,7 +1048,13 @@ impl OffloadDialog {
                         // Toute la carte (#600) : les séances refaites, chacune avec son
                         // choix de photos.
                         let made = plan.sessions_of(&parts, self.settings.day_cut);
-                        *sessions = rows_after_gallery(plan, made, sessions, &files);
+                        *sessions = rows_after_gallery(
+                            plan,
+                            made,
+                            sessions,
+                            &files,
+                            self.settings.raw_only,
+                        );
                         *tick = None;
                         if let [one] = sessions.as_slice()
                             && self.folder_here.is_none()
@@ -1129,6 +1148,16 @@ impl OffloadDialog {
                         ..
                     } => {
                         let settings = &mut self.settings;
+                        // Séances déjà déchargées selon « RAW seulement » ; Auto suit.
+                        let mut moved = false;
+                        for row in sessions.iter_mut() {
+                            let known = session_known(plan, &row.session, settings.raw_only);
+                            moved |= known != row.known;
+                            row.known = known;
+                        }
+                        if moved && *tick == Some(Tick::Auto) {
+                            Tick::Auto.apply(sessions);
+                        }
                         // Comptes des séances selon les choix du moment (RAW seulement, déjà
                         // déchargées).
                         for row in sessions.iter_mut() {
@@ -1838,7 +1867,47 @@ mod tests {
         };
         let sessions = plan.sessions(&Default::default());
         assert_eq!(sessions.len(), 3);
-        session_rows(&plan, sessions)
+        session_rows(&plan, sessions, false)
+    }
+
+    #[test]
+    fn raw_only_ignores_the_jpegs_never_offloaded() {
+        // Retour du 13/12/2026 : RAW+JPEG déchargés en RAW seulement, les JPEG restaient
+        // « à décharger » et la séance cochée.
+        let mut items = Vec::new();
+        for (day, known) in [(10, true), (11, true), (12, false)] {
+            for (ext, kind) in [
+                ("RAF", tri::media::MediaKind::Raw),
+                ("JPG", tri::media::MediaKind::Flat),
+            ] {
+                items.push(offload::Item {
+                    source: PathBuf::from(format!("/CARTE/IMG{day}.{ext}")),
+                    size: 10,
+                    modified: chrono::Local
+                        .with_ymd_and_hms(2026, 12, day, 12, 0, 0)
+                        .unwrap()
+                        .into(),
+                    kind,
+                    known: known && kind == tri::media::MediaKind::Raw,
+                });
+            }
+        }
+        let plan = Plan {
+            source: PathBuf::from("/CARTE"),
+            items,
+            ignored: 0,
+        };
+        let sessions = plan.sessions(&Default::default());
+        assert_eq!(sessions.len(), 3);
+        let raw = session_rows(&plan, sessions.clone(), true);
+        assert_eq!(
+            raw.iter().map(|r| r.known).collect::<Vec<_>>(),
+            [true, true, false]
+        );
+        assert_eq!(Tick::default_for(&raw), Tick::Auto);
+        assert_eq!(on(&raw), [false, false, true]);
+        let both = session_rows(&plan, sessions, false);
+        assert!(both.iter().all(|r| !r.known), "les JPEG jamais copiés");
     }
 
     fn on(rows: &[SessionRow]) -> Vec<bool> {

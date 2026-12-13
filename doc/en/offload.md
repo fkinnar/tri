@@ -131,7 +131,9 @@ them, never the rest of the card.
   Checked by default: those with something new; the last one only if all of them have
   (card never offloaded, empty history) or none. The "All", "Last" and "Auto" (those
   with something new) buttons tick at once; only the chosen one is lit, none after a
-  choice by hand. **One folder per checked
+  choice by hand. A session is "already offloaded" when everything that would be copied
+  is: with "RAW only", the JPEGs of a RAW+JPEG shoot, never copied, do not count
+  (`session_known`, followed when the box is ticked; Auto follows too). **One folder per checked
   session** (`YYYY-MM-DD_` to complete), copied one after the other in the same thread; the reports
   are put end to end (`Report::absorb`), the newest session opened at the end.
 - **Command line**: `tri --offload <card> --session YYYY-MM-DD` only offloads that day
