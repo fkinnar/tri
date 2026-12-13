@@ -184,9 +184,7 @@ fn session_rows(plan: &Plan, sessions: Vec<offload::Session>) -> Vec<SessionRow>
             }
         })
         .collect();
-    if !Tick::New.useful(&rows) {
-        Tick::Last.apply(&mut rows);
-    }
+    Tick::Auto.apply(&mut rows);
     rows
 }
 
@@ -197,55 +195,49 @@ enum Tick {
     All,
     /// La dernière seule.
     Last,
-    /// Celles qui ont des photos jamais déchargées.
-    New,
+    /// Le choix d'office : celles qui ont des photos jamais déchargées ; la dernière seule
+    /// si toutes en ont ou aucune.
+    Auto,
 }
 
 impl Tick {
-    const ALL: [Tick; 3] = [Tick::All, Tick::Last, Tick::New];
+    const ALL: [Tick; 3] = [Tick::All, Tick::Last, Tick::Auto];
 
-    /// Vrai si la séance `i` (sur `n`, `row`) est cochée par ce choix.
-    fn keeps(self, i: usize, n: usize, row: &SessionRow) -> bool {
-        match self {
-            Tick::All => true,
-            Tick::Last => i + 1 == n,
-            Tick::New => !row.known,
-        }
+    /// Ce que ce choix coche dans `rows`, séance par séance.
+    fn wanted(self, rows: &[SessionRow]) -> Vec<bool> {
+        let n = rows.len();
+        let new = rows.iter().filter(|r| !r.known).count();
+        let by_news = self == Tick::Auto && new > 0 && new < n;
+        rows.iter()
+            .enumerate()
+            .map(|(i, row)| match self {
+                Tick::All => true,
+                _ if by_news => !row.known,
+                _ => i + 1 == n,
+            })
+            .collect()
     }
 
     /// Coche les séances `rows` selon ce choix.
     fn apply(self, rows: &mut [SessionRow]) {
-        let n = rows.len();
-        for (i, row) in rows.iter_mut().enumerate() {
-            row.on = self.keeps(i, n, row);
-        }
-    }
-
-    /// Faux quand ce choix revient à un autre (masqué) : « Nouvelles » quand toutes les
-    /// séances ont du nouveau, ou aucune.
-    fn useful(self, rows: &[SessionRow]) -> bool {
-        match self {
-            Tick::New => {
-                let new = rows.iter().filter(|r| !r.known).count();
-                new > 0 && new < rows.len()
-            }
-            _ => true,
+        let wanted = self.wanted(rows);
+        for (row, on) in rows.iter_mut().zip(wanted) {
+            row.on = on;
         }
     }
 
     /// Vrai si `rows` sont cochées exactement selon ce choix.
     fn matches(self, rows: &[SessionRow]) -> bool {
-        let n = rows.len();
         rows.iter()
-            .enumerate()
-            .all(|(i, row)| row.on == self.keeps(i, n, row))
+            .zip(self.wanted(rows))
+            .all(|(row, on)| row.on == on)
     }
 
     fn label(self) -> String {
         match self {
             Tick::All => t!("offload-tick-all"),
             Tick::Last => t!("offload-tick-last"),
-            Tick::New => t!("offload-tick-new"),
+            Tick::Auto => t!("offload-tick-auto"),
         }
     }
 
@@ -253,7 +245,7 @@ impl Tick {
         match self {
             Tick::All => t!("offload-tick-all-tip"),
             Tick::Last => t!("offload-tick-last-tip"),
-            Tick::New => t!("offload-tick-new-tip"),
+            Tick::Auto => t!("offload-tick-auto-tip"),
         }
     }
 }
@@ -1269,9 +1261,6 @@ impl OffloadDialog {
                                     pick = Some(WHOLE_CARD);
                                 }
                                 for tick in Tick::ALL {
-                                    if !tick.useful(sessions) {
-                                        continue;
-                                    }
                                     if ui
                                         .selectable_label(tick.matches(sessions), tick.label())
                                         .on_hover_text(tick.tip())
@@ -1846,12 +1835,16 @@ mod tests {
         assert_eq!(on(&rows([true; 3])), [false, false, true]);
         let mut r = rows([true, false, false]);
         assert_eq!(on(&r), [false, true, true]);
-        assert!(Tick::New.matches(&r) && Tick::New.useful(&r));
+        assert!(Tick::Auto.matches(&r) && !Tick::Last.matches(&r));
         Tick::All.apply(&mut r);
         assert_eq!(on(&r), [true; 3]);
         assert!(Tick::All.matches(&r) && !Tick::Last.matches(&r));
         Tick::Last.apply(&mut r);
         assert_eq!(on(&r), [false, false, true]);
-        assert!(!Tick::New.useful(&rows([false; 3])));
+        // Auto revient au choix d'office.
+        Tick::Auto.apply(&mut r);
+        assert_eq!(on(&r), [false, true, true]);
+        let fresh = rows([false; 3]);
+        assert!(Tick::Auto.matches(&fresh) && Tick::Last.matches(&fresh));
     }
 }
