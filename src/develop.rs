@@ -2523,6 +2523,18 @@ pub(crate) fn wait(
     }
 }
 
+/// Qualité JPEG des aperçus développés réduits par `tri` ([`shrink`]) : celle du cache
+/// (`[cache] jpeg_quality`), posée par le scheduler avant chaque rendu
+/// ([`set_preview_quality`]). Revue du 14/12/2026 : la valeur par défaut était écrite en
+/// dur, le réglage ignoré pour ces aperçus.
+static PREVIEW_QUALITY: std::sync::atomic::AtomicU8 =
+    std::sync::atomic::AtomicU8::new(crate::cache::DEFAULT_JPEG_QUALITY);
+
+/// Règle la qualité JPEG des aperçus développés réduits par `tri` (celle du cache).
+pub fn set_preview_quality(quality: u8) {
+    PREVIEW_QUALITY.store(quality.clamp(1, 100), Ordering::Relaxed);
+}
+
 /// Le JPEG `from`, réduit au côté long `side`, écrit dans `to` (qualité du cache), avec
 /// son profil ICC.
 /// Une image toute noire (aucun pixel au-dessus de 0) est refusée : c'est ce que rend
@@ -2538,7 +2550,7 @@ fn shrink(from: &Path, to: &Path, side: u32) -> Result<(), String> {
     }
     let jpeg = crate::jpeg::encode(
         &bitmap,
-        crate::cache::DEFAULT_JPEG_QUALITY,
+        PREVIEW_QUALITY.load(Ordering::Relaxed),
         crate::jpeg::Chroma::Half,
     )
     .map_err(|e| e.to_string())?;
@@ -2554,6 +2566,38 @@ fn shrink(from: &Path, to: &Path, side: u32) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shrunk_previews_use_the_quality_of_the_cache() {
+        // Revue du 14/12/2026 : `[cache] jpeg_quality` était ignoré pour les aperçus
+        // développés que `tri` réduit (qualité par défaut écrite en dur).
+        let dir = tempfile::tempdir().unwrap();
+        // Une image bruitée : la qualité change nettement la taille.
+        let mut seed = 1u32;
+        let data: Vec<u8> = (0..200 * 150 * 3)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                (seed >> 16) as u8
+            })
+            .collect();
+        let bitmap = crate::bitmap::Bitmap {
+            width: 200,
+            height: 150,
+            data,
+        };
+        let from = dir.path().join("export.jpg");
+        let jpeg = crate::jpeg::encode(&bitmap, 98, crate::jpeg::Chroma::Full).unwrap();
+        std::fs::write(&from, jpeg).unwrap();
+        let size = |quality: u8| {
+            set_preview_quality(quality);
+            let to = dir.path().join(format!("{quality}.jpg"));
+            shrink(&from, &to, 100).unwrap();
+            std::fs::metadata(&to).unwrap().len()
+        };
+        let (low, high) = (size(30), size(95));
+        set_preview_quality(crate::cache::DEFAULT_JPEG_QUALITY);
+        assert!(low * 2 < high, "{low} / {high}");
+    }
 
     #[test]
     fn darktable_memory_level_is_passed_only_when_darktable_knows_it() {

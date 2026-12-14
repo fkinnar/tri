@@ -180,6 +180,7 @@ même niveau : vidée et comptée avec elle. Les lancements suivants lisent la p
 | `contains(&key)` | L'entrée existe-t-elle ? (sans la décoder) |
 | `get(&key) -> Option<Bitmap>` | Lit et décode l'entrée |
 | `get_bytes(&key)` / `put_bytes(&key, &bytes)` | Entrée binaire d'une analyse (`Level::Exposure`, `Level::Sharpness`, fichier `.bin`), même écriture atomique ; `Level::is_image` distingue les deux sortes |
+| `quality()` | La qualité JPEG du cache ; les aperçus développés que `tri` réduit lui-même (RapidRAW, Greycard, profils) l'utilisent aussi (`develop::set_preview_quality`, revue du 14/12/2026 : ils ignoraient `[cache] jpeg_quality`) |
 | `put(&key, &bitmap)` | Écrit l'entrée (JPEG à la qualité du cache, via [`jpeg`](jpeg.md) : 4:4:4 pour le 1:1, 4:2:0 ailleurs), en écrasant l'ancienne |
 | `remove(&key)` | Supprime une entrée (sans erreur si absente) |
 | `clear(Some(level))` / `clear(None)` | Vide un niveau / tout le cache |

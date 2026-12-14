@@ -514,7 +514,10 @@ system one ("cold" measurements, experiments).
   they change; [store.md](store.md)) and restored when it opens, at launch too;
   a software disabled or uninstalled since gives way to the cover, or to the camera JPEG
   without any software (2026-11-05); a folder with nothing kept opens without filters, in the order kept for all. The name
-  search is not part of it. `[gui] remember_folder_view = false`: as before, the
+  search is not part of it. The filters that are not kept per folder, "in conflict" and
+  "unreadable", go off when another folder is opened, like the fixed filter kept before
+  "best" (review of 2026-12-14: they gave an empty grid in the next folder); the same
+  folder reopened keeps them. `[gui] remember_folder_view = false`: as before, the
   previous folder's filters stay. **In full screen too**, the filter bar (Shift+F) and the
   whole right panel (filters, grid): ratings are given in passes (1 star, filter, 2
   stars…) without going back to the grid.

@@ -86,6 +86,8 @@ impl CachedPreviews {
         ));
         // Ses sidecars remis à l'identique si le logiciel y touche (un rendu ne note rien).
         let guard = crate::develop::SidecarGuard::protect(&file.path);
+        // Les aperçus que `tri` réduit lui-même : à la qualité du cache.
+        crate::develop::set_preview_quality(self.cache.quality());
         let rendered = tool.render(
             &file.path,
             &sidecar,
