@@ -1327,7 +1327,17 @@ fn targets(notes: &Notes, existing: &Raw, rules: Rules) -> Vec<(Field, Option<St
             _ => kept(field),
         }
     };
-    let label = single(Field::Label, |c| c.label().to_string());
+    // Un libellé que `tri` ne reconnaît pas (« Rouge » d'un Lightroom en français,
+    // « Select » de Bridge, libellé personnel) n'est pas une de nos couleurs : sans couleur
+    // posée, il reste tel quel (revue du 14/12/2026 : la première note écrite le
+    // supprimait). Une couleur choisie dans `tri` le remplace.
+    let foreign = existing
+        .get(Field::Label)
+        .filter(|l| !l.trim().is_empty() && Color::from_label(l).is_none());
+    let label = match foreign {
+        Some(theirs) if notes.colors.is_empty() => Some(theirs.to_string()),
+        _ => single(Field::Label, |c| c.label().to_string()),
+    };
     let digikam = single(Field::DigikamColor, |c| c.digikam().to_string());
     let fields = vec![
         (Field::Rating, keep_zero(Field::Rating, rating)),
@@ -1759,9 +1769,17 @@ fn rebuild_description<'a>(
         };
         match target(field).flatten() {
             // Valeur modifiée sur place (première occurrence seulement).
+            // Valeur inchangée (champ gardé tel quel) : ses octets ne sont pas touchés.
+            Some(value)
+                if !written.contains(&field)
+                    && quick_xml::escape::unescape(&raw[a.value.clone()])
+                        .is_ok_and(|now| now == value) =>
+            {
+                written.push(field);
+            }
             Some(value) if !written.contains(&field) => {
                 out.push_str(&raw[cursor..a.value.start]);
-                out.push_str(&value);
+                out.push_str(&attribute_escaped(&value));
                 cursor = a.value.end;
                 written.push(field);
             }
@@ -1799,6 +1817,7 @@ fn rebuild_description<'a>(
                 }
             },
         };
+        let value = attribute_escaped(value);
         additions.push_str(&format!("{separator}{prefix}:{local}=\"{value}\""));
     }
     for (p, uri) in &declared {
@@ -1807,6 +1826,13 @@ fn rebuild_description<'a>(
     out.push_str(&additions);
     out.push_str(&raw[tail_start.max(cursor)..]);
     Ok(BytesStart::from_content(out, name.len()).into_owned())
+}
+
+/// `value` pour une valeur d'attribut entre guillemets : `&`, `<`, `>` et `"` échappés
+/// (une valeur gardée, lue avec ses entités résolues, était réécrite telle quelle : un
+/// `&` donnait un XML invalide ; revue du 14/12/2026).
+fn attribute_escaped(value: &str) -> String {
+    quick_xml::escape::partial_escape(value).replace('"', "&quot;")
 }
 
 /// Préfixe libre pour déclarer un espace de noms (le préfixe usuel s'il n'est pas déjà pris).
@@ -3075,6 +3101,52 @@ mod tests {
             both.colors,
             "{out}"
         );
+    }
+
+    #[test]
+    fn a_label_tri_does_not_know_is_kept_until_a_colour_is_set() {
+        // Revue du 14/12/2026 : « Rouge » (Lightroom en français), « Select » (Bridge) ou
+        // un libellé personnel disparaissait à la première note écrite.
+        let theirs = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+    xmp:Rating="2"
+    xmp:Label="Retouche &amp; tirage"/>
+ </rdf:RDF>
+</x:xmpmeta>"#;
+        let read = parse_with(theirs, SINGLE).unwrap();
+        assert_eq!(read, notes(2, Flag::None, &[]), "pas une de nos couleurs");
+        // Une note : le libellé reste, octet pour octet (entité comprise).
+        let out = apply_with(theirs, &notes(3, Flag::None, &[]), SINGLE).unwrap();
+        assert!(
+            out.contains(r#"xmp:Label="Retouche &amp; tirage""#),
+            "{out}"
+        );
+        assert!(out.contains(r#"xmp:Rating="3""#), "{out}");
+        assert_eq!(parse_with(&out, SINGLE).unwrap().stars, 3);
+        // La même note : rien ne change.
+        assert_eq!(
+            apply_with(&out, &notes(3, Flag::None, &[]), SINGLE).unwrap(),
+            out
+        );
+        // Une couleur choisie dans tri le remplace.
+        let red = apply_with(theirs, &notes(2, Flag::None, &[Color::Red]), SINGLE).unwrap();
+        assert!(red.contains(r#"xmp:Label="Red""#), "{red}");
+        assert!(!red.contains("Retouche"), "{red}");
+        // En élément : gardé aussi, réécrit en attribut avec ses entités.
+        let element = theirs.replace(
+            r#"
+    xmp:Label="Retouche &amp; tirage"/>"#,
+            r#">
+   <xmp:Label>Retouche &amp; "tirage"</xmp:Label>
+  </rdf:Description>"#,
+        );
+        let out = apply_with(&element, &notes(3, Flag::None, &[]), SINGLE).unwrap();
+        assert!(
+            out.contains(r#"xmp:Label="Retouche &amp; &quot;tirage&quot;""#),
+            "{out}"
+        );
+        assert_eq!(parse_with(&out, SINGLE).unwrap().stars, 3, "XML valide");
     }
 
     #[test]

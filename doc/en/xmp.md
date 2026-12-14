@@ -79,6 +79,11 @@ darktable).
   06/12/2026: without it, no colour in Greycard), and darktable, which reads it before its
   list on import, finds the same one there. With several colours, those two fields, which
   hold only one, stay as they are: such software then sees only one, or none.
+- **A label `tri` does not know** ("Rouge" from a French Lightroom, "Select" from
+  Bridge, a custom label) is not one of its colours: as long as no colour is set in
+  `tri`, it stays as it is, byte for byte (review of 2026-12-14: the first rating
+  written removed it); a colour chosen in `tri` replaces it. A kept value that has to
+  be rewritten (element form moved to an attribute) is escaped (`&`, `<`, `>`, `"`).
 
 **Where the list goes**: `darktable:colorlabels` is written just before
 `darktable:history`, as darktable itself does. Placed after the history, darktable did not
