@@ -696,9 +696,17 @@ const FAVORITES_FILE: &str = "favorites";
 
 /// Favoris lus : (dossier, nom donné), dans l'ordre.
 fn favorite_entries(data: &Path) -> Vec<(PathBuf, Option<String>)> {
-    fs::read_to_string(data.join(FAVORITES_FILE))
-        .unwrap_or_default()
-        .lines()
+    parse_favorites(&fs::read_to_string(data.join(FAVORITES_FILE)).unwrap_or_default())
+}
+
+/// Les favoris **pour les modifier** : une erreur si le fichier existe mais ne se lit pas
+/// (il ne serait réécrit qu'avec le favori ajouté ; revue du 14/12/2026).
+fn favorites_to_change(data: &Path) -> io::Result<Vec<(PathBuf, Option<String>)>> {
+    crate::store::read_text_to_change(&data.join(FAVORITES_FILE)).map(|t| parse_favorites(&t))
+}
+
+fn parse_favorites(text: &str) -> Vec<(PathBuf, Option<String>)> {
+    text.lines()
         .filter(|l| !l.trim().is_empty())
         .map(|line| match line.split_once('\t') {
             Some((path, name)) if !name.trim().is_empty() => {
@@ -722,8 +730,7 @@ fn write_favorites(data: &Path, list: &[(PathBuf, Option<String>)]) -> io::Resul
             line + "\n"
         })
         .collect();
-    fs::create_dir_all(data)?;
-    fs::write(data.join(FAVORITES_FILE), text)
+    crate::store::write_atomic(&data.join(FAVORITES_FILE), text.as_bytes())
 }
 
 /// Dossiers favoris, dans l'ordre où ils ont été ajoutés, absents compris (carte retirée,
@@ -744,7 +751,7 @@ pub fn favorite_names(data: &Path) -> HashMap<PathBuf, String> {
 /// Donne le nom `name` au favori `dir` ; vide : il reprend le nom du dossier. Sans effet
 /// si `dir` n'est pas un favori. Renvoie les noms.
 pub fn name_favorite(data: &Path, dir: &Path, name: &str) -> io::Result<HashMap<PathBuf, String>> {
-    let mut list = favorite_entries(data);
+    let mut list = favorites_to_change(data)?;
     let name = name.trim();
     for (path, entry) in &mut list {
         if path == dir {
@@ -760,7 +767,7 @@ pub fn name_favorite(data: &Path, dir: &Path, name: &str) -> io::Result<HashMap<
 /// Ajoute `dir` aux favoris (à la fin), ou l'en retire si `on` est faux (son nom avec).
 /// Les autres gardent leur nom. Renvoie la nouvelle liste.
 pub fn set_favorite(data: &Path, dir: &Path, on: bool) -> io::Result<Vec<PathBuf>> {
-    let mut list = favorite_entries(data);
+    let mut list = favorites_to_change(data)?;
     let existing = list.iter().position(|(p, _)| p == dir);
     match (existing, on) {
         (Some(i), false) => {
@@ -777,7 +784,7 @@ pub fn set_favorite(data: &Path, dir: &Path, on: bool) -> io::Result<Vec<PathBuf
 /// suivent, avec leur nom. Renvoie la nouvelle liste (inchangée si aucun favori n'est
 /// concerné).
 pub fn rename_favorites(data: &Path, from: &Path, to: &Path) -> io::Result<Vec<PathBuf>> {
-    let list = favorite_entries(data);
+    let list = favorites_to_change(data)?;
     let moved: Vec<(PathBuf, Option<String>)> = list
         .iter()
         .map(|(p, name)| {

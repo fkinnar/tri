@@ -276,13 +276,43 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    // Nom propre à cette écriture : deux fils du même processus écrivant le même fichier
+    // ne se marchent pas dessus (revue du 14/12/2026 : le numéro du processus seul).
+    static TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let turn = TURN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let tmp = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    let tmp = path.with_file_name(format!(".{name}.{}-{turn}.tmp", std::process::id()));
     crate::io_watch::access("écriture des données de tri", path);
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })
+    std::fs::write(&tmp, bytes)
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })
+}
+
+/// Contenu d'un fichier de liste du dossier de données, **pour le modifier** : vide s'il
+/// n'existe pas encore, une erreur s'il existe mais ne se lit pas. Sans cela, une liste
+/// illisible un instant passait pour vide, et l'écriture suivante n'en gardait que la
+/// ligne ajoutée (revue du 14/12/2026 : favoris, partages mémorisés).
+pub fn read_text_to_change(path: &Path) -> io::Result<String> {
+    match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        other => other,
+    }
+}
+
+/// [`read`] pour modifier ensuite : `None` si le fichier n'existe nulle part, une erreur
+/// s'il existe mais ne se lit pas.
+fn read_to_change(data: Option<&Path>, folder: &Path, name: &str) -> io::Result<Option<Vec<u8>>> {
+    let mut failed = None;
+    for place in read_places(data, folder, name) {
+        match std::fs::read(&place) {
+            Ok(bytes) => return Ok(Some(bytes)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => failed = Some(e),
+        }
+    }
+    failed.map_or(Ok(None), Err)
 }
 
 fn remove_file(path: &Path) {
@@ -326,7 +356,21 @@ pub fn update_json<T>(
 where
     T: Serialize + DeserializeOwned + Default + PartialEq,
 {
-    let mut value: T = read_json(data, folder, name);
+    // Illisible n'est pas vide (revue du 14/12/2026) : un fichier qui existe mais ne se
+    // lit pas n'est pas réécrit (les autres clés seraient perdues) ; un fichier abîmé est
+    // gardé à côté (`….bad`) avant de repartir de zéro.
+    let mut value: T = match read_to_change(data, folder, name)? {
+        None => T::default(),
+        Some(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
+            crate::log::warning(
+                "store",
+                &format!("{name} unreadable ({e}), kept as {name}.bad"),
+                &folder.to_string_lossy(),
+            );
+            let _ = write(data, folder, &format!("{name}.bad"), Some(&bytes));
+            T::default()
+        }),
+    };
     change(&mut value);
     if value == T::default() {
         return write(data, folder, name, None);

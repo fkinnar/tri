@@ -1364,14 +1364,20 @@ pub fn remembered(data: &Path) -> Vec<Server> {
 
 fn write(data: &Path, list: &[Server]) -> io::Result<()> {
     let text: String = list.iter().map(|s| s.address() + "\n").collect();
-    fs::create_dir_all(data)?;
-    fs::write(data.join(SERVERS_FILE), text)
+    crate::store::write_atomic(&data.join(SERVERS_FILE), text.as_bytes())
+}
+
+/// Les partages mémorisés **pour les modifier** : une erreur si le fichier existe mais ne
+/// se lit pas (revue du 14/12/2026).
+fn remembered_to_change(data: &Path) -> io::Result<Vec<Server>> {
+    crate::store::read_text_to_change(&data.join(SERVERS_FILE))
+        .map(|text| text.lines().filter_map(Server::parse).collect())
 }
 
 /// Mémorise le partage de `server` (sans ses dossiers), s'il ne l'est pas déjà. Renvoie la
 /// liste.
 pub fn remember(data: &Path, server: &Server) -> io::Result<Vec<Server>> {
-    let mut list = remembered(data);
+    let mut list = remembered_to_change(data)?;
     if !list.iter().any(|s| s.same_share(server)) {
         list.push(server.root());
         write(data, &list)?;
@@ -1381,7 +1387,7 @@ pub fn remember(data: &Path, server: &Server) -> io::Result<Vec<Server>> {
 
 /// Oublie le partage de `server`. Renvoie la liste.
 pub fn forget(data: &Path, server: &Server) -> io::Result<Vec<Server>> {
-    let mut list = remembered(data);
+    let mut list = remembered_to_change(data)?;
     list.retain(|s| !s.same_share(server));
     write(data, &list)?;
     Ok(list)

@@ -123,19 +123,38 @@ impl Pending {
 pub struct Journal {
     file: Option<PathBuf>,
     entries: BTreeMap<PathBuf, Entry>,
+    /// Le fichier existe mais ne s'est pas lu : rien n'y est écrit (son erreur).
+    unreadable: Option<String>,
 }
 
 impl Journal {
     /// Le journal du dossier de données `data` (vide s'il n'existe pas ou est illisible).
     pub fn open(data: &Path) -> Journal {
         let file = data.join(FILE);
-        let entries = std::fs::read_to_string(&file)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
+        // Illisible n'est pas vide (revue du 14/12/2026 : le journal repartait de zéro et
+        // son premier enregistrement effaçait les notes hors ligne en attente). Abîmé : mis
+        // de côté (`….bad`) ; illisible : plus rien n'y est écrit ([`Journal::save`]).
+        let (entries, unreadable) = match std::fs::read_to_string(&file) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (BTreeMap::new(), None),
+            Err(e) => (BTreeMap::new(), Some(e.to_string())),
+            Ok(text) => match serde_json::from_str(&text) {
+                Ok(entries) => (entries, None),
+                Err(e) => {
+                    let aside = file.with_extension("json.bad");
+                    crate::log::warning(
+                        "offline",
+                        &format!("journal unreadable ({e}), kept aside"),
+                        &aside.to_string_lossy(),
+                    );
+                    let _ = std::fs::rename(&file, &aside);
+                    (BTreeMap::new(), None)
+                }
+            },
+        };
         Journal {
             file: Some(file),
             entries,
+            unreadable,
         }
     }
 
@@ -237,6 +256,9 @@ impl Journal {
         let Some(file) = &self.file else {
             return Ok(());
         };
+        if let Some(error) = &self.unreadable {
+            return Err(io::Error::other(error.clone()));
+        }
         if self.entries.is_empty() {
             return match std::fs::remove_file(file) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
@@ -247,9 +269,7 @@ impl Journal {
             std::fs::create_dir_all(dir)?;
         }
         let text = serde_json::to_string_pretty(&self.entries).map_err(io::Error::other)?;
-        let partial = file.with_extension("json.part");
-        std::fs::write(&partial, text)?;
-        std::fs::rename(&partial, file)
+        crate::store::write_atomic(file, text.as_bytes())
     }
 }
 
