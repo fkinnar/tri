@@ -1,7 +1,7 @@
 //! Champ de saisie d'un chemin de dossier existant, avec complétion par Tab comme dans un
 //! terminal (demandé le 18/10/2026 : partout où l'on tape un chemin existant). La
 //! recherche des dossiers est dans le moteur ([`tri::files::complete_dir`]). Un bouton
-//! « Parcourir… » ouvre aussi la fenêtre de choix de dossier du système (`rfd`,
+//! « Parcourir… » ouvre aussi la fenêtre de choix de dossier du système (`native_dialog`,
 //! 04/11/2026, demandé par l'utilisateur pour tous les champs de chemin).
 //!
 //! Un seul contrôle pour tous les champs de chemin (12/12/2026, retour de l'utilisateur) :
@@ -40,6 +40,8 @@ pub struct PathField {
     /// Rectangle de la liste à l'image précédente : la souris dessus, elle reste montrée
     /// (le clic qui la vise ôte d'abord le clavier au champ).
     list_rect: Option<egui::Rect>,
+    /// Fenêtre de choix de dossier du système (« Parcourir… »).
+    picker: crate::native_dialog::Picker,
 }
 
 impl PathField {
@@ -203,11 +205,13 @@ impl PathField {
         if stepped {
             field.mark_changed();
         }
-        if browse.clicked()
-            && let Some(dir) = rfd::FileDialog::new()
-                .set_directory(start_dir(text))
-                .pick_folder()
-        {
+        if browse.clicked() {
+            self.picker
+                .open(&ctx, crate::native_dialog::Kind::Folder, start_dir(text));
+        }
+        // Le choix arrive à cette image, ou à une suivante (fenêtre attendue sur un fil à
+        // part sous Linux : voir `native_dialog`).
+        if let Some(dir) = self.picker.take() {
             *text = dir.to_string_lossy().into_owned();
             self.replaced();
             self.browsed = true;

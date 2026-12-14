@@ -761,6 +761,9 @@ pub struct SettingsWindow {
     default_apps: Vec<(String, String)>,
     /// Champs de chemin (complétion par Tab), par (section, clé).
     paths: HashMap<(String, String), crate::path_field::PathField>,
+    /// Fenêtres de choix de fichier du système (« Parcourir… » d'un programme), par
+    /// (section, clé).
+    pickers: HashMap<(String, String), crate::native_dialog::Picker>,
     /// Dernière erreur de validation, par (section, clé).
     errors: HashMap<(String, String), String>,
     /// Modifié depuis le dernier enregistrement (écrit quand on lâche la souris : pas à
@@ -910,6 +913,7 @@ impl SettingsWindow {
             manual: Default::default(),
             default_apps: Vec::new(),
             paths: HashMap::new(),
+            pickers: HashMap::new(),
             errors: HashMap::new(),
             dirty: false,
             save_error: None,
@@ -2607,11 +2611,14 @@ impl SettingsWindow {
                     if !field.has_focus() && new.is_none() {
                         *draft = program.clone();
                     }
-                    if ui.button(t!("settings-developer-browse")).clicked()
-                        && let Some(path) = rfd::FileDialog::new()
-                            .set_directory(program_start(&program))
-                            .pick_file()
-                    {
+                    if ui.button(t!("settings-developer-browse")).clicked() {
+                        self.pickers.entry(program_id.clone()).or_default().open(
+                            ui.ctx(),
+                            crate::native_dialog::Kind::File,
+                            program_start(&program),
+                        );
+                    }
+                    if let Some(path) = self.pickers.get_mut(&program_id).and_then(|p| p.take()) {
                         new = Some(
                             std::iter::once(path.to_string_lossy().into_owned())
                                 .chain(args.iter().cloned())
@@ -2730,11 +2737,14 @@ impl SettingsWindow {
                             }
                             if ui.button(t!("settings-developer-browse")).clicked() {
                                 let start = browse_start(value, found.as_ref());
-                                if let Some(path) =
-                                    rfd::FileDialog::new().set_directory(start).pick_file()
-                                {
-                                    new = Some(path.to_string_lossy().into_owned());
-                                }
+                                self.pickers.entry(id.clone()).or_default().open(
+                                    ui.ctx(),
+                                    crate::native_dialog::Kind::File,
+                                    start,
+                                );
+                            }
+                            if let Some(path) = self.pickers.get_mut(id).and_then(|p| p.take()) {
+                                new = Some(path.to_string_lossy().into_owned());
                             }
                         });
                         let value = new.clone().unwrap_or_else(|| value.to_string());

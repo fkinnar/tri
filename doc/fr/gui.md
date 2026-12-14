@@ -884,6 +884,14 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   fenêtre de réglages, `folder` des préréglages d'export compris) a un bouton qui ouvre
   la fenêtre de choix de dossier du système (`rfd`), au chemin tapé ou à son plus proche
   parent existant, sinon au dossier personnel ; la complétion par Tab reste.
+  **Sans figer l'interface** (14/12/2026, `gui/src/native_dialog.rs`, `Picker`) : sous
+  Linux la fenêtre vient du portail XDG, un autre processus ; attendue sur le fil de
+  l'interface, `tri` ne répondait plus au compositeur, qui proposait de le fermer
+  (Hyprland). Elle est attendue sur un fil à part et le choix repris à une image suivante
+  (`Picker::take`) ; un second clic pendant ce temps n'ouvre pas une seconde fenêtre. Sur
+  macOS et Windows, la fenêtre modale du système reste sur le fil de l'interface. Les
+  « Parcourir… » de la fenêtre de réglages (éditeur externe, logiciel de développement)
+  passent par le même `Picker`.
   **Liste sous le champ** (12/12/2026, retour de l'utilisateur : un seul contrôle pour
   tous les champs de chemin) : tant que le champ a le clavier, les dossiers qui commencent
   comme le texte sont proposés pendant la frappe (le nom seul, le chemin au survol ; chaque

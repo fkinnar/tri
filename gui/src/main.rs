@@ -62,6 +62,7 @@ mod markdown;
 mod marks;
 mod menu_groups;
 mod meta;
+mod native_dialog;
 mod note_writes;
 mod offline_return;
 mod offload;
