@@ -175,6 +175,7 @@ level: cleared and counted with it. Later launches read the small copy (~1 ms).
 | `contains(&key)` | Does the entry exist? (without decoding it) |
 | `get(&key) -> Option<Bitmap>` | Reads and decodes the entry |
 | `get_bytes(&key)` / `put_bytes(&key, &bytes)` | Binary entry of an analysis (`Level::Exposure`, `Level::Sharpness`, `.bin` file), same atomic write; `Level::is_image` tells the two kinds apart |
+| `quality()` | The JPEG quality of the cache; the developed previews `tri` shrinks itself (RapidRAW, Greycard, profiles) use it too (`develop::set_preview_quality`, review of 2026-12-14: they ignored `[cache] jpeg_quality`) |
 | `put(&key, &bitmap)` | Writes the entry (JPEG at the cache's quality, via [`jpeg`](jpeg.md): 4:4:4 for 1:1, 4:2:0 elsewhere), overwriting the old one |
 | `remove(&key)` | Deletes an entry (no error if absent) |
 | `clear(Some(level))` / `clear(None)` | Clears one level / the whole cache |

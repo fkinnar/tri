@@ -5832,6 +5832,16 @@ impl TriApp {
                 }
                 self.apply_cache_location(&folder.dir);
                 self.subfolders = subfolders;
+                // Un autre dossier : les filtres qui ne sont pas retenus par dossier ne le
+                // suivent pas (revue du 14/12/2026 : « en conflit » ou « illisibles » posé
+                // dans un dossier donnait une grille vide dans le suivant ; le filtre fixe
+                // gardé avant « max » revenait dans un autre dossier).
+                if folder.dir != self.folder.dir {
+                    self.conflicts_only = false;
+                    self.unreadable_only = false;
+                    self.stars_before_top = None;
+                    self.colors_before_top = None;
+                }
                 self.restore_folder_view(view);
                 // Piles retenues pour ce dossier, et la grille qui les attend (#416).
                 self.stacks_memory = stacks_memory;
@@ -19113,6 +19123,12 @@ impl TriApp {
     /// (ajoutée si elle ne l'a pas, retirée sinon), au lieu d'une bascule image par image
     /// qui mélangerait.
     fn rate_many(&mut self, targets: &[PathBuf], action: Action) {
+        // Comme pour une image (`rate_path` ; revue du 14/12/2026 : une sélection passait
+        // outre) : pas sur un dossier montré depuis l'index, pas encore relu.
+        if self.provisional.is_some() {
+            self.notice = Some((t!("folder-from-index-refused"), true));
+            return;
+        }
         // Hors ligne (#640) : dans le journal, écrites au retour du disque.
         if targets.iter().any(|p| self.is_offline_photo(p)) {
             self.rate_offline(targets, action);
@@ -19166,6 +19182,8 @@ impl TriApp {
         for job in jobs {
             self.submit_notes(job);
         }
+        // Couverture des piles : la meilleure, qui a pu changer.
+        self.stacks_dirty = true;
         self.notes_changed();
     }
 
@@ -47776,6 +47794,20 @@ mod tests {
         );
         assert!(h.state().action_unusable(Action::FileDelete).is_some());
         assert_eq!(h.state().folder.notes.notes(&img2).stars, 0, "rien d'écrit");
+        // Une sélection multiple non plus (revue du 14/12/2026 : elle passait outre).
+        h.state_mut().notice = None;
+        let targets: Vec<PathBuf> = h.state().files.iter().map(|f| f.path.clone()).collect();
+        h.state_mut().rate_many(&targets, Action::Stars(4));
+        assert_eq!(
+            h.state().notice.as_ref().map(|n| n.0.clone()),
+            Some(t!("folder-from-index-refused"))
+        );
+        assert!(
+            targets
+                .iter()
+                .all(|p| h.state().folder.notes.notes(p).stars == 0),
+            "rien d'écrit"
+        );
         // Le disque répond.
         gate.store(false, Ordering::Relaxed);
         run_until(&mut h, |app| {
@@ -48819,12 +48851,26 @@ mod tests {
             run_until(h, move |app| app.folder.dir == dir && app.opening.is_none());
             h.run_steps(2);
         };
+        // Filtres non retenus par dossier (revue du 14/12/2026) : ils ne suivent pas dans
+        // un autre dossier, ni le filtre fixe gardé avant « max ».
+        act(&mut h, Action::FilterConflicts);
+        act(&mut h, Action::FilterUnreadable);
+        assert!(h.state().conflicts_only && h.state().unreadable_only);
+        h.state_mut().stars_before_top = rule.stars;
         open(&mut h, &other);
         assert_eq!(
             h.state().notes_rule,
             NotesRule::default(),
             "autre dossier : rien"
         );
+        assert!(!h.state().conflicts_only && !h.state().unreadable_only);
+        assert_eq!(h.state().stars_before_top, None);
+        assert_eq!(h.state().files.len(), 1, "la photo de l'autre dossier");
+        // Le même dossier rouvert les garde.
+        act(&mut h, Action::FilterUnreadable);
+        open(&mut h, &other);
+        assert!(h.state().unreadable_only, "même dossier : gardé");
+        act(&mut h, Action::FilterUnreadable);
         open(&mut h, &photos);
         assert_eq!(h.state().notes_rule, rule, "repris");
         assert_eq!(h.state().order.key, tri::sort::SortKey::Modified);
