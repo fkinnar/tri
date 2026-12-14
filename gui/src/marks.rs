@@ -1025,6 +1025,23 @@ pub fn bar_icon(painter: &Painter, rect: Rect, action: Action, color: Color32) {
             ));
             painter.line_segment([p(0.75, 0.5), p(0.75, 0.8)], thin);
         }
+        Action::FilterLock => {
+            // Verrouiller les filtres : un cadenas (corps et anse en arc).
+            painter.add(Shape::closed_line(
+                vec![p(0.22, 0.46), p(0.78, 0.46), p(0.78, 0.88), p(0.22, 0.88)],
+                stroke,
+            ));
+            let arc: Vec<Pos2> = (0..=12)
+                .map(|k| {
+                    let a = PI * k as f32 / 12.0;
+                    p(0.5 - 0.19 * a.cos(), 0.3 - 0.18 * a.sin())
+                })
+                .collect();
+            let mut shackle = vec![p(0.31, 0.46)];
+            shackle.extend(arc);
+            shackle.push(p(0.69, 0.46));
+            painter.add(Shape::line(shackle, stroke));
+        }
         Action::DevPrev | Action::DevNext => {
             // Développement précédent / suivant : deux chevrons, comme ‹ › doublés.
             // Symétriques (#240) : chaque chevron large de 0,26, la paire centrée.
@@ -1651,6 +1668,25 @@ pub fn to_top(painter: &Painter, rect: Rect, color: Color32) {
         [pos2(c.x + half * 0.8, head + half * 0.8), pos2(c.x, head)],
         stroke,
     );
+}
+
+/// Les mieux notées ([`Action::FilterStarsTop`]) ou la meilleure couleur
+/// ([`Action::FilterColorTop`]), groupées avec le cadenas (retour du 13/12/2026) : la
+/// flèche ⤒ à gauche, et en haut à droite une petite étoile ou une petite pastille (le
+/// coin bas-droit reste au petit dossier, [`small_folder`]).
+pub fn top_of(painter: &Painter, rect: Rect, stars: bool, color: Color32) {
+    let side = rect.width();
+    let arrow = Rect::from_center_size(
+        pos2(rect.left() + side * 0.36, rect.center().y),
+        vec2(side * 0.8, side * 0.8),
+    );
+    to_top(painter, arrow, color);
+    let mark = pos2(rect.left() + side * 0.74, rect.top() + side * 0.3);
+    if stars {
+        star(painter, mark, side * 0.2, color);
+    } else {
+        painter.circle_filled(mark, side * 0.14, color);
+    }
 }
 
 /// Un petit dossier dans le coin bas-droit de `rect` (« les mieux notées » de chaque

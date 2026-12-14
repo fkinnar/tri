@@ -211,16 +211,22 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
     indifférentes, `f p` acceptées, `f u` sans les rejetées, `f x` rejetées (la même
     séquence retire le filtre), `f 6`…`f 9`, `f °`, `f ,`, `f .` couleurs (ajouter / retirer),
     `f d` tout effacer (Échap ne fait que fermer le menu). **Au plus haut** (25/11/2026) :
-    `f *` (ou le bouton ⤒ après les étoiles) règle le filtre d'étoiles sur la plus haute
+    `f *` (ou le bouton ⤒★ groupé avec le cadenas, après les couleurs) règle le filtre d'étoiles sur la plus haute
     note des photos affichées, cherchée sans le filtre d'étoiles en cours, la comparaison
     (≥ = ≤) gardée : après une passe de N à N + 1 étoiles, les N + 1 sans chercher le
-    chiffre, ou à froid les mieux notées ; `f Maj+O` (ou le ⤒ après les pastilles), la
+    chiffre, ou à froid les mieux notées ; `f Maj+O` (ou le ⤒●), la
     couleur la plus haute de l'ordre des couleurs, seule la couleur changeant (« et » /
-    « ou » gardés). Sans étoile (ou sans couleur de l'ordre) parmi elles : rien ne change,
-    et c'est dit. **Une note qui change la plus haute** (une photo passe au-dessus, ou la
-    seule au sommet redescend ; retour du 08/12/2026) éteint le bouton sans toucher au
-    filtre : rien ne disparaît de ce qu'on regarde, et `f *` vise ensuite la nouvelle plus
-    haute au lieu de tout enlever (`TriApp::follow_top_filters` ; par dossier, rien à
+    « ou » gardés). Sans étoile (ou sans couleur de l'ordre) parmi elles : allumé quand
+    même, toutes passent, et la première note (ou couleur) le fait suivre (13/12/2026).
+    Éteint au bouton, la note ou la couleur qu'il a posée reste en filtre fixe (« ≥ 3 » sur
+    des photos de 0 à 2 étoiles, le max met 2, éteint : « ≥ 2 » ; 14/12/2026) ; s'il n'a
+    rien posé (rien de noté, ou de chaque dossier), le filtre fixe posé avant revient
+    (`stars_before_top`, `colors_before_top`). **Une note qui change la plus haute** (une photo passe au-dessus, ou la
+    seule au sommet redescend ; retour du 08/12/2026) : filtres **verrouillés** (défaut,
+    13/12/2026), le filtre suit la nouvelle plus haute ; **déverrouillés**, l'interrupteur
+    saute mais la note qu'il avait posée reste (aux 2 étoiles, une passe à 3 : le filtre
+    reste à 2), et `f *` vise ensuite la nouvelle plus haute (voir « Verrouiller les filtres » ; une note
+    venue d'ailleurs éteint seulement le bouton) (`TriApp::follow_top_filters` ; par dossier, rien à
     faire, la plus haute de chaque dossier se recalcule). **Un deuxième clic** (ou `f *` de nouveau ; idée de l'utilisateur,
     28/11/2026) garde **les mieux notées de chaque dossier**, pas forcément à la même note
     (`notes::TopPerFolder`, après les autres filtres ; le dossier de chaque photo, utile
@@ -232,7 +238,7 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
     troisième clic l'enlève. Ce troisième état n'existe que si les photos viennent de
     plusieurs dossiers (plusieurs dossiers, ou un dossier et ses sous-dossiers :
     `photos_from_several_folders`) ; dans un seul, il ne changerait rien, le deuxième clic
-    enlève alors le filtre. Dans cet état, les étoiles et la comparaison (ou les pastilles
+    éteint alors le filtre. Dans cet état, les étoiles et la comparaison (ou les pastilles
     et ∧ / ∨) sont grisées à leur place et ne réagissent plus à la souris (retour du
     28/11/2026 : plus clair) ; au clavier, un filtre d'étoiles le quitte. Pareil pour les
     couleurs. Aussi après le leader
@@ -1242,6 +1248,20 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   `Action::changes_filter`). `f g` (`core.filter.restart`) ou le bouton de la barre du
   bas (entonnoir et « |‹ », à côté de l'entrée dans les piles) l'allume ou l'éteint,
   retenu d'un lancement à l'autre ; un message dit lequel est actif.
+- **Verrouiller les filtres** (`[gui] filter_lock`, activé par défaut ; retour du
+  13/12/2026) : concerne les filtres **dynamiques**, les mieux notées et la meilleure
+  couleur. Verrouillés, une note changée les recalcule : ils suivent la nouvelle
+  meilleure note ou couleur. Déverrouillés, une note qui les touche (étoiles pour l'un,
+  couleurs pour l'autre) les fait **sauter** : seul l'interrupteur, la valeur qu'ils
+  avaient posée reste en filtre fixe (aux 2 étoiles, une passe à 3 : le filtre reste à
+  « au moins 2 »), la barre d'état le dit, et `f *` vise ensuite la nouvelle meilleure
+  (`TriApp::drop_touched_filters`, d'après les notes avant / après du pas d'historique).
+  Les filtres **fixes** (étoiles, couleurs, drapeau, « en conflit ») ne sautent jamais :
+  la grille suit toujours. `f v` (`core.filter.lock`) ou le cadenas de la barre des
+  filtres, retenu d'un lancement à l'autre. Dans la barre, les deux filtres dynamiques
+  et le cadenas sont groupés après les couleurs : ⤒ et une petite étoile (les mieux
+  notées), ⤒ et une petite pastille (la meilleure couleur), puis le cadenas
+  (`marks::top_of`).
 - **Les filtres en cours, en grand** (`f k`, « kount », `core.filter.count`, idée de
   l'utilisateur, 18/11/2026) : un encadré au milieu de la zone des images, les filtres un
   par ligne (« Aucun filtre » sinon), puis le nombre de photos qui restent, en grand
@@ -2112,6 +2132,7 @@ Idée notée pour plus tard : un nombre après une séquence (`<leader> m 200` :
 | `core.stack.open` / `core.stack.close` | ( ( / ) ) | ( ( / ) ) |
 | `core.stack.enter` | Ctrl+Maj+S | Ctrl+Maj+S |
 | `core.filter.restart` | f g | f g |
+| `core.filter.lock` | f v | f v |
 | `core.filter.count` | f k | f k |
 | `core.dev.next` / `core.dev.prev` | Maj+W / Maj+Q | Maj+W / Maj+Q |
 | `core.dev.toggle` / `core.dev.fold_all` | — (`s`, `Maj+S` le font) | — |

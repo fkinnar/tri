@@ -198,16 +198,21 @@ system one ("cold" measurements, experiments).
     `f p` picked,
     `f u` without rejected, `f x` rejected (the same sequence removes the filter),
     `f 6`…`f 9`, `f °`, `f ,`, `f .` colours (add / remove), `f d` clear everything (Esc only closes the
-    menu). **Highest** (2026-11-25): `f *` (or the ⤒ button after the stars) sets the star
+    menu). **Highest** (2026-11-25): `f *` (or the ⤒★ button, grouped with the padlock after the colours) sets the star
     filter to the highest rating of the photos shown, looked for without the current star
     filter, the comparison (≥ = ≤) kept: after a pass from N to N + 1 stars, the N + 1
-    without looking for the digit, or from scratch the best rated; `f Shift+O` (or the ⤒
-    after the dots), the highest colour of the colour order, only the colour changing
-    ("and" / "or" kept). No stars (or no colour of the order) among them: nothing changes,
-    and it is said. **A rating that changes the highest** (a photo goes above it, or the
-    only one at the top comes down; feedback of 2026-12-08) turns the button off without
-    touching the filter: nothing you are looking at disappears, and `f *` then aims at the
-    new highest instead of removing everything (`TriApp::follow_top_filters`; per folder,
+    without looking for the digit, or from scratch the best rated; `f Shift+O` (or the ⤒●), the highest colour of the colour order, only the colour changing
+    ("and" / "or" kept). No stars (or no colour of the order) among them: lit anyway, all
+    of them pass, and the first rating (or colour) makes it follow (2026-12-13). Turned off
+    with the button, the rating or colour it set stays as a fixed filter ("≥ 3" on photos
+    of 0 to 2 stars, the best sets 2, turned off: "≥ 2"; 2026-12-14); if it set nothing
+    (nothing rated, or per folder), the fixed filter set before comes back
+    (`stars_before_top`, `colors_before_top`). **A rating that changes the highest** (a photo goes above it, or the
+    only one at the top comes down; feedback of 2026-12-08): with **locked** filters
+    (default, 2026-12-13), the filter follows the new highest; **unlocked**, the switch
+    drops but the rating it had set stays (at 2 stars, one goes to 3: the filter stays at
+    2), and `f *` then aims at the new highest (see "Lock the filters"; a rating coming from
+    elsewhere only turns the button off) (`TriApp::follow_top_filters`; per folder,
     nothing to do, each folder's highest is computed again). **A second click** (or `f *` again; user's idea, 2026-11-28) keeps **the
     best rated of each folder**, not necessarily at the same rating (`notes::TopPerFolder`,
     after the other filters; each photo's folder, useful in "All photos", the chosen
@@ -218,7 +223,7 @@ system one ("cold" measurements, experiments).
     (`FolderView::stars_top_per_folder`); a third click removes it. That third state only
     exists when the photos come from several folders (several folders, or a folder and its
     subfolders: `photos_from_several_folders`); in a single one it would change nothing, so
-    the second click removes the filter. In that state, the stars and the comparison (or
+    the second click turns the filter off. In that state, the stars and the comparison (or
     the dots and ∧ / ∨) are greyed in place and no longer react to the mouse (feedback of
     2026-11-28: clearer); from the keyboard, a star filter leaves it. Same for the colours.
     After the leader too (`<leader> f 3`): its menu lists them under "f".
@@ -1165,6 +1170,18 @@ system one ("cold" measurements, experiments).
   `f g` (`core.filter.restart`) or the bottom bar button (funnel and "|‹", next to the
   stack entry) turns it on or off, remembered from one launch to the next; a message
   says which one is on.
+- **Lock the filters** (`[gui] filter_lock`, on by default; feedback of 2026-12-13):
+  about the **dynamic** filters, the best rated and the best colour. Locked, a rating
+  changed recomputes them: they follow the new best rating or colour. Unlocked, a rating
+  that touches them (stars for one, colours for the other) **drops** them: only the
+  switch, the value they had set stays as a fixed filter (at 2 stars, one goes to 3: the
+  filter stays at "at least 2"), the status bar says so, and `f *` then aims at the new
+  best (`TriApp::drop_touched_filters`, from the before / after notes of the history
+  step). The **fixed** filters (stars, colours, flag, "in conflict") never drop: the
+  grid always follows. `f v` (`core.filter.lock`) or the padlock of the filter bar,
+  remembered from one launch to the next. In the bar, the two dynamic filters and the
+  padlock are grouped after the colours: ⤒ and a small star (the best rated), ⤒ and a
+  small dot (the best colour), then the padlock (`marks::top_of`).
 - **The filters in use, large** (`f k`, "kount", `core.filter.count`, the user's idea,
   2026-11-18): a box in the middle of the image area, the filters one per line ("No
   filter" otherwise), then the number of photos left, large (`[gui.grid]
@@ -1992,6 +2009,7 @@ Idea noted for later: a number after a sequence (`<leader> m 200`: loupe at 200 
 | `core.stack.open` / `core.stack.close` | ( ( / ) ) | ( ( / ) ) |
 | `core.stack.enter` | Ctrl+Shift+S | Ctrl+Shift+S |
 | `core.filter.restart` | f g | f g |
+| `core.filter.lock` | f v | f v |
 | `core.filter.count` | f k | f k |
 | `core.dev.next` / `core.dev.prev` | Shift+W / Shift+Q | Shift+W / Shift+Q |
 | `core.dev.toggle` / `core.dev.fold_all` | — (`s`, `Shift+S` do it) | — |

@@ -217,6 +217,10 @@ pub enum Action {
     /// Après un changement de filtre, repartir de la première image (`[gui]
     /// filter_restart`, bouton de la barre du bas ; retour du 16/11/2026).
     FilterRestart,
+    /// Verrouiller les filtres dynamiques (`[gui] filter_lock`, cadenas de la barre des
+    /// filtres ; retour du 13/12/2026) : verrouillés, les mieux notées et la meilleure
+    /// couleur suivent les notes ; sinon, ils sautent, la valeur posée reste.
+    FilterLock,
     /// Les filtres en cours et le nombre de photos qui restent, en grand au milieu de
     /// l'écran (`f k`, idée de l'utilisateur, 18/11/2026).
     FilterCount,
@@ -710,7 +714,7 @@ pub enum Action {
 
 impl Action {
     /// Toutes les actions, pour les listes (aide, fichier de raccourcis).
-    pub const ALL: [Action; 342] = [
+    pub const ALL: [Action; 343] = [
         Action::NavPrev,
         Action::NavNext,
         Action::NavUp,
@@ -753,6 +757,7 @@ impl Action {
         Action::SetReference,
         Action::FilterSimilar,
         Action::FilterRestart,
+        Action::FilterLock,
         Action::FilterCount,
         Action::SortNext,
         Action::SortReverse,
@@ -1336,9 +1341,9 @@ impl Action {
             | FilterColor(_) | FilterColorTop | FilterColorsAll | FilterClear | FilterBlurry
             | FilterWellExposed | FilterStack | FilterInvert | FilterDeveloped
             | FilterConflicts | FilterUnreadable | FilterAnalysed | FilterPalette
-            | FilterPaletteColour | SetReference | FilterSimilar | FilterRestart | FilterCount
-            | SortNext | SortReverse | SortBy(_) | FilterKind(_) | GridRenderNext | Render(_)
-            | ShownVersionNext | ShownVersion(_) => Group::Filters,
+            | FilterPaletteColour | SetReference | FilterSimilar | FilterRestart | FilterLock
+            | FilterCount | SortNext | SortReverse | SortBy(_) | FilterKind(_) | GridRenderNext
+            | Render(_) | ShownVersionNext | ShownVersion(_) => Group::Filters,
             ToggleFilterBar | ToggleRatingBar | ToggleImageInfo | BackgroundNext
             | ToggleGridInfo | ToggleFolderPanel | ToggleMetadata | RefreshFolders | AllPhotos => {
                 Group::Panels
@@ -1488,6 +1493,7 @@ impl Action {
             Action::SetReference => "core.filter.reference",
             Action::FilterSimilar => "core.filter.similar",
             Action::FilterRestart => "core.filter.restart",
+            Action::FilterLock => "core.filter.lock",
             Action::FilterCount => "core.filter.count",
             Action::SortNext => "core.filter.sort",
             Action::GridRenderNext => "core.grid.render",

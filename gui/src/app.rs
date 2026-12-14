@@ -1419,6 +1419,12 @@ pub struct TriApp {
     /// « Les mieux notées » des étoiles et des couleurs : de tout l'ensemble, ou de chaque
     /// dossier (28/11/2026).
     stars_top: TopMode,
+    /// Les filtres fixes d'étoiles et de couleurs posés avant d'allumer les mieux notées /
+    /// la meilleure couleur : remis quand on les éteint au bouton s'ils n'avaient rien
+    /// posé (rien de noté, ou de chaque dossier) ; sinon leur valeur reste (retours des
+    /// 13 et 14/12/2026).
+    stars_before_top: Option<tri::notes::StarsRule>,
+    colors_before_top: Option<tri::notes::ColorRule>,
     colors_top: TopMode,
     /// Filtre de couleurs : toutes (et) plutôt que l'une (ou) ; vaut pour les couleurs
     /// choisies ensuite (`[xmp] multiple_colors`, 12/11/2026).
@@ -1438,6 +1444,9 @@ pub struct TriApp {
     auto_advance: bool,
     /// Après un changement de filtre, la première image (`[gui] filter_restart`).
     filter_restart: bool,
+    /// Filtres verrouillés (`[gui] filter_lock`) : une note changée recalcule les filtres
+    /// dynamiques ; sinon, ceux qu'elle touche sautent ([`Self::drop_touched_filters`]).
+    filter_lock: bool,
     /// Encadré des filtres en cours et du nombre de photos (`f k`), ouvert.
     filter_count: bool,
     /// Plein écran : ← / → par chaque développement (`[gui.view] review_developments`,
@@ -3276,6 +3285,8 @@ impl TriApp {
             notes_rule: NotesRule::default(),
             stars_op: tri::notes::StarsOp::default(),
             stars_top: TopMode::Off,
+            stars_before_top: None,
+            colors_before_top: None,
             colors_top: TopMode::Off,
             colors_all: false,
             filter_bar: gui.filter_bar,
@@ -3285,6 +3296,7 @@ impl TriApp {
             view_info: String::new(),
             auto_advance: gui.auto_advance,
             filter_restart: gui.filter_restart,
+            filter_lock: gui.filter_lock,
             filter_count: false,
             review_developments: gui.view.review_developments,
             stack_enter: gui.view.stack_enter,
@@ -3927,6 +3939,7 @@ impl TriApp {
             sort: Some(self.saved_order()),
             auto_advance: Some(self.auto_advance),
             filter_restart: Some(self.filter_restart),
+            filter_lock: Some(self.filter_lock),
             review_developments: Some(self.review_developments),
             stack_enter: Some(self.stack_enter),
             grid_info: Some(self.grid_info),
@@ -4017,6 +4030,7 @@ impl TriApp {
             (&mut self.image_info, s.image_info),
             (&mut self.auto_advance, s.auto_advance),
             (&mut self.filter_restart, s.filter_restart),
+            (&mut self.filter_lock, s.filter_lock),
             (&mut self.review_developments, s.review_developments),
             (&mut self.grid_info, s.grid_info),
         ];
@@ -14453,6 +14467,44 @@ impl TriApp {
         }
     }
 
+    /// Filtres déverrouillés (`[gui] filter_lock` éteint, retour du 13/12/2026) : les
+    /// filtres **dynamiques** que la modification `step` touche sautent, les mieux notées
+    /// (étoiles) et la meilleure couleur (couleurs) ; seul l'interrupteur, la valeur qu'il
+    /// avait posée reste en filtre fixe (aux 2 étoiles, une passe à 3 : le filtre reste à
+    /// 2). Les filtres fixes (étoiles, couleurs, drapeau, « en conflit ») ne sautent
+    /// jamais : la grille suit ([`Self::notes_changed`]). Dit dans la barre d'état ;
+    /// ensuite, `f *` vise la nouvelle meilleure. Verrouillés : rien ici, le filtre
+    /// dynamique suit ([`Self::follow_top_filters`]).
+    fn drop_touched_filters(&mut self, step: &tri::history::Step) {
+        let tri::history::Step::Notes(changes) = step else {
+            return;
+        };
+        if self.filter_lock {
+            return;
+        }
+        let touched = |field: fn(&tri::xmp::Notes, &tri::xmp::Notes) -> bool| {
+            changes.iter().any(|c| field(&c.before, &c.after))
+        };
+        let mut dropped = Vec::new();
+        if touched(|a, b| a.stars != b.stars) && self.stars_top != TopMode::Off {
+            self.stars_top = TopMode::Off;
+            dropped.push(t!("filter-dropped-stars-top"));
+        }
+        if touched(|a, b| a.colors != b.colors) && self.colors_top != TopMode::Off {
+            self.colors_top = TopMode::Off;
+            dropped.push(t!("filter-dropped-colors-top"));
+        }
+        if !dropped.is_empty() {
+            self.say_dropped(dropped);
+            self.refilter(Reveal::Minimal);
+        }
+    }
+
+    /// Dit quels filtres viennent de sauter (`names`), dans la barre d'état.
+    fn say_dropped(&mut self, names: Vec<String>) {
+        self.hint = Some(t!("filter-dropped", filters = names.join(", ")));
+    }
+
     /// Filtres « les mieux notées » sur tout l'ensemble (`f *`, `f Maj+O`) après un
     /// changement de notes (retour du 08/12/2026) : la meilleure note n'est plus celle du
     /// filtre (une photo est passée au-dessus, ou la seule au sommet est redescendue) ;
@@ -14463,7 +14515,7 @@ impl TriApp {
         let mut measured = false;
         if self.stars_top == TopMode::All {
             measured = true;
-            let current = self.notes_rule.stars.map(|r| r.parts().1);
+            let current = self.notes_rule.stars.map_or(0, |r| r.parts().1);
             // La plus haute note sans le filtre d'étoiles, comme quand on l'a posé.
             let kept = self.notes_rule.stars.take();
             self.refilter(Reveal::Minimal);
@@ -14474,8 +14526,15 @@ impl TriApp {
                 .max()
                 .unwrap_or(0);
             self.notes_rule.stars = kept;
-            if current != Some(top) {
-                self.stars_top = TopMode::Off;
+            if current != top {
+                // Verrouillés : la nouvelle meilleure note (aucune : plus de filtre
+                // d'étoiles) ; sinon (changement venu d'ailleurs), l'interrupteur s'éteint,
+                // le filtre posé reste.
+                if self.filter_lock {
+                    self.notes_rule.stars = (top > 0).then(|| self.stars_op.rule(top));
+                } else {
+                    self.stars_top = TopMode::Off;
+                }
             }
         }
         if self.colors_top == TopMode::All {
@@ -14496,7 +14555,16 @@ impl TriApp {
                 .max();
             self.notes_rule.colors = kept;
             if current != top {
-                self.colors_top = TopMode::Off;
+                // Verrouillées : la nouvelle couleur du haut (aucune : plus de couleur
+                // posée) ; sinon l'interrupteur s'éteint.
+                if self.filter_lock {
+                    let mut rule = self.notes_rule.colors.take().unwrap_or_default();
+                    rule.any_of = top.map(|rank| vec![order[rank]]).unwrap_or_default();
+                    rule.all = self.colors_all;
+                    self.notes_rule.colors = (!rule.any_of.is_empty() || rule.none).then_some(rule);
+                } else {
+                    self.colors_top = TopMode::Off;
+                }
             }
         }
         // La liste d'avant, avec les filtres remis.
@@ -18212,6 +18280,14 @@ impl TriApp {
             | Action::Flag(_) => self.rate_selected(action),
             Action::ToggleAutoAdvance => self.auto_advance = !self.auto_advance,
             Action::FilterCount => self.filter_count = !self.filter_count,
+            Action::FilterLock => {
+                self.filter_lock = !self.filter_lock;
+                self.hint = Some(if self.filter_lock {
+                    t!("filter-lock-on")
+                } else {
+                    t!("filter-lock-off")
+                });
+            }
             Action::FilterRestart => {
                 self.filter_restart = !self.filter_restart;
                 // Rien ne change à l'écran avant le prochain filtre : le dire.
@@ -18341,6 +18417,7 @@ impl TriApp {
             }
             Action::FilterStars(stars) => {
                 self.stars_top = TopMode::Off;
+                self.stars_before_top = None;
                 self.notes_rule.stars = (stars > 0).then(|| self.stars_op.rule(stars));
                 self.apply_filter();
             }
@@ -18348,10 +18425,16 @@ impl TriApp {
             // du filtre d'étoiles posé par le premier ; troisième : plus rien.
             // Un seul dossier : « de chaque dossier » ne change rien, pas de troisième état
             // (retour du 28/11/2026).
+            // Éteint au bouton : la valeur qu'il a posée reste en filtre fixe (retour du
+            // 14/12/2026 : « ≥ 3 », le max met 2, éteint : 2, pas 3) ; rien de noté, il
+            // n'a rien posé, le filtre fixe d'avant revient.
             Action::FilterStarsTop
                 if self.stars_top == TopMode::All && !self.photos_from_several_folders() =>
             {
-                self.notes_rule.stars = None;
+                let before = self.stars_before_top.take();
+                if self.notes_rule.stars.is_none() {
+                    self.notes_rule.stars = before;
+                }
                 self.stars_top = TopMode::Off;
                 self.apply_filter();
             }
@@ -18362,6 +18445,7 @@ impl TriApp {
                 self.apply_filter();
             }
             Action::FilterStarsTop if self.stars_top == TopMode::PerFolder => {
+                self.notes_rule.stars = self.stars_before_top.take();
                 self.stars_top = TopMode::Off;
                 self.apply_filter();
             }
@@ -18376,24 +18460,26 @@ impl TriApp {
                     .map(|f| self.folder.notes.notes(&f.path).stars)
                     .max()
                     .unwrap_or(0);
-                if top == 0 {
-                    // Rien à viser : le filtre reste tel quel.
-                    self.notes_rule.stars = kept;
-                    self.hint = Some(t!("filter-stars-top-none"));
-                    self.apply_filter();
-                } else {
-                    self.perform(ctx, Action::FilterStars(top));
-                    self.stars_top = TopMode::All;
-                }
+                // Rien de noté : allumé quand même (retour du 13/12/2026), toutes les
+                // photos sont « les mieux notées » ; la première note le fera suivre.
+                self.notes_rule.stars = (top > 0).then(|| self.stars_op.rule(top));
+                self.stars_top = TopMode::All;
+                self.stars_before_top = kept;
+                self.apply_filter();
             }
+            // Éteint au bouton : la couleur qu'il a posée reste ; aucune couleur, le filtre
+            // fixe d'avant revient.
             Action::FilterColorTop
                 if self.colors_top == TopMode::All && !self.photos_from_several_folders() =>
             {
-                if let Some(rule) = &mut self.notes_rule.colors {
-                    rule.any_of.clear();
-                    if !rule.none {
-                        self.notes_rule.colors = None;
-                    }
+                let before = self.colors_before_top.take();
+                if self
+                    .notes_rule
+                    .colors
+                    .as_ref()
+                    .is_none_or(|rule| rule.any_of.is_empty())
+                {
+                    self.notes_rule.colors = before;
                 }
                 self.colors_top = TopMode::Off;
                 self.apply_filter();
@@ -18411,6 +18497,7 @@ impl TriApp {
                 self.apply_filter();
             }
             Action::FilterColorTop if self.colors_top == TopMode::PerFolder => {
+                self.notes_rule.colors = self.colors_before_top.take();
                 self.colors_top = TopMode::Off;
                 self.apply_filter();
             }
@@ -18423,20 +18510,15 @@ impl TriApp {
                     .iter()
                     .filter_map(|f| self.folder.notes.notes(&f.path).color_rank(&order))
                     .max();
-                match top {
-                    // Seulement la couleur : « et » / « ou » et « sans couleur » restent.
-                    Some(rank) => {
-                        let mut rule = kept.unwrap_or_default();
-                        rule.any_of = vec![order[rank]];
-                        rule.all = self.colors_all;
-                        self.notes_rule.colors = Some(rule);
-                        self.colors_top = TopMode::All;
-                    }
-                    None => {
-                        self.notes_rule.colors = kept;
-                        self.hint = Some(t!("filter-color-top-none"));
-                    }
-                }
+                // Seulement la couleur : « et » / « ou » et « sans couleur » restent. Aucune
+                // couleur : allumé quand même (retour du 13/12/2026), sans couleur posée ;
+                // la première couleur le fera suivre.
+                let mut rule = kept.clone().unwrap_or_default();
+                rule.any_of = top.map(|rank| vec![order[rank]]).unwrap_or_default();
+                rule.all = self.colors_all;
+                self.notes_rule.colors = (!rule.any_of.is_empty() || rule.none).then_some(rule);
+                self.colors_top = TopMode::All;
+                self.colors_before_top = kept;
                 self.apply_filter();
             }
             Action::FilterStarsOp => {
@@ -18459,6 +18541,7 @@ impl TriApp {
             }
             Action::FilterColor(color) => {
                 self.colors_top = TopMode::Off;
+                self.colors_before_top = None;
                 let mut rule = self.notes_rule.colors.take().unwrap_or_default();
                 match rule.any_of.iter().position(|&c| c == color) {
                     Some(i) => {
@@ -18494,6 +18577,8 @@ impl TriApp {
                 self.notes_rule = NotesRule::default();
                 self.stars_top = TopMode::Off;
                 self.colors_top = TopMode::Off;
+                self.stars_before_top = None;
+                self.colors_before_top = None;
                 self.blur_rule = None;
                 self.well_exposed = false;
                 self.developed_on = false;
@@ -19042,6 +19127,7 @@ impl TriApp {
         };
         let mut done: HashSet<PathBuf> = HashSet::new();
         let mut error = None;
+        let mut jobs = Vec::new();
         for path in targets {
             if !done.insert(path.clone()) {
                 continue;
@@ -19063,7 +19149,7 @@ impl TriApp {
                 false,
             );
             match result {
-                Ok(Some(job)) => self.submit_notes(job),
+                Ok(Some(job)) => jobs.push(job),
                 Ok(None) => {}
                 Err(e) => {
                     error.get_or_insert(t!("rating-not-saved", error = e.to_string()));
@@ -19071,9 +19157,14 @@ impl TriApp {
             }
         }
         self.note_error = error;
-        // Un seul pas pour toute la sélection.
+        // Un seul pas pour toute la sélection ; les filtres touchés avant d'écrire (voir
+        // `rate_path`).
         if let Some(step) = tri::history::notes_step(&self.folder.notes, before) {
+            self.drop_touched_filters(&step);
             self.history.push(step);
+        }
+        for job in jobs {
+            self.submit_notes(job);
         }
         self.notes_changed();
     }
@@ -19100,6 +19191,7 @@ impl TriApp {
             .map_or(0, |d| d.as_secs());
         let mut done: HashSet<PathBuf> = HashSet::new();
         let mut known = Vec::new();
+        let mut changes = Vec::new();
         for path in targets {
             let mut all = vec![path.clone()];
             all.extend(self.folder.notes.shared(path));
@@ -19119,11 +19211,17 @@ impl TriApp {
                 if done.insert(p.clone()) {
                     let was = self.folder.notes.notes(&p).clone();
                     journal.record(&p, &was, &after, at);
+                    changes.push(tri::history::NoteChange {
+                        image: p.clone(),
+                        before: was,
+                        after: after.clone(),
+                    });
                     known.push((p, after.clone()));
                 }
             }
         }
         self.folder.notes.set_known(known);
+        self.drop_touched_filters(&tri::history::Step::Notes(changes));
         self.note_error = match journal.save() {
             Ok(()) => {
                 self.notice = Some((t!("offline-notes-saved"), false));
@@ -19169,6 +19267,12 @@ impl TriApp {
             },
             false,
         );
+        // Filtres touchés avant d'écrire : une écriture finie aussitôt (disque rapide,
+        // tests) suit les mieux notées, qui éteindrait l'interrupteur avant qu'on le voie.
+        if let Some(step) = tri::history::notes_step(&self.folder.notes, before) {
+            self.drop_touched_filters(&step);
+            self.history.push(step);
+        }
         self.note_error = match result {
             Ok(job) => {
                 if let Some(job) = job {
@@ -19178,9 +19282,6 @@ impl TriApp {
             }
             Err(e) => Some(t!("rating-not-saved", error = e.to_string())),
         };
-        if let Some(step) = tri::history::notes_step(&self.folder.notes, before) {
-            self.history.push(step);
-        }
         // Couverture des piles : la meilleure, qui a pu changer.
         self.stacks_dirty = true;
         // Filtre sur les notes : l'image peut ne plus y correspondre ; tri par note : elle
@@ -26134,6 +26235,7 @@ impl TriApp {
         }
         self.note_error = error;
         if let Some(step) = tri::history::notes_step(&self.folder.notes, before) {
+            self.drop_touched_filters(&step);
             self.history.push(step);
         }
         self.notice = Some((t!("conflict-resolved", n = plan.len()), false));
@@ -29357,7 +29459,7 @@ impl TriApp {
             TopMode::Off => ui.style().interact(&response).fg_stroke.color,
             _ => crate::marks::accent_mark(ui.ctx()),
         };
-        marks::to_top(ui.painter(), rect, color);
+        marks::top_of(ui.painter(), rect, action == Action::FilterStarsTop, color);
         if mode == TopMode::PerFolder {
             marks::small_folder(ui.painter(), rect, color);
         }
@@ -29411,10 +29513,6 @@ impl TriApp {
                 if response.clicked() && !stars_off {
                     clicked.push(Action::FilterStars(if n == current { 0 } else { n }));
                 }
-            }
-            // Les mieux notées (25/11/2026) : la plus haute note affichée, même comparaison.
-            if self.top_button(ui, size, Action::FilterStarsTop, self.stars_top) {
-                clicked.push(Action::FilterStarsTop);
             }
             ui.separator();
             // Drapeaux : trois boutons combinables (acceptées, neutres, rejetées ;
@@ -29491,9 +29589,32 @@ impl TriApp {
                     clicked.push(Action::FilterColor(color));
                 }
             }
-            // La couleur la plus haute de l'ordre des couleurs, parmi les photos affichées.
+            ui.separator();
+            // Les filtres dynamiques et leur cadenas, ensemble (retour du 13/12/2026) : les
+            // mieux notées (la plus haute note affichée, même comparaison ; 25/11/2026), la
+            // couleur la plus haute de l'ordre des couleurs, puis le verrou.
+            if self.top_button(ui, size, Action::FilterStarsTop, self.stars_top) {
+                clicked.push(Action::FilterStarsTop);
+            }
             if self.top_button(ui, size, Action::FilterColorTop, self.colors_top) {
                 clicked.push(Action::FilterColorTop);
+            }
+            let tip = self.action_tip(Action::FilterLock);
+            let (rect, response) =
+                marks::clickable_named(ui, size, &Action::FilterLock.label(), &tip);
+            let color = if self.filter_lock {
+                marks::accent_mark(ui.ctx())
+            } else {
+                ui.style().interact(&response).fg_stroke.color
+            };
+            marks::bar_icon(
+                ui.painter(),
+                rect.shrink(size * 0.12),
+                Action::FilterLock,
+                color,
+            );
+            if response.clicked() {
+                clicked.push(Action::FilterLock);
             }
             ui.separator();
             // Interrupteurs des filtres sur l'analyse et les développements : triangle
@@ -31033,6 +31154,7 @@ impl TriApp {
         let before = tri::history::snapshot(&self.folder.notes, &images);
         let report = self.folder.notes.import(&images, false);
         if let Some(step) = tri::history::notes_step(&self.folder.notes, before) {
+            self.drop_touched_filters(&step);
             self.history.push(step);
         }
         if let Some(first) = conflicted.first() {
@@ -54626,14 +54748,34 @@ mod tests {
         act(&mut h, Action::FilterStarsTop);
         assert_eq!(h.state().stars_top, TopMode::All);
         assert_eq!(h.state().files.len(), 2);
-        // Une des deux passe à 4 : l'interrupteur s'éteint, le filtre posé reste.
+        // Verrouillés (d'office, retour du 13/12/2026) : une des deux passe à 4, le
+        // filtre la suit, la grille aussi.
+        assert!(h.state().filter_lock);
+        rate(&mut h, "img0.jpg", Action::Stars(4));
+        assert_eq!(h.state().stars_top, TopMode::All);
+        assert_eq!(
+            h.state().notes_rule.stars,
+            Some(tri::notes::StarsRule::AtLeast(4))
+        );
+        assert_eq!(h.state().files.len(), 1);
+        // Redescendue à 3 : les deux à 3 reviennent.
+        rate(&mut h, "img0.jpg", Action::Stars(3));
+        assert_eq!(h.state().files.len(), 2);
+        // Déverrouillés : la note touche les mieux notées, l'interrupteur saute (dit), le
+        // filtre posé reste à 3 étoiles ; rien ne disparaît.
+        act(&mut h, Action::FilterLock);
+        assert!(!h.state().filter_lock);
         rate(&mut h, "img0.jpg", Action::Stars(4));
         assert_eq!(h.state().stars_top, TopMode::Off);
         assert_eq!(
             h.state().notes_rule.stars,
             Some(tri::notes::StarsRule::AtLeast(3))
         );
-        assert_eq!(h.state().files.len(), 2, "rien ne disparaît");
+        assert_eq!(h.state().files.len(), 2);
+        assert_eq!(
+            h.state().hint.as_deref(),
+            Some(t!("filter-dropped", filters = t!("filter-dropped-stars-top")).as_str())
+        );
         // `f *` : la nouvelle meilleure.
         act(&mut h, Action::FilterStarsTop);
         assert_eq!(h.state().stars_top, TopMode::All);
@@ -54642,16 +54784,20 @@ mod tests {
             Some(tri::notes::StarsRule::AtLeast(4))
         );
         assert_eq!(h.state().files.len(), 1);
-        // Au sommet : `f *` éteint (un seul dossier).
-        act(&mut h, Action::FilterStarsTop);
-        assert_eq!(h.state().stars_top, TopMode::Off);
-        assert_eq!(h.state().files.len(), total);
-        // Une note qui ne change pas la meilleure (une couleur) : l'interrupteur reste.
-        act(&mut h, Action::FilterStarsTop);
+        // Une note qui ne touche pas les étoiles (un drapeau) : le filtre reste.
         rate(&mut h, "img0.jpg", Action::Flag(tri::xmp::Flag::Accepted));
         assert_eq!(h.state().stars_top, TopMode::All);
+        // Au sommet : `f *` éteint (un seul dossier), la valeur posée reste.
+        act(&mut h, Action::FilterStarsTop);
+        assert_eq!(h.state().stars_top, TopMode::Off);
+        assert_eq!(
+            h.state().notes_rule.stars,
+            Some(tri::notes::StarsRule::AtLeast(4))
+        );
+        assert_eq!(h.state().files.len(), 1);
         act(&mut h, Action::FilterClear);
-        // Couleurs : de même, dans l'ordre des couleurs.
+        assert_eq!(h.state().files.len(), total);
+        // Couleurs : de même, dans l'ordre des couleurs ; déverrouillées, le filtre saute.
         let order = h.state().settings.sort.color_order.clone();
         let (low, high) = (order[0], order[1]);
         rate(&mut h, "img0.jpg", Action::Color(low));
@@ -54659,7 +54805,21 @@ mod tests {
         assert_eq!(h.state().colors_top, TopMode::All);
         rate(&mut h, "img0.jpg", Action::Color(high));
         assert_eq!(h.state().colors_top, TopMode::Off);
+        assert_eq!(
+            h.state()
+                .notes_rule
+                .colors
+                .as_ref()
+                .map(|r| r.any_of.clone()),
+            Some(vec![low]),
+            "la couleur d'avant reste"
+        );
+        // Verrouillées : le filtre suit la nouvelle couleur du haut.
+        act(&mut h, Action::FilterClear);
+        act(&mut h, Action::FilterLock);
+        rate(&mut h, "img0.jpg", Action::Color(low));
         act(&mut h, Action::FilterColorTop);
+        rate(&mut h, "img0.jpg", Action::Color(high));
         assert_eq!(h.state().colors_top, TopMode::All);
         assert_eq!(
             h.state()
@@ -54669,6 +54829,135 @@ mod tests {
                 .map(|r| r.any_of.clone()),
             Some(vec![high])
         );
+    }
+
+    #[test]
+    fn the_best_filters_light_up_without_ratings_and_keep_their_value_when_off() {
+        // Retours du 13/12/2026 : sans aucune couleur (ni note), le max ne s'allumait
+        // pas. Du 14/12/2026 : « ≥ 3 » sur un dossier de 0 à 2 étoiles, le max met 2,
+        // éteint : 2 reste (pas 3). Rien de noté : le filtre fixe d'avant revient.
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        let total = h.state().files.len();
+        act(&mut h, Action::FilterStars(2));
+        act(&mut h, Action::FilterColorTop);
+        assert_eq!(h.state().colors_top, TopMode::All);
+        assert!(h.state().notes_rule.colors.is_none());
+        act(&mut h, Action::FilterStarsTop);
+        assert_eq!(h.state().stars_top, TopMode::All);
+        assert!(h.state().notes_rule.stars.is_none());
+        assert_eq!(h.state().files.len(), total, "rien de noté : toutes");
+        // Rien posé : éteint, le « ≥ 2 » d'avant revient.
+        act(&mut h, Action::FilterStarsTop);
+        assert_eq!(h.state().stars_top, TopMode::Off);
+        assert_eq!(
+            h.state().notes_rule.stars,
+            Some(tri::notes::StarsRule::AtLeast(2))
+        );
+        act(&mut h, Action::FilterClear);
+        act(&mut h, Action::FilterColorTop);
+        // Verrouillés, la première couleur le fait suivre.
+        let rate = |h: &mut Harness<'_, TriApp>, name: &str, action: Action| {
+            let i = h
+                .state()
+                .files
+                .iter()
+                .position(|f| f.path.ends_with(name))
+                .unwrap();
+            h.state_mut().select(i);
+            act(h, action);
+        };
+        let first = h.state().settings.sort.color_order[0];
+        rate(&mut h, "img0.jpg", Action::Color(first));
+        assert_eq!(
+            h.state()
+                .notes_rule
+                .colors
+                .as_ref()
+                .map(|r| r.any_of.clone()),
+            Some(vec![first])
+        );
+        assert_eq!(h.state().files.len(), 1);
+        // Éteint : la couleur posée reste.
+        act(&mut h, Action::FilterColorTop);
+        assert_eq!(h.state().colors_top, TopMode::Off);
+        assert_eq!(
+            h.state()
+                .notes_rule
+                .colors
+                .as_ref()
+                .map(|r| r.any_of.clone()),
+            Some(vec![first])
+        );
+        act(&mut h, Action::FilterClear);
+        // Le cas de l'utilisateur : de 0 à 2 étoiles, « ≥ 3 » (aucune), le max met 2,
+        // éteint : 2 reste.
+        rate(&mut h, "img0.jpg", Action::Stars(2));
+        rate(&mut h, "img1.jpg", Action::Stars(1));
+        act(&mut h, Action::FilterStars(3));
+        assert_eq!(h.state().files.len(), 0);
+        act(&mut h, Action::FilterStarsTop);
+        assert_eq!(
+            h.state().notes_rule.stars,
+            Some(tri::notes::StarsRule::AtLeast(2))
+        );
+        assert_eq!(h.state().files.len(), 1);
+        act(&mut h, Action::FilterStarsTop);
+        assert_eq!(h.state().stars_top, TopMode::Off);
+        assert_eq!(
+            h.state().notes_rule.stars,
+            Some(tri::notes::StarsRule::AtLeast(2))
+        );
+        assert_eq!(h.state().files.len(), 1);
+    }
+
+    #[test]
+    fn unlocked_filters_keep_the_fixed_ones() {
+        // Retour du 13/12/2026 : déverrouillés, seuls les filtres dynamiques (les mieux
+        // notées, la meilleure couleur) sautent ; un filtre fixe reste, la grille suit.
+        // Retenu.
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        let rate = |h: &mut Harness<'_, TriApp>, name: &str, action: Action| {
+            let i = h
+                .state()
+                .files
+                .iter()
+                .position(|f| f.path.ends_with(name))
+                .unwrap();
+            h.state_mut().select(i);
+            act(h, action);
+        };
+        for name in ["img0.jpg", "img1.jpg"] {
+            rate(&mut h, name, Action::Stars(2));
+        }
+        act(&mut h, Action::FilterLock);
+        assert!(!h.state().filter_lock);
+        // Le cas de l'utilisateur : `f *` aux 2 étoiles, une passe à 3 (le filtre reste
+        // à « au moins 2 »), puis redescend à 2 : le filtre fixe reste.
+        act(&mut h, Action::FilterStarsTop);
+        rate(&mut h, "img0.jpg", Action::Stars(3));
+        assert_eq!(h.state().stars_top, TopMode::Off);
+        assert_eq!(h.state().files.len(), 2);
+        rate(&mut h, "img0.jpg", Action::Stars(2));
+        assert_eq!(
+            h.state().notes_rule.stars,
+            Some(tri::notes::StarsRule::AtLeast(2))
+        );
+        assert_eq!(h.state().files.len(), 2, "le filtre fixe reste");
+        // Un filtre fixe et un drapeau : passée à 1, elle sort de la grille, les deux
+        // filtres restent.
+        rate(&mut h, "img0.jpg", Action::Flag(tri::xmp::Flag::Accepted));
+        act(
+            &mut h,
+            Action::FilterFlag(crate::actions::FlagFilter::Accepted),
+        );
+        assert_eq!(h.state().files.len(), 1);
+        rate(&mut h, "img0.jpg", Action::Stars(1));
+        assert!(h.state().files.is_empty());
+        assert!(h.state().notes_rule.stars.is_some());
+        assert!(h.state().notes_rule.flags.is_some());
+        assert_eq!(h.state().display().filter_lock, Some(false), "retenu");
     }
 
     #[test]
@@ -54696,7 +54985,8 @@ mod tests {
         rate(&mut h, &name(&first), 3);
         rate(&mut h, &name(&second), 2);
         let count = |h: &Harness<'_, TriApp>| h.state().files.len();
-        // Un seul dossier : les mieux notées, puis plus rien (pas de troisième état).
+        // Un seul dossier : les mieux notées, puis éteint (pas de troisième état), la
+        // valeur posée reste (14/12/2026).
         act(&mut h, Action::FilterStarsTop);
         assert_eq!(h.state().stars_top, TopMode::All);
         assert_eq!(
@@ -54706,7 +54996,12 @@ mod tests {
         assert_eq!(count(&h), 1);
         act(&mut h, Action::FilterStarsTop);
         assert_eq!(h.state().stars_top, TopMode::Off);
-        assert_eq!(h.state().notes_rule.stars, None);
+        assert_eq!(
+            h.state().notes_rule.stars,
+            Some(tri::notes::StarsRule::AtLeast(3))
+        );
+        assert_eq!(count(&h), 1);
+        act(&mut h, Action::FilterClear);
         assert_eq!(count(&h), total);
         // Un sous-dossier, « Sous-dossiers » coché : une photo à 1 étoile, la mieux notée
         // de son dossier.
