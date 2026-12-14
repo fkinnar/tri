@@ -874,6 +874,59 @@ mod tests {
     }
 
     #[test]
+    fn an_unreadable_file_is_not_taken_for_an_empty_one() {
+        // Revue du 14/12/2026 : illisible passait pour vide, et l'écriture suivante ne
+        // gardait que la clé modifiée.
+        let (_dir, photos, data) = setup();
+        set_value(Some(&data), &photos, "group-strictness", Some(0.4)).unwrap();
+        let file = fallback_dir(&data, &photos).join(TUNING);
+        // Abîmé : gardé à côté, puis on repart de zéro.
+        std::fs::write(&file, b"{ pas du json").unwrap();
+        set_value(Some(&data), &photos, "blur", Some(0.2)).unwrap();
+        assert_eq!(value(Some(&data), &photos, "blur"), Some(0.2));
+        let aside = fallback_dir(&data, &photos).join(format!("{TUNING}.bad"));
+        assert_eq!(std::fs::read(&aside).unwrap(), b"{ pas du json");
+        // Illisible (un dossier à sa place) : erreur, rien n'est réécrit.
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(set_value(Some(&data), &photos, "blur", Some(0.3)).is_err());
+        assert!(file.is_dir(), "laissé tel quel");
+    }
+
+    #[test]
+    fn atomic_writes_leave_no_temporary_file_even_from_several_threads() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("liste");
+        std::thread::scope(|scope| {
+            for i in 0..8u8 {
+                let file = &file;
+                scope.spawn(move || {
+                    for _ in 0..20 {
+                        write_atomic(file, &[b'a' + i; 64]).unwrap();
+                    }
+                });
+            }
+        });
+        // Une écriture entière, jamais un mélange ; aucun fichier temporaire.
+        let bytes = std::fs::read(&file).unwrap();
+        assert!(bytes.len() == 64 && bytes.iter().all(|b| *b == bytes[0]));
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["liste"]);
+        // Cible impossible (un dossier) : erreur, temporaire retiré.
+        let taken = dir.path().join("pris");
+        std::fs::create_dir(&taken).unwrap();
+        std::fs::write(taken.join("x"), b"x").unwrap();
+        assert!(write_atomic(&taken, b"y").is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+        // Lecture pour modifier : absent = vide, illisible = erreur.
+        assert_eq!(read_text_to_change(&dir.path().join("absent")).unwrap(), "");
+        assert!(read_text_to_change(&taken).is_err());
+    }
+
+    #[test]
     fn the_data_of_gone_folders_is_purged() {
         // #604 : seulement celles des dossiers disparus (`gone`), à l'essai rien ne part.
         let (_dir, photos, data) = setup();

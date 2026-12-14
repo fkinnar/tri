@@ -29,6 +29,16 @@ No lock (it protects nothing between two computers working offline): every write
 re-reads the file just before (`update_json`), changes only its own key, and replaces the
 file at once (temporary file, then rename: `write_atomic`).
 
+**Unreadable is not empty** (review of 2026-12-14): a file that exists but cannot be read
+is not rewritten (`update_json` returns the error: the other keys would be lost); a
+damaged file is kept aside (`tuning.json.bad`) before starting again from scratch. The
+temporary file name is unique to each write (two threads of the same process do not step
+on each other). `write_atomic` also serves the lists of the data folder (favourites,
+remembered shares, offline journal) and the `.pp3` and `.rrdata` sidecars: an interruption
+never leaves a truncated file. `read_text_to_change` reads a list in order to change it:
+empty if it does not exist, an error if it cannot be read (adding a favourite kept only
+that one).
+
 ## One switch: "keep tri's data in this folder / on this drive"
 
 All or nothing (owner's decision): **the cache and the data together**.

@@ -1799,6 +1799,23 @@ mod tests {
         assert_eq!(of_place(&list, Path::new("/ailleurs"), "macos"), None);
     }
 
+    #[test]
+    fn an_unreadable_list_of_shares_is_not_rewritten() {
+        // Revue du 14/12/2026 : illisible passait pour vide, et mémoriser un partage ne
+        // gardait que lui.
+        let data = tempfile::tempdir().unwrap();
+        let s = server("nas", "photo", &[]);
+        assert_eq!(remember(data.path(), &s).unwrap().len(), 1);
+        assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 1);
+        let file = data.path().join(SERVERS_FILE);
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(remember(data.path(), &server("nas", "autre", &[])).is_err());
+        assert!(forget(data.path(), &s).is_err());
+        assert!(remembered(data.path()).is_empty(), "lecture seule : vide");
+        assert!(file.is_dir(), "laissé tel quel");
+    }
+
     fn login(user: &str, password: &str) -> Login {
         Login {
             user: user.into(),

@@ -30,6 +30,16 @@ Pas de verrou (il ne protège rien entre deux ordinateurs hors ligne) : chaque �
 relit le fichier juste avant (`update_json`), ne change que sa propre clé, et remplace le
 fichier d'un coup (fichier temporaire, puis renommage : `write_atomic`).
 
+**Illisible n'est pas vide** (revue du 14/12/2026) : un fichier qui existe mais ne se lit
+pas n'est pas réécrit (`update_json` renvoie l'erreur : les autres clés seraient perdues) ;
+un fichier abîmé est gardé à côté (`tuning.json.bad`) avant de repartir de zéro. Le nom
+du fichier temporaire est propre à chaque écriture (deux fils du même processus ne se
+marchent pas dessus). `write_atomic` sert aussi aux listes du dossier de données (favoris,
+partages mémorisés, journal hors ligne) et aux sidecars `.pp3` et `.rrdata` : une coupure
+ne laisse jamais un fichier tronqué. `read_text_to_change` lit une liste pour la modifier :
+vide si elle n'existe pas, une erreur si elle ne se lit pas (ajouter un favori ne gardait
+que lui).
+
 ## Un seul interrupteur : « garder les données de tri dans ce dossier / sur ce disque »
 
 Tout ou rien (décision de l'utilisateur) : **le cache et les données ensemble**.

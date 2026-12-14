@@ -319,5 +319,11 @@ mod tests {
         assert!(write(&pp3, &notes).unwrap());
         let text = std::fs::read_to_string(&pp3).unwrap();
         assert!(text.contains("ColorLabel=5") && text.contains("[Crop]\nEnabled=true"));
+        // Écrit d'un coup (revue du 14/12/2026) : aucun fichier temporaire à côté.
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["IMG.RAF.pp3"]);
     }
 }

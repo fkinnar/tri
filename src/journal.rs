@@ -501,6 +501,39 @@ mod tests {
     }
 
     #[test]
+    fn an_unreadable_journal_is_never_overwritten() {
+        // Revue du 14/12/2026 : un journal illisible repartait de zéro, et son premier
+        // enregistrement effaçait les notes hors ligne en attente.
+        let data = tempfile::tempdir().unwrap();
+        let file = data.path().join(FILE);
+        let photo = Path::new("/nas/2026/a.RAF");
+        let three = notes(3, Flag::None, &[]);
+        // Abîmé : mis de côté, le journal repart et s'enregistre.
+        std::fs::write(&file, b"{ pas du json").unwrap();
+        let mut journal = Journal::open(data.path());
+        assert!(journal.is_empty());
+        let aside = file.with_extension("json.bad");
+        assert_eq!(std::fs::read(&aside).unwrap(), b"{ pas du json");
+        journal.record(photo, &Notes::default(), &three, 1);
+        journal.save().unwrap();
+        assert_eq!(Journal::open(data.path()).under(Path::new("/nas")).len(), 1);
+        // Illisible (un dossier à sa place) : rien n'y est écrit, l'erreur est dite.
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        let mut journal = Journal::open(data.path());
+        journal.record(photo, &Notes::default(), &three, 2);
+        assert!(journal.save().is_err());
+        assert!(file.is_dir(), "laissé tel quel");
+        // Aucun fichier temporaire laissé.
+        let left: Vec<_> = std::fs::read_dir(data.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".tmp") || n.ends_with(".part"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    #[test]
     fn returned_photos_are_merged_with_their_disk_notes_and_written() {
         use crate::xmp::Convention;
         let dir = tempfile::tempdir().unwrap();

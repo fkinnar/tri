@@ -3256,6 +3256,29 @@ mod tests {
     }
 
     #[test]
+    fn unreadable_favourites_are_not_rewritten() {
+        // Revue du 14/12/2026 : illisibles, les favoris passaient pour vides, et en
+        // ajouter un ne gardait que lui.
+        let data = tempfile::tempdir().unwrap();
+        let (a, b) = (Path::new("/photos/a"), Path::new("/photos/b"));
+        assert_eq!(set_favorite(data.path(), a, true).unwrap(), [a]);
+        assert_eq!(set_favorite(data.path(), b, true).unwrap(), [a, b]);
+        assert_eq!(
+            std::fs::read_dir(data.path()).unwrap().count(),
+            1,
+            "aucun fichier temporaire"
+        );
+        let file = data.path().join(FAVORITES_FILE);
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(set_favorite(data.path(), a, true).is_err());
+        assert!(name_favorite(data.path(), a, "A").is_err());
+        assert!(rename_favorites(data.path(), a, b).is_err());
+        assert!(favorites(data.path()).is_empty(), "lecture seule : vide");
+        assert!(file.is_dir(), "laissé tel quel");
+    }
+
+    #[test]
     fn favorites_have_names_and_their_own_unfolding() {
         let dir = tempfile::tempdir().unwrap();
         let data = dir.path().join("data");

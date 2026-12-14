@@ -247,5 +247,10 @@ mod tests {
             adjustments(&std::fs::read_to_string(&path).unwrap()).unwrap()["exposure"],
             0.5
         );
+        // Écrit d'un coup (revue du 14/12/2026) : aucun fichier temporaire à côté.
+        let created = dir.path().join("NEW.RAF.rrdata");
+        create(&created, &notes).unwrap();
+        assert_eq!(read(&created).unwrap().stars, 5);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 }
