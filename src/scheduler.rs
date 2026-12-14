@@ -1259,11 +1259,32 @@ fn worker(shared: &Shared, producer: &dyn Producer, heavy: bool) {
             }
         };
 
-        let result = if producer.is_done(&file, job.1) {
-            Ok(())
-        } else {
-            producer.produce(&file, job.1, &cancel)
-        };
+        // Une panique du producteur (décodeur tiers sur un fichier abîmé) devient un échec
+        // de cette tâche : le fil mourait, la tâche restait « en cours » à jamais, et avec
+        // « vignettes d'abord » plus rien ne se calculait en fond (revue du 14/12/2026).
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if producer.is_done(&file, job.1) {
+                Ok(())
+            } else {
+                producer.produce(&file, job.1, &cancel)
+            }
+        }))
+        .unwrap_or_else(|panic| {
+            let message = panic
+                .downcast_ref::<&str>()
+                .map(|s| (*s).to_string())
+                .or_else(|| panic.downcast_ref::<String>().cloned())
+                .unwrap_or_default();
+            crate::log::warning(
+                "scheduler",
+                &format!("panic while computing: {message}"),
+                &file.path.to_string_lossy(),
+            );
+            Err(Failure::Error(crate::t!(
+                "scheduler-panic",
+                message = message
+            )))
+        });
 
         {
             let mut s = shared.lock();

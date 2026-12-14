@@ -45,7 +45,9 @@ et par canal) et le masque ; tout le reste en est dérivé :
   cases ;
 - `ev` : histogramme **en IL sous la saturation** (échelle par défaut de l'interface),
   de `-ev_range` à 0, `ev_bins_per_stop` cases par IL ; le noir et tout ce qui est plus
-  sombre vont dans la première case ;
+  sombre vont dans la première case ; `ev_range` vaut au moins 1 IL (un réglage plus
+  petit faisait paniquer l'affichage de l'histogramme à chaque image ; une entrée de
+  cache écrite avec moins est recalculée ; revue du 14/12/2026) ;
 - `total`, `over`, `under` par canal : pixels, saturés (≥ blanc × 2^`over_ev`), bouchés
   (≤ blanc × 2^`under_ev`). `over_ev` vaut **-0,02 IL** par défaut, pas 0 : sur un RAF
   X-T4, un rouge ou un bleu saturé est enregistré de 16383 au centre à 16323 vers les

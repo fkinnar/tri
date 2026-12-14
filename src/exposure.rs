@@ -400,7 +400,10 @@ impl Accumulator {
         let under_level = self.under_level;
         let lin_bins = settings.linear_bins.max(1) as usize;
         let per_stop = settings.ev_bins_per_stop.max(1);
-        let ev_bins = ((settings.ev_range.max(1.0) * per_stop as f32).ceil() as usize).max(1);
+        // Au moins 1 IL (un réglage plus petit, ou qui n'est pas un nombre, ferait
+        // paniquer les `clamp` de la lecture ; revue du 14/12/2026).
+        let ev_range = settings.ev_range.max(1.0);
+        let ev_bins = ((ev_range * per_stop as f32).ceil() as usize).max(1);
         let mut linear: [Vec<u32>; SERIES] = std::array::from_fn(|_| vec![0; lin_bins]);
         let mut ev: [Vec<u32>; SERIES] = std::array::from_fn(|_| vec![0; ev_bins]);
         let (mut total, mut over, mut under) = ([0u64; SERIES], [0u64; SERIES], [0u64; SERIES]);
@@ -411,7 +414,7 @@ impl Accumulator {
             if v == 0 {
                 return 0;
             }
-            let stops = transfer.light(v, range).log2() as f32 + settings.ev_range;
+            let stops = transfer.light(v, range).log2() as f32 + ev_range;
             ((stops * per_stop as f32).floor().max(0.0) as usize).min(ev_bins - 1)
         };
         for c in 0..SERIES {
@@ -475,7 +478,7 @@ impl Accumulator {
             range,
             linear,
             ev,
-            ev_range: settings.ev_range,
+            ev_range,
             stops: (-transfer.light(1, range).log2()) as f32,
             total,
             over,
@@ -845,6 +848,10 @@ impl Exposure {
         };
         let range = r.u32()?;
         let ev_range = f32::from_le_bytes(r.take(4)?.try_into().unwrap());
+        // Entrée écrite avec une plage sous 1 IL : recalculée.
+        if ev_range.is_nan() || ev_range < 1.0 {
+            return Err(ExposureError::Format);
+        }
         let stops = f32::from_le_bytes(r.take(4)?.try_into().unwrap());
         let mut linear: [Vec<u32>; SERIES] = Default::default();
         let mut ev: [Vec<u32>; SERIES] = Default::default();

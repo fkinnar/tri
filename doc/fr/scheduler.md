@@ -77,6 +77,10 @@ File de travail en tâche de fond qui remplit le cache pour un dossier.
   fond, après vignettes et aperçus boîtier) ou `OnDemand` (aucun rendu RAW en fond ; utilisé
   par l'interface). Les aperçus des images plates sont toujours calculés en fond.
 - **Événements** : `Ready`, `Failed`, `Progress`, tous avec la génération du dossier.
+  Une **panique** du producteur (décodeur tiers sur un fichier abîmé) est rattrapée
+  (`catch_unwind`) et devient un `Failed` de cette tâche, journalisée : le fil mourait,
+  la tâche restait « en cours » à jamais, et avec « vignettes d'abord » plus rien ne se
+  calculait en fond jusqu'à la fermeture (revue du 14/12/2026).
   Garanties du callback :
   - appelé **hors du verrou** d'état : il peut rappeler le scheduler ;
   - **jamais deux fois en même temps**, et **dans l'ordre** où les événements se sont
@@ -228,7 +232,8 @@ worker :
 
 - chaque fichier traité une fois par niveau, progression complète, pas de 1:1 sans demande ;
 - événements dans l'ordre, progression strictement croissante (35 fichiers, 4 workers) ;
-- entrées en cache signalées sans recalcul ; échecs signalés et comptés ;
+- entrées en cache signalées sans recalcul ; échecs signalés et comptés ; une panique du
+  producteur devient un échec, le travail continue ;
 - ordre exact du worker lourd autour de l'image affichée (5, 6, 4, 7, 3, 8, 2, 9, 1, 0) ;
 - rendus RAW jamais simultanés, tâches légères en parallèle ;
 - 1:1 à la demande, annulé quand l'image affichée s'éloigne (< 2 s), signalé par

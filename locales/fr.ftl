@@ -157,6 +157,7 @@ config-not-a-section = « { $section } » n'est pas une section
 preview-io = accès fichier impossible : { $error }
 preview-no-embedded = pas d'aperçu embarqué exploitable
 preview-cancelled = calcul annulé
+scheduler-panic = erreur interne pendant le calcul : { $message }
 preview-not-an-image = ce niveau n'est pas une image
 exposure-unreadable = données d'exposition illisibles
 cache-no-user-dir = dossier de cache utilisateur introuvable
