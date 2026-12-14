@@ -210,7 +210,7 @@ pub fn development_content(text: &str) -> String {
 /// Crée le profil `path` avec `notes` seules (section `[General]`, comme RawTherapee pour
 /// une image notée sans être développée : un profil partiel, complété par ses défauts).
 pub fn create(path: &Path, notes: &Notes) -> io::Result<()> {
-    std::fs::write(path, apply("", notes))?;
+    crate::store::write_atomic(path, apply("", notes).as_bytes())?;
     crate::cache::forget_stamps([path]);
     Ok(())
 }
@@ -227,7 +227,9 @@ pub fn write(path: &Path, notes: &Notes) -> io::Result<bool> {
     if parse(&text)? == *notes {
         return Ok(false);
     }
-    std::fs::write(path, apply(&text, notes))?;
+    // D'un coup (fichier temporaire, puis renommage) : une coupure ne laisse pas un profil
+    // tronqué (revue du 14/12/2026).
+    crate::store::write_atomic(path, apply(&text, notes).as_bytes())?;
     crate::cache::forget_stamps([path]);
     Ok(true)
 }
@@ -317,5 +319,11 @@ mod tests {
         assert!(write(&pp3, &notes).unwrap());
         let text = std::fs::read_to_string(&pp3).unwrap();
         assert!(text.contains("ColorLabel=5") && text.contains("[Crop]\nEnabled=true"));
+        // Écrit d'un coup (revue du 14/12/2026) : aucun fichier temporaire à côté.
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["IMG.RAF.pp3"]);
     }
 }

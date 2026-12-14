@@ -276,13 +276,43 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    // Nom propre à cette écriture : deux fils du même processus écrivant le même fichier
+    // ne se marchent pas dessus (revue du 14/12/2026 : le numéro du processus seul).
+    static TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let turn = TURN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let tmp = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    let tmp = path.with_file_name(format!(".{name}.{}-{turn}.tmp", std::process::id()));
     crate::io_watch::access("écriture des données de tri", path);
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })
+    std::fs::write(&tmp, bytes)
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })
+}
+
+/// Contenu d'un fichier de liste du dossier de données, **pour le modifier** : vide s'il
+/// n'existe pas encore, une erreur s'il existe mais ne se lit pas. Sans cela, une liste
+/// illisible un instant passait pour vide, et l'écriture suivante n'en gardait que la
+/// ligne ajoutée (revue du 14/12/2026 : favoris, partages mémorisés).
+pub fn read_text_to_change(path: &Path) -> io::Result<String> {
+    match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        other => other,
+    }
+}
+
+/// [`read`] pour modifier ensuite : `None` si le fichier n'existe nulle part, une erreur
+/// s'il existe mais ne se lit pas.
+fn read_to_change(data: Option<&Path>, folder: &Path, name: &str) -> io::Result<Option<Vec<u8>>> {
+    let mut failed = None;
+    for place in read_places(data, folder, name) {
+        match std::fs::read(&place) {
+            Ok(bytes) => return Ok(Some(bytes)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => failed = Some(e),
+        }
+    }
+    failed.map_or(Ok(None), Err)
 }
 
 fn remove_file(path: &Path) {
@@ -326,7 +356,21 @@ pub fn update_json<T>(
 where
     T: Serialize + DeserializeOwned + Default + PartialEq,
 {
-    let mut value: T = read_json(data, folder, name);
+    // Illisible n'est pas vide (revue du 14/12/2026) : un fichier qui existe mais ne se
+    // lit pas n'est pas réécrit (les autres clés seraient perdues) ; un fichier abîmé est
+    // gardé à côté (`….bad`) avant de repartir de zéro.
+    let mut value: T = match read_to_change(data, folder, name)? {
+        None => T::default(),
+        Some(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
+            crate::log::warning(
+                "store",
+                &format!("{name} unreadable ({e}), kept as {name}.bad"),
+                &folder.to_string_lossy(),
+            );
+            let _ = write(data, folder, &format!("{name}.bad"), Some(&bytes));
+            T::default()
+        }),
+    };
     change(&mut value);
     if value == T::default() {
         return write(data, folder, name, None);
@@ -827,6 +871,59 @@ mod tests {
         // Revenu au défaut : tout disparaît.
         set_value(Some(&data), &photos, "group-strictness", None).unwrap();
         assert!(!fallback.exists());
+    }
+
+    #[test]
+    fn an_unreadable_file_is_not_taken_for_an_empty_one() {
+        // Revue du 14/12/2026 : illisible passait pour vide, et l'écriture suivante ne
+        // gardait que la clé modifiée.
+        let (_dir, photos, data) = setup();
+        set_value(Some(&data), &photos, "group-strictness", Some(0.4)).unwrap();
+        let file = fallback_dir(&data, &photos).join(TUNING);
+        // Abîmé : gardé à côté, puis on repart de zéro.
+        std::fs::write(&file, b"{ pas du json").unwrap();
+        set_value(Some(&data), &photos, "blur", Some(0.2)).unwrap();
+        assert_eq!(value(Some(&data), &photos, "blur"), Some(0.2));
+        let aside = fallback_dir(&data, &photos).join(format!("{TUNING}.bad"));
+        assert_eq!(std::fs::read(&aside).unwrap(), b"{ pas du json");
+        // Illisible (un dossier à sa place) : erreur, rien n'est réécrit.
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(set_value(Some(&data), &photos, "blur", Some(0.3)).is_err());
+        assert!(file.is_dir(), "laissé tel quel");
+    }
+
+    #[test]
+    fn atomic_writes_leave_no_temporary_file_even_from_several_threads() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("liste");
+        std::thread::scope(|scope| {
+            for i in 0..8u8 {
+                let file = &file;
+                scope.spawn(move || {
+                    for _ in 0..20 {
+                        write_atomic(file, &[b'a' + i; 64]).unwrap();
+                    }
+                });
+            }
+        });
+        // Une écriture entière, jamais un mélange ; aucun fichier temporaire.
+        let bytes = std::fs::read(&file).unwrap();
+        assert!(bytes.len() == 64 && bytes.iter().all(|b| *b == bytes[0]));
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["liste"]);
+        // Cible impossible (un dossier) : erreur, temporaire retiré.
+        let taken = dir.path().join("pris");
+        std::fs::create_dir(&taken).unwrap();
+        std::fs::write(taken.join("x"), b"x").unwrap();
+        assert!(write_atomic(&taken, b"y").is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+        // Lecture pour modifier : absent = vide, illisible = erreur.
+        assert_eq!(read_text_to_change(&dir.path().join("absent")).unwrap(), "");
+        assert!(read_text_to_change(&taken).is_err());
     }
 
     #[test]

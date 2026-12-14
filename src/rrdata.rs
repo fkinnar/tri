@@ -138,7 +138,7 @@ pub fn file_is_development(path: &Path) -> bool {
 /// image notée sans être développée).
 pub fn create(path: &Path, notes: &Notes) -> io::Result<()> {
     let empty = r#"{"version": 1, "rating": 0, "adjustments": null}"#;
-    std::fs::write(path, apply(empty, notes)?)?;
+    crate::store::write_atomic(path, apply(empty, notes)?.as_bytes())?;
     crate::cache::forget_stamps([path]);
     Ok(())
 }
@@ -156,7 +156,9 @@ pub fn write(path: &Path, notes: &Notes) -> io::Result<bool> {
         return Ok(false);
     }
     let new = apply(&text, notes)?;
-    std::fs::write(path, new)?;
+    // D'un coup (fichier temporaire, puis renommage) : une coupure ne laisse pas un
+    // sidecar tronqué (revue du 14/12/2026).
+    crate::store::write_atomic(path, new.as_bytes())?;
     crate::cache::forget_stamps([path]);
     Ok(true)
 }
@@ -245,5 +247,10 @@ mod tests {
             adjustments(&std::fs::read_to_string(&path).unwrap()).unwrap()["exposure"],
             0.5
         );
+        // Écrit d'un coup (revue du 14/12/2026) : aucun fichier temporaire à côté.
+        let created = dir.path().join("NEW.RAF.rrdata");
+        create(&created, &notes).unwrap();
+        assert_eq!(read(&created).unwrap().stars, 5);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 }
