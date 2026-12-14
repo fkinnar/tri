@@ -265,8 +265,10 @@ selection lives in the engine (`places::Tree`: `toggle_selected`, `select_range`
   trash at once: one undo step, `Step::Trash`).
 - **Copy / move to…** and drag and drop: one dialog ("2 folders to…"), one plan per folder
   (`plan_transfer_dir`), run one after the other with a single progress; one undo step
-  (`Step::Many`, undone in reverse order). Favourites, cache and sorting data follow each
-  moved folder.
+  (`Step::Many`, undone in reverse order). Favourites, sorting data and the
+  index always follow each moved folder; the cache only when "Bring the cache along" is
+  ticked (review of 2026-12-14: unticked, the sorting data and the index stayed behind
+  too).
 
 ## Batch rename (#439, 2026-11-14)
 

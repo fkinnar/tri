@@ -27456,9 +27456,11 @@ impl TriApp {
         if let Some(step) = step {
             self.history.push(step);
         }
-        // Le cache suit le dossier renommé ou déplacé (sinon, recalculé), et ses données de
-        // tri gardées sur la machine (celles de son `.tri/` sont parties avec lui).
-        for (from, to) in renamed.clone().into_iter().filter(|_| cache_follows) {
+        // Ses données de tri gardées sur la machine (celles de son `.tri/` sont parties
+        // avec lui) et l'index suivent toujours le dossier renommé ou déplacé ; son cache
+        // seulement si la case le demande (sinon, recalculé). Revue du 14/12/2026 : la
+        // case décochée laissait aussi derrière les données de tri et l'index.
+        for (from, to) in renamed.clone() {
             let data = self.settings.data_dir();
             self.cache_job(move |cache| {
                 if let Some(data) = &data {
@@ -27471,6 +27473,9 @@ impl TriApp {
                     {
                         tri::log::warning("index", &format!("folder not moved: {e}"), "");
                     }
+                }
+                if !cache_follows {
+                    return None;
                 }
                 // Cache gardé avec les photos, vers une destination qui ne garde pas le
                 // sien : gardé avec le dossier à sa nouvelle place, pour qu'il le suive
@@ -51500,6 +51505,48 @@ mod tests {
             "gardé avec le dossier"
         );
         assert!(tri::cache::disk_dir(&to).is_dir());
+    }
+
+    #[test]
+    fn a_folder_moved_without_its_previews_keeps_its_culling_data() {
+        // Revue du 14/12/2026 : « Emporter les aperçus » décochée, les données de tri
+        // gardées sur la machine restaient aussi à l'ancienne place (réglages du dossier
+        // perdus) ; seul le cache dépend de la case.
+        let (mut h, dir) = harness();
+        h.run_steps(3);
+        let (from, to) = (dir.path().join("avant"), dir.path().join("après"));
+        std::fs::create_dir(&from).unwrap();
+        let photo = from.join("DSCF0001.RAF");
+        std::fs::write(&photo, b"RAW").unwrap();
+        let data = h.state().settings.data_dir().unwrap();
+        tri::store::set_value(Some(&data), &from, "strictness", Some(0.25)).unwrap();
+        assert_eq!(
+            tri::store::value(Some(&data), &from, "strictness"),
+            Some(0.25)
+        );
+        let cache = h.state().engine.as_ref().unwrap().cache.clone();
+        let key = tri::cache::Key::new(&photo, tri::cache::Level::Exposure, "v").unwrap();
+        cache.put_bytes(&key, b"histo").unwrap();
+        std::fs::rename(&from, &to).unwrap();
+        h.state_mut()
+            .folder_outcome(None, None, vec![(from.clone(), to.clone())], false, false);
+        for _ in 0..400 {
+            h.run_steps(1);
+            if h.state().cache_jobs.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            tri::store::value(Some(&data), &to, "strictness"),
+            Some(0.25),
+            "les données de tri suivent"
+        );
+        // Le cache, lui, n'a pas suivi : recalculé à la nouvelle place.
+        tri::cache::forget_stamps_under(&to);
+        let moved = to.join("DSCF0001.RAF");
+        let key = tri::cache::Key::new(&moved, tri::cache::Level::Exposure, "v").unwrap();
+        assert_eq!(cache.get_bytes(&key), None);
     }
 
     #[test]
