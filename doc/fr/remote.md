@@ -46,7 +46,9 @@ ligne de commande, pour la lecture comme pour la copie.
 
 ## Tests
 
-Lecture des listes (Unix, DOS, liens et `.`/`..` écartés), filtre images / sidecars,
+Lecture des listes (Unix, DOS, liens et `.`/`..` écartés, ainsi que tout nom avec un
+séparateur de chemin : un serveur ne peut pas faire écrire hors de la destination ; revue du
+14/12/2026), filtre images / sidecars,
 destination et URL (encodage, port), fichier déjà copié sauté sans réseau ; interface :
 boîte de confirmation avec un faux serveur, annulation sans rien télécharger. Jamais
 essayé contre un vrai serveur FTP / SFTP à ce jour.

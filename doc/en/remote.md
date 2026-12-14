@@ -44,7 +44,8 @@ to `curl` on its input (`-K -`), never on the command line, for the listing and 
 
 ## Tests
 
-Listings read (Unix, DOS, links and `.`/`..` left out), image / sidecar filter,
+Listings read (Unix, DOS, links and `.`/`..` left out, as well as any name with a path
+separator: a server cannot make tri write outside the destination; review of 2026-12-14), image / sidecar filter,
 destination and URLs (encoding, port), a file already copied skipped without network;
 interface: the confirmation box with a fake server, cancelled without downloading
 anything. Never tried against a real FTP / SFTP server so far.
