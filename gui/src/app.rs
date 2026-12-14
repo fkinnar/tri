@@ -1420,8 +1420,9 @@ pub struct TriApp {
     /// dossier (28/11/2026).
     stars_top: TopMode,
     /// Les filtres fixes d'étoiles et de couleurs posés avant d'allumer les mieux notées /
-    /// la meilleure couleur : remis quand on les éteint au bouton (retour du 13/12/2026 :
-    /// « ≥ 2 », allumer puis éteindre le max remettait 0 étoile).
+    /// la meilleure couleur : remis quand on les éteint au bouton s'ils n'avaient rien
+    /// posé (rien de noté, ou de chaque dossier) ; sinon leur valeur reste (retours des
+    /// 13 et 14/12/2026).
     stars_before_top: Option<tri::notes::StarsRule>,
     colors_before_top: Option<tri::notes::ColorRule>,
     colors_top: TopMode,
@@ -18424,11 +18425,16 @@ impl TriApp {
             // du filtre d'étoiles posé par le premier ; troisième : plus rien.
             // Un seul dossier : « de chaque dossier » ne change rien, pas de troisième état
             // (retour du 28/11/2026).
-            // Éteint au bouton : le filtre fixe d'avant revient.
+            // Éteint au bouton : la valeur qu'il a posée reste en filtre fixe (retour du
+            // 14/12/2026 : « ≥ 3 », le max met 2, éteint : 2, pas 3) ; rien de noté, il
+            // n'a rien posé, le filtre fixe d'avant revient.
             Action::FilterStarsTop
                 if self.stars_top == TopMode::All && !self.photos_from_several_folders() =>
             {
-                self.notes_rule.stars = self.stars_before_top.take();
+                let before = self.stars_before_top.take();
+                if self.notes_rule.stars.is_none() {
+                    self.notes_rule.stars = before;
+                }
                 self.stars_top = TopMode::Off;
                 self.apply_filter();
             }
@@ -18461,11 +18467,20 @@ impl TriApp {
                 self.stars_before_top = kept;
                 self.apply_filter();
             }
-            // Éteint au bouton : le filtre fixe d'avant revient.
+            // Éteint au bouton : la couleur qu'il a posée reste ; aucune couleur, le filtre
+            // fixe d'avant revient.
             Action::FilterColorTop
                 if self.colors_top == TopMode::All && !self.photos_from_several_folders() =>
             {
-                self.notes_rule.colors = self.colors_before_top.take();
+                let before = self.colors_before_top.take();
+                if self
+                    .notes_rule
+                    .colors
+                    .as_ref()
+                    .is_none_or(|rule| rule.any_of.is_empty())
+                {
+                    self.notes_rule.colors = before;
+                }
                 self.colors_top = TopMode::Off;
                 self.apply_filter();
             }
@@ -54738,14 +54753,14 @@ mod tests {
         // Une note qui ne touche pas les étoiles (un drapeau) : le filtre reste.
         rate(&mut h, "img0.jpg", Action::Flag(tri::xmp::Flag::Accepted));
         assert_eq!(h.state().stars_top, TopMode::All);
-        // Au sommet : `f *` éteint (un seul dossier), le filtre fixe d'avant revient.
+        // Au sommet : `f *` éteint (un seul dossier), la valeur posée reste.
         act(&mut h, Action::FilterStarsTop);
         assert_eq!(h.state().stars_top, TopMode::Off);
         assert_eq!(
             h.state().notes_rule.stars,
-            Some(tri::notes::StarsRule::AtLeast(3))
+            Some(tri::notes::StarsRule::AtLeast(4))
         );
-        assert_eq!(h.state().files.len(), 2);
+        assert_eq!(h.state().files.len(), 1);
         act(&mut h, Action::FilterClear);
         assert_eq!(h.state().files.len(), total);
         // Couleurs : de même, dans l'ordre des couleurs ; déverrouillées, le filtre saute.
@@ -54783,29 +54798,43 @@ mod tests {
     }
 
     #[test]
-    fn the_best_filters_light_up_without_ratings_and_give_back_the_fixed_one() {
+    fn the_best_filters_light_up_without_ratings_and_keep_their_value_when_off() {
         // Retours du 13/12/2026 : sans aucune couleur (ni note), le max ne s'allumait
-        // pas ; « ≥ 2 », allumer puis éteindre le max remettait 0 étoile.
+        // pas. Du 14/12/2026 : « ≥ 3 » sur un dossier de 0 à 2 étoiles, le max met 2,
+        // éteint : 2 reste (pas 3). Rien de noté : le filtre fixe d'avant revient.
         let (mut h, _dir) = harness();
         h.run_steps(3);
         let total = h.state().files.len();
+        act(&mut h, Action::FilterStars(2));
         act(&mut h, Action::FilterColorTop);
         assert_eq!(h.state().colors_top, TopMode::All);
         assert!(h.state().notes_rule.colors.is_none());
-        assert_eq!(h.state().files.len(), total, "aucune couleur : toutes");
         act(&mut h, Action::FilterStarsTop);
         assert_eq!(h.state().stars_top, TopMode::All);
-        assert_eq!(h.state().files.len(), total);
+        assert!(h.state().notes_rule.stars.is_none());
+        assert_eq!(h.state().files.len(), total, "rien de noté : toutes");
+        // Rien posé : éteint, le « ≥ 2 » d'avant revient.
+        act(&mut h, Action::FilterStarsTop);
+        assert_eq!(h.state().stars_top, TopMode::Off);
+        assert_eq!(
+            h.state().notes_rule.stars,
+            Some(tri::notes::StarsRule::AtLeast(2))
+        );
+        act(&mut h, Action::FilterClear);
+        act(&mut h, Action::FilterColorTop);
         // Verrouillés, la première couleur le fait suivre.
-        let i = h
-            .state()
-            .files
-            .iter()
-            .position(|f| f.path.ends_with("img0.jpg"))
-            .unwrap();
-        h.state_mut().select(i);
+        let rate = |h: &mut Harness<'_, TriApp>, name: &str, action: Action| {
+            let i = h
+                .state()
+                .files
+                .iter()
+                .position(|f| f.path.ends_with(name))
+                .unwrap();
+            h.state_mut().select(i);
+            act(h, action);
+        };
         let first = h.state().settings.sort.color_order[0];
-        act(&mut h, Action::Color(first));
+        rate(&mut h, "img0.jpg", Action::Color(first));
         assert_eq!(
             h.state()
                 .notes_rule
@@ -54815,30 +54844,37 @@ mod tests {
             Some(vec![first])
         );
         assert_eq!(h.state().files.len(), 1);
+        // Éteint : la couleur posée reste.
+        act(&mut h, Action::FilterColorTop);
+        assert_eq!(h.state().colors_top, TopMode::Off);
+        assert_eq!(
+            h.state()
+                .notes_rule
+                .colors
+                .as_ref()
+                .map(|r| r.any_of.clone()),
+            Some(vec![first])
+        );
         act(&mut h, Action::FilterClear);
-        // « ≥ 2 », le max allumé puis éteint : « ≥ 2 » revient.
-        for name in ["img0.jpg", "img1.jpg"] {
-            let i = h
-                .state()
-                .files
-                .iter()
-                .position(|f| f.path.ends_with(name))
-                .unwrap();
-            h.state_mut().select(i);
-            act(
-                &mut h,
-                Action::Stars(if name == "img0.jpg" { 3 } else { 2 }),
-            );
-        }
-        act(&mut h, Action::FilterStars(2));
-        let fixed = h.state().notes_rule.stars;
-        assert_eq!(h.state().files.len(), 2);
+        // Le cas de l'utilisateur : de 0 à 2 étoiles, « ≥ 3 » (aucune), le max met 2,
+        // éteint : 2 reste.
+        rate(&mut h, "img0.jpg", Action::Stars(2));
+        rate(&mut h, "img1.jpg", Action::Stars(1));
+        act(&mut h, Action::FilterStars(3));
+        assert_eq!(h.state().files.len(), 0);
         act(&mut h, Action::FilterStarsTop);
+        assert_eq!(
+            h.state().notes_rule.stars,
+            Some(tri::notes::StarsRule::AtLeast(2))
+        );
         assert_eq!(h.state().files.len(), 1);
         act(&mut h, Action::FilterStarsTop);
         assert_eq!(h.state().stars_top, TopMode::Off);
-        assert_eq!(h.state().notes_rule.stars, fixed);
-        assert_eq!(h.state().files.len(), 2);
+        assert_eq!(
+            h.state().notes_rule.stars,
+            Some(tri::notes::StarsRule::AtLeast(2))
+        );
+        assert_eq!(h.state().files.len(), 1);
     }
 
     #[test]
@@ -54915,7 +54951,8 @@ mod tests {
         rate(&mut h, &name(&first), 3);
         rate(&mut h, &name(&second), 2);
         let count = |h: &Harness<'_, TriApp>| h.state().files.len();
-        // Un seul dossier : les mieux notées, puis plus rien (pas de troisième état).
+        // Un seul dossier : les mieux notées, puis éteint (pas de troisième état), la
+        // valeur posée reste (14/12/2026).
         act(&mut h, Action::FilterStarsTop);
         assert_eq!(h.state().stars_top, TopMode::All);
         assert_eq!(
@@ -54925,7 +54962,12 @@ mod tests {
         assert_eq!(count(&h), 1);
         act(&mut h, Action::FilterStarsTop);
         assert_eq!(h.state().stars_top, TopMode::Off);
-        assert_eq!(h.state().notes_rule.stars, None);
+        assert_eq!(
+            h.state().notes_rule.stars,
+            Some(tri::notes::StarsRule::AtLeast(3))
+        );
+        assert_eq!(count(&h), 1);
+        act(&mut h, Action::FilterClear);
         assert_eq!(count(&h), total);
         // Un sous-dossier, « Sous-dossiers » coché : une photo à 1 étoile, la mieux notée
         // de son dossier.

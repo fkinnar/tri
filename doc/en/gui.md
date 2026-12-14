@@ -204,8 +204,10 @@ system one ("cold" measurements, experiments).
     without looking for the digit, or from scratch the best rated; `f Shift+O` (or the ⤒●), the highest colour of the colour order, only the colour changing
     ("and" / "or" kept). No stars (or no colour of the order) among them: lit anyway, all
     of them pass, and the first rating (or colour) makes it follow (2026-12-13). Turned off
-    with the button, the fixed filter set before comes back ("≥ 2", the best turned on
-    then off: "≥ 2"; `stars_before_top`, `colors_before_top`). **A rating that changes the highest** (a photo goes above it, or the
+    with the button, the rating or colour it set stays as a fixed filter ("≥ 3" on photos
+    of 0 to 2 stars, the best sets 2, turned off: "≥ 2"; 2026-12-14); if it set nothing
+    (nothing rated, or per folder), the fixed filter set before comes back
+    (`stars_before_top`, `colors_before_top`). **A rating that changes the highest** (a photo goes above it, or the
     only one at the top comes down; feedback of 2026-12-08): with **locked** filters
     (default, 2026-12-13), the filter follows the new highest; **unlocked**, the switch
     drops but the rating it had set stays (at 2 stars, one goes to 3: the filter stays at

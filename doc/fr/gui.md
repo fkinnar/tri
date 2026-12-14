@@ -218,8 +218,10 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
     couleur la plus haute de l'ordre des couleurs, seule la couleur changeant (« et » /
     « ou » gardés). Sans étoile (ou sans couleur de l'ordre) parmi elles : allumé quand
     même, toutes passent, et la première note (ou couleur) le fait suivre (13/12/2026).
-    Éteint au bouton, le filtre fixe posé avant revient (« ≥ 2 », le max allumé puis
-    éteint : « ≥ 2 » ; `stars_before_top`, `colors_before_top`). **Une note qui change la plus haute** (une photo passe au-dessus, ou la
+    Éteint au bouton, la note ou la couleur qu'il a posée reste en filtre fixe (« ≥ 3 » sur
+    des photos de 0 à 2 étoiles, le max met 2, éteint : « ≥ 2 » ; 14/12/2026) ; s'il n'a
+    rien posé (rien de noté, ou de chaque dossier), le filtre fixe posé avant revient
+    (`stars_before_top`, `colors_before_top`). **Une note qui change la plus haute** (une photo passe au-dessus, ou la
     seule au sommet redescend ; retour du 08/12/2026) : filtres **verrouillés** (défaut,
     13/12/2026), le filtre suit la nouvelle plus haute ; **déverrouillés**, l'interrupteur
     saute mais la note qu'il avait posée reste (aux 2 étoiles, une passe à 3 : le filtre
