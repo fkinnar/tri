@@ -276,7 +276,9 @@ Demandé par l'utilisateur : supprimer ou déplacer plusieurs dossiers sans les 
 - **Copier / déplacer vers…** et glisser-déposer : une boîte (« 2 dossiers vers… »), un
   plan par dossier (`plan_transfer_dir`), exécutés l'un après l'autre avec une seule
   progression ; un seul pas à défaire (`Step::Many`, défait dans l'ordre inverse). Les
-  favoris, le cache et les données de tri suivent chaque dossier déplacé.
+  favoris, les données de tri et l'index suivent toujours chaque dossier déplacé ; le cache
+  seulement si « Emporter le cache » est cochée (revue du 14/12/2026 : décochée, les
+  données de tri et l'index restaient aussi derrière).
 
 ## Renommage par lot (#439, 14/11/2026)
 
