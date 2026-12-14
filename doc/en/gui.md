@@ -845,6 +845,14 @@ system one ("cold" measurements, experiments).
   export, offload, copy from a server, folders of the settings window, `folder` of export
   presets included) has a button opening the system's folder chooser (`rfd`), at the typed
   path or its nearest existing parent, otherwise at the home folder; Tab completion stays.
+  **Without freezing the interface** (2026-12-14, `gui/src/native_dialog.rs`, `Picker`):
+  on Linux the window comes from the XDG portal, another process; awaited on the interface
+  thread, `tri` no longer answered the compositor, which offered to close it (Hyprland).
+  It is awaited on a separate thread and the choice picked up on a later frame
+  (`Picker::take`); a second click meanwhile does not open a second window. On macOS and
+  Windows the system's modal window stays on the interface thread. The "Browse…" buttons
+  of the settings window (external editor, development software) go through the same
+  `Picker`.
   **List under the field** (2026-12-12, user feedback: one control for every path
   field): while the field has the keyboard, the folders starting like the text are
   suggested as you type (name only, path on hover; each folder read once, not on every

@@ -45978,20 +45978,28 @@ mod tests {
         // prête (elle peut être encore en calcul : CI Windows du 08/12/2026, plus lente).
         let ctx = h.ctx.clone();
         let deadline = Instant::now() + Duration::from_secs(60);
-        let (large, view) = loop {
+        // Plusieurs photos d'analyse du rendu peuvent être gardées (avant et après la
+        // mesure de l'« après », arrivées dans un ordre ou l'autre : CI Windows du
+        // 14/12/2026) : celle du grand histogramme est l'une d'elles, jamais celle de la
+        // vignette.
+        let (large, views) = loop {
             let app = h.state_mut();
             let large = app.analysis_texture(&ctx, app.selected).map(|t| t.id());
-            let view = app
+            let views: Vec<_> = app
                 .analysis_views
                 .iter()
-                .find(|(k, _)| k.0 == file.path && Some(k.1) == level)
-                .map(|(_, t)| t.id());
+                .filter(|(k, _)| k.0 == file.path && Some(k.1) == level)
+                .map(|(_, t)| t.id())
+                .collect();
             if large.is_some() || Instant::now() > deadline {
-                break (large, view);
+                break (large, views);
             }
             h.run_steps(1);
         };
-        assert!(large.is_some() && large == view, "la même que celle de w");
+        assert!(
+            large.is_some_and(|l| views.contains(&l)),
+            "la même que celle de w"
+        );
     }
 
     #[test]
