@@ -80,6 +80,12 @@ liste à `0`, rouge, dans darktable).
   qui le lit avant sa liste à l'import, y trouve la même. Avec plusieurs couleurs, ces deux
   champs, qui n'en portent qu'une, restent tels quels : ces logiciels n'en voient alors
   qu'une, ou aucune.
+- **Un libellé que `tri` ne connaît pas** (« Rouge » d'un Lightroom en français,
+  « Select » de Bridge, un libellé personnel) n'est pas une de ses couleurs : tant
+  qu'aucune couleur n'est posée dans `tri`, il reste tel quel, octet pour octet (revue
+  du 14/12/2026 : la première note écrite le supprimait) ; une couleur choisie dans
+  `tri` le remplace. Une valeur gardée qu'il faut réécrire (forme élément passée en
+  attribut) est échappée (`&`, `<`, `>`, `"`).
 
 **Place de la liste** : `darktable:colorlabels` est écrit juste avant `darktable:history`,
 comme darktable lui-même. Placée après l'historique, darktable ne relisait pas les
