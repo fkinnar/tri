@@ -76,7 +76,11 @@ Background work queue that fills the cache for a folder.
 - **`Config::raw_previews`**: `Background` (default: RAW renders of the whole folder in the
   background, after thumbnails and camera previews) or `OnDemand` (no background RAW render;
   used by the interface). Previews of flat images are always computed in the background.
-- **Events**: `Ready`, `Failed`, `Progress`, all with the folder generation. Callback
+- **Events**: `Ready`, `Failed`, `Progress`, all with the folder generation. A **panic**
+  of the producer (third-party decoder on a damaged file) is caught (`catch_unwind`) and
+  becomes a `Failed` of that task, logged: the thread died, the task stayed "running"
+  for ever, and with "thumbnails first" nothing was computed in the background any more
+  until closing (review of 2026-12-14). Callback
   guarantees:
   - called **outside the state lock**: it can call back into the scheduler;
   - **never twice at the same time**, and **in the order** in which the events occurred.
@@ -227,7 +231,8 @@ type:
 
 - each file processed once per level, complete progress, no 1:1 without a request;
 - events in order, strictly increasing progress (35 files, 4 workers);
-- cached entries reported without recomputation; failures reported and counted;
+- cached entries reported without recomputation; failures reported and counted; a
+  panicking producer becomes a failure, the work goes on;
 - exact order of the heavy worker around the displayed image (5, 6, 4, 7, 3, 8, 2, 9, 1, 0);
 - RAW renders never simultaneous, light tasks in parallel;
 - on-demand 1:1, cancelled when the displayed image moves away (< 2 s), signalled by

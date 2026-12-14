@@ -32,6 +32,8 @@ struct FakeState {
     cached: Mutex<HashSet<(PathBuf, Level)>>,
     /// Fichiers dont le calcul échoue.
     failing: Mutex<HashSet<PathBuf>>,
+    /// Fichiers dont le calcul panique.
+    panicking: Mutex<HashSet<PathBuf>>,
     /// Durée d'une tâche ordinaire.
     delay: Mutex<Duration>,
     /// Durée d'un 1:1 (interrompue par l'annulation).
@@ -131,6 +133,8 @@ impl Producer for Fake {
         }
 
         now.fetch_sub(1, Ordering::SeqCst);
+        let panics = self.0.panicking.lock().unwrap().contains(&file.path);
+        assert!(!panics, "panique simulée");
         self.0
             .log
             .lock()
@@ -420,6 +424,33 @@ fn failures_are_reported_and_still_counted() {
     assert!(failed.iter().all(|(i, _)| *i == 1));
     assert_eq!(scheduler.progress(Level::Thumbnail), complete(3));
     assert_eq!(scheduler.progress(Level::Standard), complete(3));
+}
+
+#[test]
+fn a_panicking_producer_fails_its_task_and_the_work_goes_on() {
+    // Revue du 14/12/2026 : une panique tuait le fil et laissait la tâche « en cours » :
+    // le scheduler n'était plus jamais au repos, et les dossiers suivants restaient
+    // bloqués derrière « vignettes d'abord ».
+    let fake = Fake::with_delay(Duration::from_millis(1));
+    let all = files(3, MediaKind::Flat);
+    fake.0.panicking.lock().unwrap().insert(all[1].path.clone());
+    let (scheduler, events) = start(&fake, 2);
+    scheduler.set_folder(all);
+    assert!(scheduler.wait_idle(LONG), "au repos malgré la panique");
+    let failed = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|e| matches!(e, Event::Failed { index: 1, .. }))
+        .count();
+    assert_eq!(failed, 2, "vignette et aperçu de l'image fautive");
+    assert_eq!(scheduler.progress(Level::Thumbnail), complete(3));
+    assert_eq!(scheduler.progress(Level::Standard), complete(3));
+    // Un autre dossier se calcule encore.
+    fake.0.panicking.lock().unwrap().clear();
+    scheduler.set_folder(files(2, MediaKind::Flat));
+    assert!(scheduler.wait_idle(LONG));
+    assert_eq!(scheduler.progress(Level::Thumbnail), complete(2));
 }
 
 #[test]

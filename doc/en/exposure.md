@@ -45,7 +45,9 @@ channel) and the mask; everything else is derived from it:
   linear_bins` bins;
 - `ev`: histogram **in EV below saturation** (the interface's default scale), from
   `-ev_range` to 0, `ev_bins_per_stop` bins per EV; black and everything darker go into
-  the first bin;
+  the first bin; `ev_range` is at least 1 EV (a smaller setting made the histogram
+  display panic on every frame; a cache entry written with less is recomputed; review
+  of 2026-12-14);
 - `total`, `over`, `under` per channel: pixels, clipped (≥ white × 2^`over_ev`), crushed
   (≤ white × 2^`under_ev`). `over_ev` is **-0.02 EV** by default, not 0: on an X-T4 RAF,
   a clipped red or blue is recorded from 16383 at the center down to 16323 towards the

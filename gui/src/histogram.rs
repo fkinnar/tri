@@ -65,7 +65,9 @@ fn columns_over(
 /// pour un RAW 14 bits, ~11,7 pour une image 8 bits sRGB), plafonnée par `setting` s'il
 /// est positif (0 : automatique).
 pub fn shown_stops(e: &Exposure, setting: f32) -> f32 {
-    let data = e.stops.clamp(1.0, e.ev_range);
+    // Une plage sous 1 IL (réglage `[exposure] ev_range` trop petit, entrée de cache
+    // ancienne) : `clamp` paniquerait, minimum au-dessus du maximum (revue du 14/12/2026).
+    let data = e.stops.clamp(1.0, e.ev_range.max(1.0));
     if setting > 0.0 {
         setting.min(data)
     } else {
@@ -619,6 +621,10 @@ mod tests {
             "automatique"
         );
         assert_eq!(shown_stops(&grey(64), 6.0), 6.0, "plafond plus petit");
+        // Une plage sous 1 IL ne fait pas paniquer (revue du 14/12/2026).
+        let mut narrow = grey(64);
+        narrow.ev_range = 0.5;
+        assert_eq!(shown_stops(&narrow, 0.0), 1.0);
         // Le blanc tout à droite, le noir tout à gauche.
         assert_eq!(
             columns(&grey(255), HistogramScale::Ev, 12.0, 120)[119][1],
