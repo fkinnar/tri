@@ -1071,6 +1071,10 @@ impl OffloadDialog {
                             *tick = None;
                         }
                     }
+                    // Les photos choisies ont changé : les « déjà là » sont recomptées.
+                    if let Stage::Ready { present, .. } = &mut self.stage {
+                        *present = None;
+                    }
                     self.picker = None;
                 }
                 crate::offload_picker::Outcome::Cancelled => self.picker = None,
@@ -1220,7 +1224,9 @@ impl OffloadDialog {
                             _ => (0, 0),
                         };
                         let selected = plan.to_copy(settings).count();
-                        let count = selected - there;
+                        // Jamais sous zéro (revue du 14/12/2026 : photos choisies dans la galerie, moins
+                        // nombreuses que celles déjà là : la soustraction débordait).
+                        let count = selected.saturating_sub(there);
                         // Ce que l'historique connaît déjà, et ce qui est nouveau (retour du
                         // 12/11/2026).
                         let known = plan.items.iter().filter(|i| i.known).count();
@@ -1240,7 +1246,7 @@ impl OffloadDialog {
                         text.push_str(&t!(
                             "offload-to-copy",
                             n = count,
-                            mb = megabytes(plan.bytes(settings) - there_bytes)
+                            mb = megabytes(plan.bytes(settings).saturating_sub(there_bytes))
                         ));
                         ui.label(text);
                         if plan.ignored > 0 {
@@ -1391,7 +1397,7 @@ impl OffloadDialog {
                             if free.as_ref().is_none_or(|(d, _)| d != dest) {
                                 *free = Some((dest.clone(), offload::free_space(dest).ok()));
                             }
-                            let needed = plan.bytes(settings) - there_bytes;
+                            let needed = plan.bytes(settings).saturating_sub(there_bytes);
                             if let Some((_, Some(room))) = free
                                 && needed > *room
                             {

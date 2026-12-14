@@ -846,6 +846,9 @@ pub struct Report {
     /// Arrêté faute de place dans la destination, à la demande de l'utilisateur
     /// ([`OutOfSpace`]) : les fichiers restants sont sur la carte, ni copiés ni en erreur.
     pub out_of_space: bool,
+    /// Copies relues et comparées pendant ce déchargement (`[offload] verify`) : sinon
+    /// [`delete_sources`] compare lui-même les contenus avant de supprimer.
+    pub verified: bool,
     /// Durée.
     pub elapsed: Duration,
 }
@@ -966,6 +969,7 @@ pub fn run(
     let start = std::time::Instant::now();
     let mut report = Report {
         destination: destination.to_path_buf(),
+        verified: settings.verify,
         ..Report::default()
     };
     // Les images laissées sur la carte (`raw_only`) ne comptent pas dans l'avancement.
@@ -1171,10 +1175,32 @@ fn copy_one(
 /// Supprime de la carte les images *laissées* par choix (`Report::left` : les JPEG avec
 /// `raw_only`), qui n'ont pas été copiées. À ne faire que sur demande explicite
 /// (`delete_left`). Renvoie les échecs.
+///
+/// Seulement celles dont le RAW (même dossier, même nom sans l'extension) a une copie
+/// dans la destination, copiée pendant ce déchargement ou déjà là à l'identique : un JPEG
+/// sans RAW, ou dont le RAW n'a pas pu être copié, reste sur la carte (revue du
+/// 14/12/2026 : il n'existerait plus nulle part). Rien après un déchargement interrompu
+/// ou arrêté faute de place.
 pub fn delete_left(report: &Report) -> Vec<(PathBuf, String)> {
+    if report.cancelled || report.out_of_space {
+        return Vec::new();
+    }
+    let shot = |file: &Path| {
+        Some((
+            file.parent()?.to_path_buf(),
+            file.file_stem()?.to_string_lossy().to_lowercase(),
+        ))
+    };
+    let safe: HashSet<(PathBuf, String)> = report
+        .copied
+        .iter()
+        .chain(&report.already_there)
+        .filter_map(|(source, _)| shot(source))
+        .collect();
     report
         .left
         .iter()
+        .filter(|file| shot(file).is_some_and(|s| safe.contains(&s)))
         .filter_map(|file| {
             fs::remove_file(file)
                 .err()
@@ -1188,16 +1214,26 @@ pub fn delete_left(report: &Report) -> Vec<(PathBuf, String)> {
 /// carte déchargée une seconde fois au même endroit). Jamais les échecs, les images
 /// laissées (`raw_only`), ni celles que seul l'historique global connaît. À ne proposer
 /// qu'après confirmation. Renvoie les échecs (carte protégée en écriture…).
+///
+/// Copies faites sans vérification (`[offload] verify = false`, [`Report::verified`]) :
+/// leur contenu est comparé ici à l'original avant de le supprimer (revue du
+/// 14/12/2026 : seule la taille l'était, une copie abîmée de même longueur faisait
+/// supprimer l'original). Rien après un déchargement interrompu ou arrêté faute de place.
 pub fn delete_sources(report: &Report) -> Vec<(PathBuf, String)> {
-    report
-        .copied
-        .iter()
-        .chain(&report.already_there)
-        .filter_map(|(source, copy)| {
+    if report.cancelled || report.out_of_space {
+        return Vec::new();
+    }
+    let copied = report.copied.iter().map(|pair| (pair, !report.verified));
+    let there = report.already_there.iter().map(|pair| (pair, false));
+    copied
+        .chain(there)
+        .filter_map(|((source, copy), compare)| {
             // Dernière sécurité : la copie doit toujours être là, de même taille.
             let same = fs::metadata(source)
                 .and_then(|s| fs::metadata(copy).map(|c| s.len() == c.len()))
-                .unwrap_or(false);
+                .unwrap_or(false)
+                && (!compare
+                    || matches!((hash_file(source), hash_file(copy)), (Ok(a), Ok(b)) if a == b));
             if !same {
                 return Some((source.clone(), crate::t!("offload-copy-missing")));
             }

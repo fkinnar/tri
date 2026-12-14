@@ -286,6 +286,7 @@ cli-offload-done = { $verified ->
 }, { $skipped } ignorés, { $left } laissés sur la carte, { $errors } erreurs, en { $time }
 cli-deleted = { $n } fichiers supprimés de la carte
 cli-not-deleted = non supprimé
+cli-offload-nothing-deleted = déchargement arrêté : rien n'est supprimé de la carte
 cli-ejected = carte éjectée
 cli-eject-failed = éjection impossible : { $error }
 eject-not-a-drive = { $path } : pas une lettre de lecteur

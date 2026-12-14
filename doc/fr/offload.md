@@ -83,11 +83,20 @@ besoins de tous, pas seulement les siens.
     déchargée une seconde fois au même endroit ; ajouté le 17/10/2026, ils restaient
     sur la carte), jamais ceux que seul l'historique global connaît (vérifiés nulle
     part), ni les erreurs, ni les vidéos ; chaque copie est encore contrôlée — présente, même
-    taille — juste avant ; pas après une interruption.
+    taille — juste avant ; pas après une interruption ni un arrêt faute de place
+    (`delete_sources` le refuse lui-même, dans l'interface comme en ligne de commande ;
+    revue du 14/12/2026). Copies faites sans vérification (`verify = false`,
+    `Report::verified`) : leur contenu est comparé à l'original à ce moment-là, avant
+    de le supprimer (seule la taille l'était : une copie abîmée de même longueur
+    faisait supprimer l'original).
 
   - **supprimer aussi les JPEG laissés sur la carte** (`delete_left`, non ; proposé
     seulement avec « RAW seulement » et la suppression cochées) : `delete_left`, pour ceux
-    qui ne gardent que les RAW (ils ne sont pas copiés : perdus).
+    qui ne gardent que les RAW (ils ne sont pas copiés : perdus). Seulement les JPEG dont
+    le RAW (même dossier, même nom sans l'extension) a une copie dans la destination,
+    copiée maintenant ou déjà là à l'identique : un JPEG sans RAW, ou dont le RAW n'a
+    pas pu être copié, reste sur la carte (revue du 14/12/2026 : il n'existerait plus
+    nulle part).
 
   Ordre : suppression, ouverture, éjection. Si le système refuse l'éjection (volume
   utilisé par une autre application : vu le 17/10/2026 avec ForkLift ouvert sur la
