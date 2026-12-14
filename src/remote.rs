@@ -134,11 +134,23 @@ fn parse_line(line: &str) -> Option<Line> {
         return None;
     };
     let name = after_fields(line, rest)?;
-    (name != "." && name != "..").then(|| Line {
+    // Un nom simple seulement : un serveur qui annonce `../x` ou `/etc/x` ferait écrire
+    // hors du dossier de destination (revue du 14/12/2026).
+    is_plain_name(name).then(|| Line {
         dir,
         size,
         name: name.to_string(),
     })
+}
+
+/// Vrai si `name` est le nom d'un seul fichier ou dossier : ni vide, ni `.` ou `..`, sans
+/// séparateur de chemin (`/`, `\`) ni lettre de lecteur (`C:`).
+fn is_plain_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\'])
+        && !(cfg!(windows) && name.contains(':'))
 }
 
 /// Ce qui suit les `n` premiers champs de `line` (le nom, espaces compris).
@@ -299,9 +311,11 @@ pub fn download(
 }
 
 fn local_path(destination: &Path, entry: &Entry) -> PathBuf {
+    // Seconde garde : seuls des noms simples s'ajoutent à la destination.
     entry
         .path
         .iter()
+        .filter(|s| is_plain_name(s))
         .fold(destination.to_path_buf(), |p, s| p.join(s))
 }
 
@@ -502,6 +516,14 @@ mod tests {
             "lien"
         );
         assert_eq!(parse_line("total 12"), None);
+        // Un nom qui sortirait du dossier de destination : écarté (revue du 14/12/2026).
+        for name in ["../../x/IMG.RAF.xmp", "/etc/passwd", r"..\x.jpg", "a/b.jpg"] {
+            assert_eq!(
+                parse_line(&format!("-rw-r--r-- 1 moi moi 12 Oct 29 2025 {name}")),
+                None,
+                "{name}"
+            );
+        }
         assert_eq!(parse_line(""), None);
     }
 

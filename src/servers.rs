@@ -345,8 +345,18 @@ impl Server {
                 Protocol::Davs => address.replacen("davs://", "https://", 1),
                 _ => address,
             };
+            // L'adresse est un argument du script, jamais son texte : rien de ce qu'elle
+            // contient ne peut y être lu comme une commande (revue du 14/12/2026).
             let output = crate::process::command("osascript")
-                .args(["-e", &format!("mount volume \"{address}\"")])
+                .args([
+                    "-e",
+                    "on run argv",
+                    "-e",
+                    "mount volume (item 1 of argv)",
+                    "-e",
+                    "end run",
+                    &address,
+                ])
                 .stdin(std::process::Stdio::null())
                 .output()
                 .map_err(|e| {
@@ -933,7 +943,11 @@ impl Host {
             .as_ref()
             .map(|u| format!("{}@", percent_encode(u)))
             .unwrap_or_default();
-        let host = if self.host.contains(':') {
+        // Entre crochets seulement une vraie adresse IPv6 (chiffres hexadécimaux, `:`,
+        // `.`, zone `%…`) : tout autre nom avec un deux-points est encodé comme le reste
+        // (revue du 14/12/2026 : il passait tel quel, guillemets compris, jusque dans la
+        // commande de montage).
+        let host = if is_ipv6(&self.host) {
             format!("[{}]", self.host)
         } else {
             percent_encode(&self.host)
@@ -1148,6 +1162,19 @@ pub(crate) fn percent_encode_path(path: &str) -> String {
         .map(percent_encode)
         .collect::<Vec<_>>()
         .join("/")
+}
+
+/// Vrai si `host` a la forme d'une adresse IPv6 : chiffres hexadécimaux, `:` et `.`,
+/// puis une zone éventuelle (`%en0`, lettres, chiffres, `-`, `_`, `.`).
+fn is_ipv6(host: &str) -> bool {
+    let (address, zone) = host.split_once('%').unwrap_or((host, ""));
+    address.contains(':')
+        && address
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() || b == b':' || b == b'.')
+        && zone
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
 fn percent_encode(text: &str) -> String {
@@ -1496,6 +1523,15 @@ mod tests {
         assert_eq!(s.name(), "Mes photos (nas)");
         // Pas de guillemet dans l'adresse (AppleScript).
         assert!(!server("a\"b", "c\"d", &[]).address().contains('"'));
+        // Ni avec un deux-points dans le nom : seule une vraie adresse IPv6 va entre
+        // crochets, sans encodage (revue du 14/12/2026).
+        let odd = server("a\" & (do shell script \"x\") & \":b", "c", &[]).address();
+        assert!(
+            !odd.contains('"') && !odd.contains(' ') && !odd.contains('['),
+            "{odd}"
+        );
+        assert!(is_ipv6("fe80::1%en0") && is_ipv6("::1") && is_ipv6("::ffff:10.0.0.1"));
+        assert!(!is_ipv6("nas") && !is_ipv6("a:b\"c") && !is_ipv6("fe80::1%en0\""));
     }
 
     #[test]
