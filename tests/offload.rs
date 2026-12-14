@@ -388,6 +388,92 @@ fn raw_only_leaves_the_jpegs_on_the_card() {
 }
 
 #[test]
+fn a_left_jpeg_without_a_copied_raw_stays_on_the_card() {
+    // Revue du 14/12/2026 : « RAW seulement » et « supprimer aussi les JPEG laissés »
+    // supprimaient tout JPEG laissé, même sans RAW jumeau : il n'existait plus nulle part.
+    let tmp = tempfile::tempdir().unwrap();
+    let (src, dst) = (tmp.path().join("carte"), tmp.path().join("dest"));
+    card(&src);
+    let alone = src.join("DCIM/100_FUJI/DSCF0009.JPG");
+    write(&alone, b"jpg-9", SHOT);
+    let raw_only = OffloadSettings {
+        raw_only: true,
+        ..settings()
+    };
+    let mut history = History::in_memory();
+    let plan = offload::plan(&src, &history).unwrap();
+    let run = |history: &mut History| {
+        offload::run(
+            &plan,
+            &dst,
+            &raw_only,
+            history,
+            &AtomicBool::new(false),
+            |_| {},
+            |_, _| {},
+            |_| false,
+        )
+    };
+    let mut report = run(&mut history);
+    assert_eq!(report.left.len(), 2);
+    // Arrêté faute de place ou interrompu : rien, ni les copiés ni les laissés.
+    report.out_of_space = true;
+    assert!(offload::delete_left(&report).is_empty());
+    assert!(offload::delete_sources(&report).is_empty());
+    assert!(src.join("DCIM/100_FUJI/DSCF0001.JPG").exists());
+    assert!(src.join("DCIM/100_FUJI/DSCF0001.RAF").exists());
+    report.out_of_space = false;
+    assert!(offload::delete_left(&report).is_empty());
+    assert!(
+        !src.join("DCIM/100_FUJI/DSCF0001.JPG").exists(),
+        "son RAW est copié"
+    );
+    assert!(alone.exists(), "sans RAW : reste sur la carte");
+}
+
+#[test]
+fn an_unverified_copy_is_compared_before_its_original_is_deleted() {
+    // Revue du 14/12/2026 : sans vérification, seule la taille était comparée avant de
+    // supprimer de la carte.
+    let tmp = tempfile::tempdir().unwrap();
+    let (src, dst) = (tmp.path().join("carte"), tmp.path().join("dest"));
+    card(&src);
+    let unverified = OffloadSettings {
+        verify: false,
+        ..settings()
+    };
+    let mut history = History::in_memory();
+    let plan = offload::plan(&src, &history).unwrap();
+    let report = offload::run(
+        &plan,
+        &dst,
+        &unverified,
+        &mut history,
+        &AtomicBool::new(false),
+        |_| {},
+        |_, _| {},
+        |_| false,
+    );
+    assert!(!report.verified);
+    assert_eq!(report.copied.len(), 3);
+    // Une copie abîmée, de même longueur.
+    let (source, copy) = report
+        .copied
+        .iter()
+        .find(|(s, _)| s.ends_with("DSCF0001.RAF"))
+        .unwrap();
+    fs::write(copy, b"RAW-1").unwrap();
+    let failed = offload::delete_sources(&report);
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert_eq!(&failed[0].0, source);
+    assert!(source.exists(), "l'original de la copie abîmée reste");
+    assert!(
+        !src.join("DCIM/101_FUJI/DSCF0002.RAF").exists(),
+        "les copies intactes : supprimées"
+    );
+}
+
+#[test]
 fn the_root_is_remembered_and_a_known_card_still_gets_a_name() {
     let tmp = tempfile::tempdir().unwrap();
     let data = tmp.path().join("data");

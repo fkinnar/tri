@@ -285,6 +285,7 @@ cli-offload-done = { $verified ->
 }, { $skipped } skipped, { $left } left on the card, { $errors } errors, in { $time }
 cli-deleted = { $n } files deleted from the card
 cli-not-deleted = not deleted
+cli-offload-nothing-deleted = offload stopped: nothing deleted from the card
 cli-ejected = card ejected
 cli-eject-failed = cannot eject: { $error }
 eject-not-a-drive = { $path }: not a drive letter

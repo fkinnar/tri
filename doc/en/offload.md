@@ -78,11 +78,18 @@ everyone's needs, not just his.
     offloaded a second time to the same place; added on 2026-10-17, they stayed on the
     card), never those known only to the global history (verified nowhere), nor errors,
     nor videos; each copy is checked once more — present, same size — just before; not
-    after an interruption.
+    after an interruption or a stop for lack of room (`delete_sources` itself refuses,
+    in the interface and on the command line; review of 2026-12-14). Copies made
+    without verification (`verify = false`, `Report::verified`): their content is
+    compared with the original at that point, before it is deleted (only the size
+    was: a damaged copy of the same length had its original deleted).
 
   - **also delete the JPEGs left on the card** (`delete_left`, off; offered only with
     "RAW only" and deletion checked): `delete_left`, for those who keep only the RAWs
-    (they are not copied: lost).
+    (they are not copied: lost). Only the JPEGs whose RAW (same folder, same name
+    without the extension) has a copy in the destination, copied now or already there
+    identically: a JPEG without a RAW, or whose RAW could not be copied, stays on the
+    card (review of 2026-12-14: it would exist nowhere).
 
   Order: deletion, opening, ejection. If the system refuses ejection (volume in use by
   another application: seen on 2026-10-17 with ForkLift open on the card, "Unmount was

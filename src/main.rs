@@ -1111,19 +1111,25 @@ fn offload(settings: &EngineSettings, args: &Args, card: &std::path::Path) -> An
         )
     );
     // En ligne de commande, rien ne se fait sur la carte sans option explicite.
-    if args.delete_copied {
+    // Ni après un déchargement arrêté (faute de place, interrompu) : la carte garde tout
+    // (revue du 14/12/2026 : l'interface s'en gardait, pas la ligne de commande).
+    if args.delete_copied && (report.cancelled || report.out_of_space) {
+        eprintln!("{}", t!("cli-offload-nothing-deleted"));
+    } else if args.delete_copied {
+        let mut candidates: Vec<&PathBuf> = report
+            .copied
+            .iter()
+            .chain(&report.already_there)
+            .map(|(source, _)| source)
+            .collect();
         let mut failed = offload::delete_sources(&report);
         if args.delete_left {
+            // Seulement les JPEG dont le RAW est copié : les autres restent, sans erreur.
+            candidates.extend(&report.left);
             failed.extend(offload::delete_left(&report));
         }
-        let attempted = report.copied.len()
-            + report.already_there.len()
-            + if args.delete_left {
-                report.left.len()
-            } else {
-                0
-            };
-        println!("{}", t!("cli-deleted", n = attempted - failed.len()));
+        let deleted = candidates.iter().filter(|file| !file.exists()).count();
+        println!("{}", t!("cli-deleted", n = deleted));
         for (file, e) in &failed {
             eprintln!("{}\t{} : {e}", t!("cli-not-deleted"), file.display());
         }
