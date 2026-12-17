@@ -46130,7 +46130,9 @@ mod tests {
             }
         };
         thumbnail_from(&mut h, &second);
-        let third = render(&h, "20", 128);
+        // Une autre taille que « 12 » : de même taille et de même date, le sidecar ne
+        // serait pas relu.
+        let third = render(&h, "200", 128);
         thumbnail_from(&mut h, &third);
     }
 
