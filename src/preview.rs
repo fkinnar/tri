@@ -918,7 +918,9 @@ mod tests {
         let before = key_of(&main);
         assert_eq!(key_of(&clone), before, "même développement : même rendu");
         // L'original retouché : lui seul est à refaire, le clone garde le rendu d'avant.
-        std::fs::write(&main_sidecar, xmp("7", 4)).unwrap();
+        // (Une autre taille : sous Windows, deux écritures aussi proches ont la même date,
+        // et un sidecar de même taille et de même date n'est pas relu.)
+        std::fs::write(&main_sidecar, xmp("12", 4)).unwrap();
         crate::cache::forget_stamps([main_sidecar.as_path()]);
         assert_ne!(key_of(&main), before, "retouché : un autre rendu");
         assert_eq!(key_of(&clone), before, "le clone : celui déjà fait");
