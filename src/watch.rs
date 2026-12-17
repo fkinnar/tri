@@ -325,6 +325,7 @@ impl Snapshot {
         Changes {
             images,
             sidecars: diff(&self.sidecars, &newer.sidecars),
+            redeveloped: Vec::new(),
         }
     }
 }
@@ -336,6 +337,31 @@ pub struct Changes {
     pub images: Vec<PathBuf>,
     /// Sidecars XMP (les notes de leurs images sont à relire).
     pub sidecars: Vec<PathBuf>,
+    /// Parmi `sidecars`, ceux dont le **développement** a changé (pas seulement une
+    /// note) : rempli par la surveillance ([`FolderWatch`]), d'après l'empreinte de rendu
+    /// connue avant ([`crate::develop::known_render_stamp`]). Un sidecar jamais rendu ni
+    /// montré n'y est pas.
+    pub redeveloped: Vec<PathBuf>,
+}
+
+/// Empreinte de rendu connue de chacun de `sidecars`, avant d'oublier leurs relevés.
+fn known_developments(sidecars: &[PathBuf]) -> Vec<(PathBuf, String)> {
+    sidecars
+        .iter()
+        .filter_map(|s| Some((s.clone(), crate::develop::known_render_stamp(s)?)))
+        .collect()
+}
+
+/// Ceux de `known` dont le développement n'est plus celui d'avant (relus ; un sidecar
+/// supprimé n'en est pas : son développement a disparu, la liste est relue).
+fn redeveloped(known: Vec<(PathBuf, String)>) -> Vec<PathBuf> {
+    known
+        .into_iter()
+        .filter(|(sidecar, before)| {
+            sidecar.is_file() && crate::develop::render_stamp(sidecar) != *before
+        })
+        .map(|(sidecar, _)| sidecar)
+        .collect()
 }
 
 impl Changes {
@@ -439,9 +465,10 @@ impl FolderWatch {
                         if !stable {
                             continue;
                         }
-                        let changes = known.changes(&now);
+                        let mut changes = known.changes(&now);
                         known = now;
                         if !changes.is_empty() {
+                            let developments = known_developments(&changes.sidecars);
                             // Relevés retenus des fichiers changés : à refaire (les rendus
                             // d'une image développée ailleurs se recalculent).
                             crate::cache::forget_stamps(
@@ -451,6 +478,7 @@ impl FolderWatch {
                                     .chain(&changes.sidecars)
                                     .map(PathBuf::as_path),
                             );
+                            changes.redeveloped = redeveloped(developments);
                             on_change(changes);
                         }
                     }
@@ -758,6 +786,44 @@ mod tests {
         assert_eq!(removed.images, [d.join("B.jpg")]);
         assert!(removed.sidecars.is_empty());
         assert!(after.changes(&after).is_empty());
+    }
+
+    #[test]
+    fn a_development_changed_elsewhere_is_told_apart_from_a_rating() {
+        // Idée de l'utilisateur, 17/12/2026 : prévenir quand le développement d'une
+        // couverture change ; une note posée ailleurs dans le même sidecar n'en est pas un.
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().to_path_buf();
+        std::fs::write(d.join("A.RAF"), b"raw").unwrap();
+        let sidecar = d.join("A.RAF.xmp");
+        let xmp = |history: &str, rating: &str| {
+            format!(
+                r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:darktable="http://darktable.sf.net/" xmp:Rating="{rating}" darktable:history_end="{history}"/></rdf:RDF></x:xmpmeta>"#
+            )
+        };
+        std::fs::write(&sidecar, xmp("3", "1")).unwrap();
+        // Déjà rendu ou montré : son empreinte est connue.
+        crate::develop::render_stamp(&sidecar);
+        let (tx, rx) = mpsc::channel();
+        let watch = FolderWatch::start(&d, Duration::from_millis(20), move |c| {
+            let _ = tx.send(c);
+        });
+        std::fs::write(&sidecar, xmp("3", "45")).unwrap();
+        let changes = rx.recv_timeout(Duration::from_secs(5)).expect("signalé");
+        assert_eq!(changes.sidecars, std::slice::from_ref(&sidecar));
+        assert!(changes.redeveloped.is_empty(), "une note seulement");
+        std::fs::write(&sidecar, xmp("12", "45")).unwrap();
+        let changes = rx.recv_timeout(Duration::from_secs(5)).expect("signalé");
+        assert_eq!(
+            changes.redeveloped,
+            std::slice::from_ref(&sidecar),
+            "redéveloppé"
+        );
+        drop(watch);
+        // Un sidecar jamais rendu ni montré : rien à dire.
+        let other = d.join("B.RAF.xmp");
+        std::fs::write(&other, xmp("3", "0")).unwrap();
+        assert!(redeveloped(known_developments(&[other])).is_empty());
     }
 
     #[test]

@@ -622,6 +622,13 @@ versions-delete-question = { $n ->
    *[other] Supprimer les { $n } versions { $names } ?
 }
 versions-delete-undo = La suppression peut être annulée.
+cover-changed-title = { $n ->
+    [one] Le développement d'une couverture a changé
+   *[other] Le développement de { $n } couvertures a changé
+}
+cover-changed-text = Refait dans son logiciel. La couverture reste ce développement.
+cover-changed-hide = Ne plus afficher
+ok = OK
 versions-delete-name = « { $name } »
 versions-deleted = Version « { $name } » supprimée
 

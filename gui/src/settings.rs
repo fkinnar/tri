@@ -332,6 +332,9 @@ pub struct GuiSettings {
     /// Après une note au clavier ou au bandeau, passer à l'image suivante (Maj+A l'active
     /// ou le désactive).
     pub auto_advance: bool,
+    /// Prévenir quand le développement choisi comme couverture d'une photo a changé
+    /// ailleurs (darktable…) : une boîte avec sa vignette (17/12/2026).
+    pub cover_changed_notice: bool,
     /// Après un changement de filtre, repartir de la première image plutôt que de rester
     /// sur l'image (<core.filter.restart> l'active ou le désactive, retenu).
     pub filter_restart: bool,
@@ -429,6 +432,7 @@ impl Default for GuiSettings {
             title_bar_size: 26.0,
             focus_mode_hint_ms: 3000,
             auto_advance: false,
+            cover_changed_notice: true,
             filter_restart: false,
             filter_lock: true,
             history: 200,
@@ -870,6 +874,9 @@ pub struct DialogSettings {
     /// `help_width` avant, encore accepté.
     #[serde(alias = "help_width")]
     pub large_width: f32,
+    /// Côté long d'une photo montrée dans une boîte (référence des palettes, couverture
+    /// dont le développement a changé), en points.
+    pub picture_side: f32,
     /// Largeur de sa colonne des libellés, points : au-delà, sur deux lignes.
     pub help_label_width: f32,
     /// Largeur de la liste des thèmes, à gauche de l'aide (points).
@@ -953,6 +960,7 @@ impl Default for DialogSettings {
             focus_line_length: 24.0,
             icon_size: 34.0,
             large_width: 1200.0,
+            picture_side: 360.0,
             help_label_width: 480.0,
             help_topics_width: 230.0,
             help_row_padding: 3.0,

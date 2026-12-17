@@ -127,3 +127,21 @@ what we are looking at" and "Through RapidRAW".
 The status bar counts the photos and, apart, their developments ("12 images (10 RAW,
 3 dev.)", 2026-10-31); development thumbnails are computed in the background whatever
 `[gui.grid] develop` says (see `gui.md`).
+
+## A cover whose development has changed (2026-12-17)
+
+The owner's idea: cloning in darktable then editing the original by mistake changes the
+image of the development chosen as the cover. Two possible readings (the wrong version was
+edited, or the clone was made as a backup), which cannot be told apart: the cover **stays**
+the chosen development, but `tri` says so.
+
+- Folder watching reports the sidecars whose **development** has changed, not only a
+  rating (`watch::Changes::redeveloped`, from the render fingerprint known before:
+  `develop::known_render_stamp`).
+- Those that are the chosen cover of their photo (`dev_preferred`) are announced in a
+  dialog (`TriApp::covers_redeveloped`, `cover_changed_dialog`): the development's
+  thumbnail (the new render as soon as it is made), its name, OK, and "Do not show
+  again", which writes `[gui] cover_changed_notice = false`.
+- An automatic cover (the latest development, with no choice made) is not announced: it
+  already follows the changes. Thumbnail size: `[gui.dialogs] picture_side` (also that of
+  the palette reference).

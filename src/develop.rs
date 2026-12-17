@@ -1598,6 +1598,23 @@ pub fn render_stamp_known(sidecar: &Path) -> bool {
     render_stamp(sidecar) != PENDING
 }
 
+/// Empreintes de rendu déjà calculées ([`render_stamp`]) : par sidecar, son relevé
+/// (taille et date) et l'empreinte.
+static RENDER_STAMPS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<PathBuf, (String, String)>>,
+> = std::sync::LazyLock::new(Default::default);
+
+/// Dernière empreinte de rendu calculée pour `sidecar` ([`render_stamp`]), sans rien
+/// relire : celle d'avant, quand le sidecar vient de changer (la surveillance s'en sert
+/// pour dire si le développement a changé, ou seulement une note : [`crate::watch`]).
+pub fn known_render_stamp(sidecar: &Path) -> Option<String> {
+    RENDER_STAMPS
+        .lock()
+        .ok()?
+        .get(sidecar)
+        .map(|(_, fingerprint)| fingerprint.clone())
+}
+
 /// Empreinte du **développement** décrit par un sidecar, pour la clé de cache du rendu
 /// développé : sous `xmp`, seulement les champs de darktable (`darktable:…`), sans ceux
 /// qui ne décrivent pas le développement ([`NOT_DEVELOPMENT`] : couleurs, dates) ; autre format (`.rrdata`), tout le contenu. Avant (revue du
@@ -1605,9 +1622,6 @@ pub fn render_stamp_known(sidecar: &Path) -> bool {
 /// dans le même `IMAGE.RAF.xmp` (convention darktable), refaisait le rendu (~10 s).
 /// Mémorisée par fichier, taille et date : le sidecar n'est relu que s'il a changé.
 pub fn render_stamp(sidecar: &Path) -> String {
-    use std::sync::{Mutex, OnceLock};
-    type Memo = std::collections::HashMap<PathBuf, (String, String)>;
-    static MEMO: OnceLock<Mutex<Memo>> = OnceLock::new();
     let quick = stamp(sidecar);
     if quick == PENDING {
         return quick;
@@ -1621,7 +1635,7 @@ pub fn render_stamp(sidecar: &Path) -> String {
     {
         return known;
     }
-    let memo = MEMO.get_or_init(Default::default);
+    let memo = &RENDER_STAMPS;
     if let Some((known, fingerprint)) = memo.lock().ok().and_then(|m| m.get(sidecar).cloned())
         && known == quick
     {

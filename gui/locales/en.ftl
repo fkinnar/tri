@@ -622,6 +622,13 @@ versions-delete-question = { $n ->
    *[other] Delete the { $n } versions { $names }?
 }
 versions-delete-undo = The deletion can be undone.
+cover-changed-title = { $n ->
+    [one] The development of a cover has changed
+   *[other] The development of { $n } covers has changed
+}
+cover-changed-text = Redone in its software. The cover stays this development.
+cover-changed-hide = Do not show again
+ok = OK
 versions-delete-name = "{ $name }"
 versions-deleted = Version "{ $name }" deleted
 

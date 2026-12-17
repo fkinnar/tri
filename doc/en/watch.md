@@ -58,3 +58,12 @@ Watching restarts with each folder opened, or if the interval changes in the set
 Its starting state is taken with the ratings, in the background (`folder::Loading`), then
 given to `FolderWatch::start_from`: taken when the watch started (`start_depth`), it was
 one disk access per file in the interface thread (issue #15).
+
+## Changed development or changed rating (2026-12-17)
+
+`Changes::redeveloped`: among the modified sidecars, those whose development is no longer
+the previous one. The watching thread reads the known render fingerprint
+(`develop::known_render_stamp`) before forgetting the stamps, then computes it again
+(`develop::render_stamp`, reading the sidecar off the interface thread). A sidecar never
+rendered nor shown, or deleted, is not in it. The interface uses it to announce a cover
+redone elsewhere (`doc/en/developments.md`).

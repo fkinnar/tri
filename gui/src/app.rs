@@ -2288,6 +2288,10 @@ pub struct TriApp {
     /// Développements préférés (couverture de la pile de leur photo), chemins propres ;
     /// `tri::developments::preferred`.
     dev_preferred: HashSet<PathBuf>,
+    /// Couvertures choisies dont le développement a changé ailleurs (chemins propres), à
+    /// annoncer (`[gui] cover_changed_notice`), et la case « Ne plus afficher » de la boîte.
+    cover_changed: Vec<PathBuf>,
+    cover_changed_hide: bool,
     /// Plein écran, sur un développement : montrer le JPEG boîtier à la place de son rendu
     /// (`b` : avant / après).
     dev_before: bool,
@@ -3655,6 +3659,8 @@ impl TriApp {
             dev_shown: HashMap::new(),
             purge_probe: Default::default(),
             dev_preferred: HashSet::new(),
+            cover_changed: Vec::new(),
+            cover_changed_hide: false,
             dev_before: false,
             grouping_preview: false,
             history_open: false,
@@ -7445,7 +7451,7 @@ impl TriApp {
             ui.vertical_centered(|ui| {
                 if let Some(texture) = &texture {
                     let size = texture.size_vec2();
-                    let side = 360.0;
+                    let side = self.gui.dialogs.picture_side;
                     let scale = side / size.x.max(size.y).max(1.0);
                     ui.image((texture.id(), size * scale));
                 }
@@ -10575,10 +10581,13 @@ impl TriApp {
         };
         let mut images = Vec::new();
         let mut sidecars = Vec::new();
+        let mut redeveloped = Vec::new();
         for changes in rx.try_iter() {
             images.extend(changes.images);
             sidecars.extend(changes.sidecars);
+            redeveloped.extend(changes.redeveloped);
         }
+        self.covers_redeveloped(&redeveloped);
         // Nos notes en cours d'écriture (support lent : plus d'une seconde) : leurs
         // sidecars changent sous nos yeux, ce n'est pas un changement fait ailleurs
         // (simulateur du 19/11/2026 : tout était relu, sur le fil de l'interface). La
@@ -10613,6 +10622,91 @@ impl TriApp {
             // Relus hors du fil de l'interface (un NAS ou iCloud froid figeait la
             // fenêtre) ; une relecture déjà en cours : à sa suite.
             self.sidecars_pending.extend(sidecars);
+        }
+    }
+
+    /// Développements refaits ailleurs (`sidecars`, d'après la surveillance) : ceux choisis
+    /// comme couverture de leur photo sont à annoncer (idée de l'utilisateur, 17/12/2026 :
+    /// cloner dans darktable puis retoucher l'original par mégarde change l'image de la
+    /// couverture ; elle reste ce développement, mais on le dit).
+    fn covers_redeveloped(&mut self, sidecars: &[PathBuf]) {
+        if !self.gui.cover_changed_notice || sidecars.is_empty() {
+            return;
+        }
+        let mut covers: Vec<PathBuf> = self
+            .dev_preferred
+            .iter()
+            .filter(|path| {
+                tri::developments::get(path).is_some_and(|d| sidecars.contains(&d.sidecar))
+                    && !self.cover_changed.contains(path)
+            })
+            .cloned()
+            .collect();
+        covers.sort();
+        self.cover_changed.extend(covers);
+    }
+
+    /// Boîte « le développement de la couverture a changé » : chaque couverture, sa
+    /// vignette (le nouveau rendu, dès qu'il est fait) et son nom ; « Ne plus afficher »
+    /// écrit `[gui] cover_changed_notice = false`.
+    fn cover_changed_dialog(&mut self, ctx: &egui::Context) {
+        if self.cover_changed.is_empty() {
+            return;
+        }
+        let covers = self.cover_changed.clone();
+        let deadline = Instant::now() + Duration::from_millis(2);
+        let shown: Vec<(String, Option<TextureHandle>)> = covers
+            .iter()
+            .map(|path| {
+                let texture = self
+                    .files
+                    .iter()
+                    .position(|f| f.path == *path)
+                    .and_then(|i| self.thumbnail_texture(ctx, i, deadline));
+                (shown_name(path), texture)
+            })
+            .collect();
+        let side = self.gui.dialogs.picture_side;
+        let mut hide = self.cover_changed_hide;
+        let mut ok = false;
+        let modal = modal_at("cover_changed", CENTRED)
+            .title(t!("cover-changed-title", n = covers.len()))
+            .show(ctx, |ui| {
+                ui.label(t!("cover-changed-text"));
+                egui::ScrollArea::vertical()
+                    .max_height(side * 1.5)
+                    .show(ui, |ui| {
+                        for (name, texture) in &shown {
+                            ui.vertical_centered(|ui| {
+                                if let Some(texture) = texture {
+                                    let size = texture.size_vec2();
+                                    let scale = side / size.x.max(size.y).max(1.0);
+                                    ui.image((texture.id(), size * scale));
+                                }
+                                ui.weak(name);
+                            });
+                        }
+                    });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut hide, t!("cover-changed-hide"));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ok = ui.button(t!("ok")).clicked();
+                    });
+                });
+            });
+        self.cover_changed_hide = hide;
+        if ok || modal.should_close() {
+            self.cover_changed.clear();
+            if std::mem::take(&mut self.cover_changed_hide)
+                && self.write_setting(
+                    "gui",
+                    "cover_changed_notice",
+                    tri::config_edit::Value::Bool(false),
+                )
+            {
+                self.gui.cover_changed_notice = false;
+            }
         }
     }
 
@@ -34060,6 +34154,7 @@ impl eframe::App for TriApp {
         self.poll_export();
         self.eject_dialog(&ctx);
         self.version_delete_dialog(&ctx);
+        self.cover_changed_dialog(&ctx);
         self.reset_dialog(&ctx);
         self.pairs_dialog(&ctx);
         self.offline_return(&ctx);
@@ -43032,6 +43127,77 @@ mod tests {
             s.thumbnail = Avail::Failed("fichier illisible".into());
         }
         h.run_steps(3);
+    }
+
+    #[test]
+    fn a_cover_redeveloped_elsewhere_is_announced_once_and_can_be_silenced() {
+        // Idée de l'utilisateur, 17/12/2026 : la couverture reste le développement choisi,
+        // mais une boîte dit qu'il a changé, avec sa vignette et « Ne plus afficher ».
+        let (mut h, dir) = harness();
+        h.run_steps(3);
+        let config = dir.path().join("config.toml");
+        std::fs::write(&config, "").unwrap();
+        h.state_mut().config_path = Some(config.clone());
+        let photos = dir.path().join("photos");
+        let sidecar = photos.join("img0_01.jpg.xmp");
+        std::fs::write(
+            &sidecar,
+            r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:darktable="http://darktable.sf.net/" darktable:xmp_version="5" darktable:history_end="1" xmp:Rating="2"/></rdf:RDF></x:xmpmeta>"#,
+        )
+        .unwrap();
+        h.state_mut().developers = fake_darktable();
+        h.state_mut().reload_folder(None);
+        let clone = photos.join("img0@dt-01.jpg");
+        run_until(&mut h, |app| {
+            app.loading.is_none() && app.files.iter().any(|f| f.path == clone)
+        });
+        assert!(h.state().gui.cover_changed_notice, "activé par défaut");
+        // Un développement qui n'est pas une couverture choisie : rien.
+        h.state_mut().dev_preferred.clear();
+        h.state_mut()
+            .covers_redeveloped(std::slice::from_ref(&sidecar));
+        assert!(h.state().cover_changed.is_empty());
+        // Choisi comme couverture, puis refait ailleurs : annoncé, une seule fois.
+        let data = h.state().data_dir.clone();
+        tri::developments::prefer(data.as_deref(), &clone, true).unwrap();
+        h.state_mut().reload_folder(None);
+        run_until(&mut h, |app| {
+            app.loading.is_none() && app.dev_preferred.contains(&clone)
+        });
+        h.state_mut()
+            .covers_redeveloped(std::slice::from_ref(&sidecar));
+        h.state_mut()
+            .covers_redeveloped(std::slice::from_ref(&sidecar));
+        assert_eq!(h.state().cover_changed, std::slice::from_ref(&clone));
+        h.run_steps(3);
+        h.get_by_label(&t!("cover-changed-title", n = 1));
+        h.get_by_label_contains("clone 1");
+        assert!(
+            h.state().dev_preferred.contains(&clone),
+            "la couverture reste ce développement"
+        );
+        // OK seul : la boîte se ferme, le réglage reste.
+        click_settled(&mut h, &t!("ok"));
+        h.run_steps(3);
+        assert!(h.state().cover_changed.is_empty());
+        assert!(h.state().gui.cover_changed_notice);
+        // « Ne plus afficher » : écrit dans la configuration, plus d'annonce.
+        h.state_mut()
+            .covers_redeveloped(std::slice::from_ref(&sidecar));
+        h.run_steps(3);
+        click_settled(&mut h, &t!("cover-changed-hide"));
+        h.run_steps(2);
+        click_settled(&mut h, &t!("ok"));
+        h.run_steps(3);
+        assert!(!h.state().gui.cover_changed_notice);
+        let written = std::fs::read_to_string(&config).unwrap();
+        assert!(
+            written.contains("cover_changed_notice = false"),
+            "{written}"
+        );
+        h.state_mut()
+            .covers_redeveloped(std::slice::from_ref(&sidecar));
+        assert!(h.state().cover_changed.is_empty());
     }
 
     #[test]

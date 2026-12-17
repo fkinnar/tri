@@ -129,3 +129,21 @@ qu'on regarde » et « Par RapidRAW ».
 La barre d'état compte les photos et, à part, leurs développements (« 12 images (10 RAW,
 3 dév.) », 31/10/2026) ; les vignettes des développements se calculent en fond quel que
 soit `[gui.grid] develop` (voir `gui.md`).
+
+## Couverture dont le développement a changé (17/12/2026)
+
+Idée de l'utilisateur : cloner dans darktable puis retoucher l'original par mégarde change
+l'image du développement choisi comme couverture. Deux lectures possibles (on s'est trompé
+de version, ou on a cloné pour garder une sauvegarde), impossibles à départager : la
+couverture **reste** le développement choisi, mais `tri` le dit.
+
+- La surveillance signale les sidecars dont le **développement** a changé, pas seulement
+  une note (`watch::Changes::redeveloped`, d'après l'empreinte de rendu connue avant :
+  `develop::known_render_stamp`).
+- Ceux qui sont la couverture choisie de leur photo (`dev_preferred`) sont annoncés dans
+  une boîte (`TriApp::covers_redeveloped`, `cover_changed_dialog`) : la vignette du
+  développement (le nouveau rendu dès qu'il est fait), son nom, OK, et « Ne plus
+  afficher », qui écrit `[gui] cover_changed_notice = false`.
+- Une couverture automatique (le développement le plus récent, sans choix) n'est pas
+  annoncée : elle suit déjà les changements. Taille de la vignette :
+  `[gui.dialogs] picture_side` (aussi celle de la référence des palettes).

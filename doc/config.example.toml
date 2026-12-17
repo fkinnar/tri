@@ -1317,6 +1317,12 @@ focus_mode_hint_ms = 3000
 # on ne saute pas une image. L'autre image d'une paire RAW+JPEG, notée en même temps, est
 # sautée.
 auto_advance = false
+# Prévenir quand le développement d'une couverture a changé ailleurs.
+#
+# Le développement choisi comme couverture d'une photo, refait dans son logiciel
+# (darktable…) pendant que tri est ouvert : une boîte le dit, avec sa vignette. La
+# couverture reste ce développement ; « Ne plus afficher » dans la boîte le désactive.
+cover_changed_notice = true
 # Après un changement de filtre, repartir de la première image.
 #
 # Après un changement de filtre (étoiles, couleurs, drapeau…), repartir de la première
@@ -1622,6 +1628,9 @@ icon_size = 34.0
 # La même pour toutes ; dans une fenêtre plus étroite, elles en prennent toute la largeur,
 # moins la même marge de chaque côté.
 large_width = 1200.0
+# Côté long d'une photo montrée dans une boîte (référence des palettes, couverture dont le
+# développement a changé), en points.
+picture_side = 360.0
 # Largeur de sa colonne des libellés, en points : un libellé plus long passe à la ligne.
 help_label_width = 480.0
 # Largeur de la liste des thèmes, à gauche de l'aide, en points.
