@@ -184,7 +184,15 @@ Depuis le 24/11/2026, sans non plus les **dates** de darktable (`import_timestam
 séance dans darktable sur une autre machine, sans rien développer, puis exporter une
 image, réécrivait chaque sidecar avec sa date d'import, et toute la séance se
 redéveloppait. (Le changement d'empreinte refait une fois les développements déjà en
-cache.) Dans l'interface, un développé
+cache.) **Un rendu par contenu, pas par développement** (17/12/2026) : la clé du
+rendu développé (et de sa palette) se calcule sur la photo, pas sur le développement qui
+le porte (`preview::key`, `Engine::sidecar_per_development`). Un clone tout juste créé
+dans darktable a le développement de son original (vérifié sur de vrais sidecars : même
+historique, seules les notes diffèrent) : il reprend le rendu déjà fait. Retour de
+l'utilisateur : cloner puis retoucher l'original annonçait deux développements à
+refaire ; il n'y en a plus qu'un, et le clone garde l'image d'avant. Greycard fait
+exception (l'original et ses versions dans un seul `.gcd`). Les rendus des clones faits
+avant ce changement sont refaits une fois. Dans l'interface, un développé
 déjà affiché dont le sidecar a changé (surveillance du dossier, ou au moment de `b` /
 `Maj+B`) est oublié : `b` revient au rendu de base et `Maj+B` le refait (retour du
 19/10/2026 : un recadrage modifié n'était pas vu). L'image chargée retient l'entrée

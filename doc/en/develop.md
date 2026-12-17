@@ -178,7 +178,14 @@ Since 2026-11-24, without darktable's **dates** either (`import_timestamp`,
 `change_timestamp`, `export_timestamp`, `print_timestamp`, `NOT_DEVELOPMENT`): importing the
 session into darktable on another machine, without developing anything, then exporting an
 image, rewrote every sidecar with its import date, and the whole session was developed
-again. (The changed fingerprint redoes cached developments once.) In the interface, a developed image already
+again. (The changed fingerprint redoes cached developments once.) **One render per content, not per development** (2026-12-17): the key of
+the developed render (and of its palette) is computed on the photo, not on the development
+that carries it (`preview::key`, `Engine::sidecar_per_development`). A clone just created
+in darktable has the development of its original (checked on real sidecars: same history,
+only the ratings differ): it takes the render already made. User feedback: cloning then
+editing the original announced two developments to redo; there is only one now, and the
+clone keeps the previous image. Greycard is the exception (the original and its versions
+in a single `.gcd`). Clone renders made before this change are redone once. In the interface, a developed image already
 displayed whose sidecar has changed (folder watching, or at the time of `b` / `Shift+B`)
 is forgotten: `b` goes back to the basic render and `Shift+B` redoes it (feedback from
 2026-10-19: a modified crop was not seen). The loaded image remembers the cache entry it

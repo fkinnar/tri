@@ -91,6 +91,15 @@ impl Engine {
         !matches!(self, Engine::Darktable | Engine::Greycard)
     }
 
+    /// Vrai si chaque développement de ce logiciel a son propre sidecar (`IMG.RAF.xmp` et
+    /// `IMG_01.RAF.xmp`, `IMG.RAF.rrdata` et ses copies virtuelles) : deux développements
+    /// d'une photo au même contenu donnent alors le même rendu
+    /// ([`crate::preview::key`]). Greycard range l'original et ses versions dans un seul
+    /// `.gcd` : le sidecar seul ne les distingue pas.
+    pub fn sidecar_per_development(self) -> bool {
+        !matches!(self, Engine::Greycard)
+    }
+
     /// Logiciel d'identifiant `id`.
     pub fn from_id(id: &str) -> Option<Engine> {
         Engine::ALL.into_iter().find(|e| e.id() == id)

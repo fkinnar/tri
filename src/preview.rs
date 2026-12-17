@@ -354,6 +354,19 @@ fn key_with(file: &MediaFile, level: Level, settings: &Settings, extra: &str) ->
     // est refait ; une note posée par `tri` dans le même fichier ne compte pas), dans
     // `stamp`.
     params.push_str(extra);
+    // Rendu développé (et sa palette) : la photo et le contenu du développement décident,
+    // pas le développement qui le porte. Un clone tout juste créé dans darktable a le
+    // développement de son original : c'est le même rendu, déjà fait (retour du
+    // 17/12/2026 : cloner puis retoucher l'original donnait deux rendus à refaire).
+    let shared = match level {
+        Level::Developed(engine) | Level::Palette(crate::palette::Source::Developed(engine)) => {
+            engine.sidecar_per_development()
+        }
+        _ => false,
+    };
+    if shared {
+        return Key::new(&crate::media::source(&file.path), level, &params);
+    }
     Key::new(&file.path, level, &params)
 }
 
@@ -860,6 +873,69 @@ mod tests {
             0,
             "déjà là : rien d'écrasé"
         );
+    }
+
+    #[test]
+    fn a_fresh_clone_shares_the_render_of_its_original() {
+        // Retour du 17/12/2026 : un clone créé dans darktable a d'abord le développement de
+        // son original ; son rendu est celui déjà fait, pas un second à calculer.
+        use crate::develop::Engine;
+        use crate::developments::{Copy, Development};
+        let dir = tempfile::tempdir().unwrap();
+        let photo = dir.path().join("IMG.RAF");
+        std::fs::write(&photo, b"raw").unwrap();
+        let xmp = |history: &str, rating: u8| {
+            format!(
+                r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:darktable="http://darktable.sf.net/" xmp:Rating="{rating}" darktable:history_end="{history}"/></rdf:RDF></x:xmpmeta>"#
+            )
+        };
+        let main_sidecar = dir.path().join("IMG.RAF.xmp");
+        let clone_sidecar = dir.path().join("IMG_01.RAF.xmp");
+        // Le clone : le même développement, ses propres notes.
+        std::fs::write(&main_sidecar, xmp("3", 4)).unwrap();
+        std::fs::write(&clone_sidecar, xmp("3", 0)).unwrap();
+        let development = |copy, sidecar: &std::path::Path| Development {
+            engine: Engine::Darktable,
+            copy,
+            photo: photo.clone(),
+            sidecar: sidecar.to_path_buf(),
+        };
+        let main = development(Copy::Main, &main_sidecar);
+        let clone = development(Copy::Clone(1), &clone_sidecar);
+        crate::developments::set_for(&photo, &[main.clone(), clone.clone()]);
+        let settings = Settings::default();
+        let level = Level::Developed(Engine::Darktable);
+        let key_of = |d: &Development| {
+            let file = MediaFile {
+                path: d.path(),
+                kind: MediaKind::Raw,
+            };
+            (
+                key(&file, level, &settings).unwrap(),
+                grid_key(&file, level, &settings, 400).unwrap(),
+            )
+        };
+        let before = key_of(&main);
+        assert_eq!(key_of(&clone), before, "même développement : même rendu");
+        // L'original retouché : lui seul est à refaire, le clone garde le rendu d'avant.
+        // (Une autre taille : sous Windows, deux écritures aussi proches ont la même date,
+        // et un sidecar de même taille et de même date n'est pas relu.)
+        std::fs::write(&main_sidecar, xmp("12", 4)).unwrap();
+        crate::cache::forget_stamps([main_sidecar.as_path()]);
+        assert_ne!(key_of(&main), before, "retouché : un autre rendu");
+        assert_eq!(key_of(&clone), before, "le clone : celui déjà fait");
+        // Un autre niveau reste propre à chaque développement.
+        let own = |d: &Development| {
+            let file = MediaFile {
+                path: d.path(),
+                kind: MediaKind::Raw,
+            };
+            key(&file, Level::Thumbnail, &settings).unwrap()
+        };
+        assert_ne!(own(&main), own(&clone));
+        // Greycard : l'original et ses versions dans un seul `.gcd`, jamais confondus.
+        assert!(!Engine::Greycard.sidecar_per_development());
+        crate::developments::set_for(&photo, &[]);
     }
 
     #[test]
