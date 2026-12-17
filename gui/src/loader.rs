@@ -34,6 +34,9 @@ pub struct Loaded {
     pub peaking: bool,
     /// Carte de netteté : seuil avec lequel elle a été calculée (sévérité du curseur).
     pub threshold: u16,
+    /// Entrée du cache lue : un développement refait ailleurs change de clé, l'image
+    /// chargée n'est alors plus la bonne (`TriApp::developed_ready`).
+    pub key: Option<tri::cache::Key>,
 }
 
 /// Carte de netteté demandée : l'image (fichier, niveau) et le réglage du calcul.
@@ -182,9 +185,8 @@ fn run(
             }
         };
         let started = std::time::Instant::now();
-        let bitmap = preview::key(&file, level, settings)
-            .ok()
-            .and_then(|k| cache.get(&k));
+        let key = preview::key(&file, level, settings).ok();
+        let bitmap = key.as_ref().and_then(|k| cache.get(k));
         let read = started.elapsed();
         let original = bitmap
             .as_ref()
@@ -217,6 +219,7 @@ fn run(
             sensor_ratio,
             peaking: false,
             threshold: 0,
+            key,
         };
         if tx.send(loaded).is_err() {
             return; // l'interface est partie
@@ -258,5 +261,6 @@ fn peaking(cache: &Cache, settings: &Settings, max_side: usize, job: PeakingJob)
         sensor_ratio: None,
         peaking: true,
         threshold: sharpness.threshold,
+        key: None,
     }
 }

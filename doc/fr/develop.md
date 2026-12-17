@@ -187,7 +187,12 @@ redéveloppait. (Le changement d'empreinte refait une fois les développements d
 cache.) Dans l'interface, un développé
 déjà affiché dont le sidecar a changé (surveillance du dossier, ou au moment de `b` /
 `Maj+B`) est oublié : `b` revient au rendu de base et `Maj+B` le refait (retour du
-19/10/2026 : un recadrage modifié n'était pas vu). Calcul **sur demande
+19/10/2026 : un recadrage modifié n'était pas vu). L'image chargée retient l'entrée
+du cache d'où elle vient (`Big::key`, `Loaded::key`) : quand la clé du développement n'est
+plus celle-là, elle est oubliée et la bonne relue, même si le nouveau rendu est déjà en
+cache (`TriApp::developed_ready`, vérifié pour chaque image affichée ; retour du
+17/12/2026 : un clone refait dans darktable montrait le premier développement jusqu'à
+relancer `tri`, le nouveau rendu étant déjà en cache, rien ne le disait périmé). Calcul **sur demande
 explicite seulement** (`Maj+B`, image affichée ; une image déjà en cache reste dans la
 rotation de `b`, même d'une séance à l'autre), par le worker lourd (darktable occupe toute la
 machine), jamais tout le dossier en fond. Mesuré le 19/10/2026 (RAF X-T4, Mac Apple

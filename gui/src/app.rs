@@ -303,6 +303,9 @@ struct Big {
     original: Vec2,
     /// 1:1 du JPEG boîtier : part du capteur qu'il représente.
     sensor_ratio: Option<f32>,
+    /// Entrée du cache d'où elle vient (rien pour une vignette agrandie) : celle d'un
+    /// développement refait ailleurs change, l'image chargée est alors à remplacer.
+    key: Option<tri::cache::Key>,
 }
 
 /// Copie en local d'un serveur que le système ne sait pas monter (FTP, SFTP : retour du
@@ -19785,6 +19788,8 @@ impl TriApp {
             // Un développement : son rendu, calculé s'il le faut (on l'a choisi), lui et
             // ses voisins.
             if tri::media::is_development(&self.files[i].path) && !self.dev_before {
+                // Refait ailleurs depuis : l'image chargée est oubliée.
+                self.developed_ready(i);
                 let path = self.files[i].path.clone();
                 wanted.push((rank == 0, i, self.developed_level(&path)));
             }
@@ -20008,6 +20013,7 @@ impl TriApp {
                             texture,
                             original,
                             sensor_ratio,
+                            key: loaded.key,
                         },
                     );
                 }
@@ -21175,7 +21181,23 @@ impl TriApp {
             return false;
         };
         let current = match tri::preview::key(file, level, &engine.preview) {
-            Ok(key) => engine.cache.contains(&key),
+            Ok(key) => {
+                // Image chargée d'un rendu d'avant (17/12/2026 : clone refait dans
+                // darktable, son nouveau rendu déjà en cache, le changement du sidecar
+                // signalé avec d'autres et la liste relue ; le premier développement
+                // restait affiché jusqu'à relancer `tri`) : oubliée, la bonne est relue.
+                let shown = (file.path.clone(), level);
+                if self
+                    .big
+                    .peek(&shown)
+                    .is_some_and(|big| big.key.as_ref().is_some_and(|k| *k != key))
+                {
+                    trace(|| format!("développé remplacé : {}", shown.0.display()));
+                    self.big.remove(&shown);
+                    self.requested.remove(&shown);
+                }
+                engine.cache.contains(&key)
+            }
             // Relevé du fichier pas encore fait (en fond) : rien de changé pour l'instant.
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 return self.status[index].developed == Avail::Ready;
@@ -23945,6 +23967,7 @@ impl TriApp {
                             texture: t.clone(),
                             original: t.size_vec2(),
                             sensor_ratio: None,
+                            key: None,
                         })
                     })?;
                 let px = self
@@ -46023,6 +46046,48 @@ mod tests {
             large.is_some_and(|l| views.contains(&l)),
             "la même que celle de w"
         );
+    }
+
+    #[test]
+    fn a_development_redone_elsewhere_replaces_the_one_shown() {
+        // Retour du 17/12/2026 : un développement refait dans darktable, son nouveau
+        // rendu déjà en cache ; le premier restait affiché jusqu'à relancer `tri`.
+        use tri::develop::Engine;
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        h.state_mut().developers = fake_darktable();
+        let file = h.state().files[0].clone();
+        let name = file.path.file_name().unwrap().to_string_lossy().to_string();
+        let sidecar = file.path.with_file_name(format!("{name}.xmp"));
+        let level = Level::Developed(Engine::Darktable);
+        let render = |h: &Harness<'static, TriApp>, history: &str, shade: u8| {
+            std::fs::write(
+                &sidecar,
+                format!(r#"<rdf:Description darktable:history_end="{history}"/>"#),
+            )
+            .unwrap();
+            tri::cache::forget_stamps([sidecar.as_path()]);
+            let engine = h.state().engine.as_ref().unwrap();
+            let key = preview::key(&file, level, &engine.preview).unwrap();
+            let bitmap = tri::bitmap::Bitmap {
+                width: 8,
+                height: 6,
+                data: vec![shade; 8 * 6 * 3],
+            };
+            engine.cache.put(&key, &bitmap).unwrap();
+            key
+        };
+        let first = render(&h, "3", 255);
+        press(&mut h, Key::Enter, Modifiers::NONE);
+        press(&mut h, Key::R, Modifiers::NONE);
+        assert_eq!(h.state().source, Source::Developed);
+        let shown = (file.path.clone(), level);
+        let loaded = |app: &TriApp| app.big.peek(&shown).and_then(|b| b.key.clone());
+        run_until(&mut h, |app| loaded(app) == Some(first.clone()));
+        // Refait ailleurs, et déjà rendu : l'image chargée est remplacée.
+        let second = render(&h, "12", 0);
+        assert_ne!(first, second, "un autre développement, une autre entrée");
+        run_until(&mut h, |app| loaded(app) == Some(second.clone()));
     }
 
     #[test]
