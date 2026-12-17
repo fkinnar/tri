@@ -171,7 +171,9 @@ system one ("cold" measurements, experiments).
   `finish_edit`, `note_writes.rs`): on a slow drive (iCloud, NAS), rating froze the window
   for about ten disk accesses. A failure brings back what is on disk and says so;
   "Ratings: n images being written" in the status bar if it lasts (`[gui]
-  notes_task_ms`); undo and closing wait for the writes to finish; the folder watch
+  notes_task_ms`); undo, closing and the actions on files and folders (rename, move, delete: 2026-12-17,
+  a waiting rating was written at the old path of a renamed folder) wait for the writes
+  to finish; the folder watch
   ignores sidecars being written. Ratings loaded when the folder is opened, with those already set
   by darktable, Lightroom or digiKam. Display drawn as shapes (no glyphs, see
   `marks.rs`): flag (green tick / red cross), golden stars, colour dots, at the bottom

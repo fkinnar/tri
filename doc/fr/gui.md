@@ -182,7 +182,9 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   `finish_edit`, `note_writes.rs`) : sur un support lent (iCloud, NAS), noter figeait la
   fenêtre le temps d'une dizaine d'accès disque. Un échec remet ce qui est sur le disque
   et le dit ; « Notes : n images en écriture » dans la barre d'état si ça dure
-  (`[gui] notes_task_ms`) ; annuler et fermer attendent la fin des écritures ; la
+  (`[gui] notes_task_ms`) ; annuler, fermer et les actions sur les fichiers et dossiers (renommer, déplacer,
+  supprimer : 17/12/2026, une note en attente s'écrivait à l'ancien chemin d'un dossier
+  renommé) attendent la fin des écritures ; la
   surveillance du dossier ignore les sidecars en cours d'écriture. Notes chargées à l'ouverture du dossier, avec celles déjà posées
   par darktable, Lightroom ou digiKam. **Pas de notation** (idée de l'utilisateur,
   25/11/2026 : en cours de tri, la même touche d'une passe à l'autre) : `m l` / `m h` une

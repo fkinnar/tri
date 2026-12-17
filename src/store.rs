@@ -255,6 +255,15 @@ pub fn write(
 }
 
 fn write_own(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+    // Jamais dans un dossier qui n'existe plus : `write_atomic` crée les dossiers parents,
+    // et un calcul fini juste après un renommage faisait réapparaître l'ancien dossier,
+    // vide, où une note tardive posait alors un sidecar (retour du 17/12/2026).
+    if !folder.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("{} is gone", folder.display()),
+        ));
+    }
     let dir = own_dir(folder);
     write_atomic(&dir.join(name), bytes)?;
     hide(&dir);
@@ -853,6 +862,27 @@ mod tests {
         let data = dir.path().join("data");
         std::fs::create_dir_all(&photos).unwrap();
         (dir, photos, data)
+    }
+
+    #[test]
+    fn a_folder_that_is_gone_is_never_created_again() {
+        // Retour du 17/12/2026 : séance renommée juste après son déchargement ; un calcul
+        // encore en cours écrivait ses données de tri à l'ancien chemin, et l'ancien
+        // dossier réapparaissait.
+        let (_dir, photos, data) = setup();
+        let root = photos.parent().unwrap();
+        keep(Some(&data), root).unwrap();
+        set_value(Some(&data), &photos, "group-strictness", Some(0.4)).unwrap();
+        assert!(own_dir(&photos).join(TUNING).is_file(), "avec les photos");
+        let renamed = root.join("séance nommée");
+        std::fs::rename(&photos, &renamed).unwrap();
+        // L'écriture tardive ne recrée rien à côté des photos (elle va au repli).
+        set_value(Some(&data), &photos, "group-strictness", Some(0.7)).unwrap();
+        assert!(!photos.exists(), "l'ancien dossier ne revient pas");
+        assert_eq!(value(Some(&data), &renamed, "group-strictness"), Some(0.4));
+        // Sans dossier de données, rien n'est écrit du tout.
+        assert!(set_value(None, &photos, "group-strictness", Some(0.7)).is_err());
+        assert!(!photos.exists());
     }
 
     #[test]

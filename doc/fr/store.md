@@ -40,6 +40,14 @@ ne laisse jamais un fichier tronqué. `read_text_to_change` lit une liste pour l
 vide si elle n'existe pas, une erreur si elle ne se lit pas (ajouter un favori ne gardait
 que lui).
 
+**Jamais dans un dossier disparu** (retour du 17/12/2026) : `write_atomic` crée les
+dossiers parents, et une écriture arrivée juste après un renommage (la vue du dossier
+quitté, un calcul fini en fond) recréait l'ancien dossier pour y poser son `.tri/`. Une
+séance renommée après son déchargement réapparaissait sous son ancien nom, et une note
+encore en file d'écriture y posait un sidecar. `write_own` refuse désormais un dossier
+qui n'existe pas : l'écriture va au repli du dossier de données (comme pour un dossier
+en lecture seule), ou échoue sans dossier de données.
+
 ## Un seul interrupteur : « garder les données de tri dans ce dossier / sur ce disque »
 
 Tout ou rien (décision de l'utilisateur) : **le cache et les données ensemble**.
