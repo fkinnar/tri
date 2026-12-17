@@ -1300,6 +1300,12 @@ focus_mode_hint_ms = 3000
 # no image is skipped. The other image of a RAW+JPEG pair, rated at the same time, is
 # skipped.
 auto_advance = false
+# Tell when the development of a cover has changed elsewhere.
+#
+# The development chosen as the cover of a photo, redone in its software (darktable…)
+# while tri is open: a dialog says so, with its thumbnail. The cover stays that
+# development; "Do not show again" in the dialog turns it off.
+cover_changed_notice = true
 # After a filter change, start again from the first image.
 #
 # After a filter change (stars, colours, flag…), start again from the first image
@@ -1602,6 +1608,9 @@ icon_size = 34.0
 # The same for all of them; in a narrower window they take its whole width, less the same
 # margin on each side.
 large_width = 1200.0
+# Long side of a photo shown in a dialog (palette reference, cover whose development has
+# changed), in points.
+picture_side = 360.0
 # Width of its label column, in points: a longer label wraps.
 help_label_width = 480.0
 # Width of the topic list, on the left of the help, in points.

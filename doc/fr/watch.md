@@ -61,3 +61,12 @@ réglages. Son état de départ est relevé avec les notes, en fond (`folder::Lo
 donné à `FolderWatch::start_from` : relevé au démarrage de la surveillance
 (`start_depth`), c'était un accès disque par fichier dans le fil de l'interface
 (issue n° 15).
+
+## Développement changé ou note changée (17/12/2026)
+
+`Changes::redeveloped` : parmi les sidecars modifiés, ceux dont le développement n'est
+plus celui d'avant. Le fil de la surveillance relève l'empreinte de rendu connue
+(`develop::known_render_stamp`) avant d'oublier les relevés, puis la recalcule
+(`develop::render_stamp`, lecture du sidecar hors du fil de l'interface). Un sidecar
+jamais rendu ni montré, ou supprimé, n'y est pas. L'interface s'en sert pour annoncer une
+couverture refaite ailleurs (`doc/fr/developments.md`).
