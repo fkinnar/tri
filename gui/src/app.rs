@@ -27658,6 +27658,12 @@ impl TriApp {
         let Some(dialog) = &mut self.file_dialog else {
             return;
         };
+        // Les notes en cours d'écriture d'abord (retour du 17/12/2026) : un dossier renommé
+        // ou déplacé pendant qu'une note attendait la voyait écrite à l'ancien chemin,
+        // dans un nouveau sidecar. Sur un disque local, c'est déjà fait.
+        if let Some(writes) = &self.note_writes {
+            writes.flush(Duration::from_secs(2));
+        }
         let outcome = dialog.show(ctx, &self.settings.files, self.data_dir.as_deref());
         // Copie mise en arrière-plan : gardée à part, la boîte est libre.
         if dialog.is_hidden()
@@ -51836,6 +51842,55 @@ mod tests {
             "gardé avec le dossier"
         );
         assert!(tri::cache::disk_dir(&to).is_dir());
+    }
+
+    #[test]
+    fn a_renamed_open_folder_does_not_come_back() {
+        // Retour du 17/12/2026 : séance renommée juste après son déchargement ; l'ancien
+        // dossier réapparaissait, avec un sidecar dedans.
+        let (mut h, dir) = harness();
+        h.run_steps(3);
+        let root = dir.path().join("disque");
+        let (from, to) = (root.join("2026-12-17"), root.join("2026-12-17_Snoot"));
+        std::fs::create_dir_all(&from).unwrap();
+        for name in ["img0.jpg", "img1.jpg", "img2.jpg"] {
+            std::fs::copy(dir.path().join("photos").join(name), from.join(name)).unwrap();
+        }
+        let data = h.state().settings.data_dir().unwrap();
+        tri::store::keep(Some(&data), &root).unwrap();
+        h.state_mut().open_folder(&from);
+        h.run_steps(2);
+        // Une note posée, puis la boîte du renommage aussitôt : la note est écrite avant.
+        act(&mut h, Action::Stars(3));
+        h.state_mut().file_dialog = Some(crate::files::FileDialog::RenameFolder {
+            name: "2026-12-17".into(),
+            path: from.clone(),
+            at: egui::Pos2::ZERO,
+            fresh: true,
+        });
+        h.run_steps(1);
+        let rated: Vec<_> = std::fs::read_dir(&from)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "xmp"))
+            .collect();
+        assert_eq!(rated.len(), 1, "la note est écrite avant le renommage");
+        h.state_mut().file_dialog = None;
+        std::fs::rename(&from, &to).unwrap();
+        h.state_mut()
+            .folder_outcome(None, None, vec![(from.clone(), to.clone())], true, false);
+        for _ in 0..400 {
+            h.run_steps(1);
+            if h.state().cache_jobs.is_empty() && h.state().folder.dir == to {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        h.run_steps(3);
+        // La vue du dossier quitté, enregistrée en fond.
+        assert!(h.state().writes.flush(Duration::from_secs(5)));
+        assert_eq!(h.state().folder.dir, to, "le dossier ouvert a suivi");
+        assert!(!from.exists(), "l'ancien dossier ne revient pas");
     }
 
     #[test]

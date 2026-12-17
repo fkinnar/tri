@@ -39,6 +39,14 @@ never leaves a truncated file. `read_text_to_change` reads a list in order to ch
 empty if it does not exist, an error if it cannot be read (adding a favourite kept only
 that one).
 
+**Never into a folder that is gone** (feedback of 2026-12-17): `write_atomic` creates the
+parent folders, and a write arriving just after a rename (the view of the folder being
+left, a computation finishing in the background) created the old folder again to put its
+`.tri/` there. A session renamed after its offload came back under its old name, and a
+rating still in the write queue then put a sidecar in it. `write_own` now refuses a
+folder that does not exist: the write goes to the fallback in the data folder (as for a
+read-only folder), or fails when there is no data folder.
+
 ## One switch: "keep tri's data in this folder / on this drive"
 
 All or nothing (owner's decision): **the cache and the data together**.
