@@ -181,7 +181,14 @@ image, rewrote every sidecar with its import date, and the whole session was dev
 again. (The changed fingerprint redoes cached developments once.) In the interface, a developed image already
 displayed whose sidecar has changed (folder watching, or at the time of `b` / `Shift+B`)
 is forgotten: `b` goes back to the basic render and `Shift+B` redoes it (feedback from
-2026-10-19: a modified crop was not seen). Computed **on explicit request only**
+2026-10-19: a modified crop was not seen). The loaded image remembers the cache entry it
+comes from (`Big::key`, `Loaded::key`): when the development's key is no longer that one,
+it is forgotten and the right one read again, even if the new render is already in the
+cache (`TriApp::developed_ready`, checked for every displayed image; feedback from
+2026-12-17: a clone redone in darktable showed the first development until `tri` was
+restarted; the new render being already cached, nothing called it stale). The same
+goes for its thumbnail in the grid (`texture_keys`, the entry read by
+`GridReader::read_key`): the old one stays shown while the new one is read. Computed **on explicit request only**
 (`Shift+B`, displayed image; an image already in the cache stays in the `b` rotation,
 even from one session to the next), by the heavy worker (darktable occupies the whole
 machine), never the whole folder in the background. Measured on 2026-10-19 (X-T4 RAF,

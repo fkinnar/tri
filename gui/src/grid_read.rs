@@ -56,6 +56,8 @@ pub struct GridReader {
     pending: HashSet<Wanted>,
     /// Arrivées, pas encore prises par la grille.
     done: HashMap<Wanted, Option<Bitmap>>,
+    /// Entrée du cache de la dernière demande de chaque vignette ([`GridReader::read_key`]).
+    asked: HashMap<Wanted, Key>,
     /// Au plus autant de résultats gardés ([`GridReader::keep`]).
     keep_max: usize,
     threads: Vec<JoinHandle<()>>,
@@ -91,6 +93,7 @@ impl GridReader {
             results,
             pending: HashSet::new(),
             done: HashMap::new(),
+            asked: HashMap::new(),
             keep_max: keep_max.max(1),
             threads,
         }
@@ -102,6 +105,8 @@ impl GridReader {
             return;
         }
         self.pending.insert(request.wanted.clone());
+        self.asked
+            .insert(request.wanted.clone(), request.key.clone());
         let mut queue = self.shared.queue.lock().unwrap_or_else(|e| e.into_inner());
         queue.requests.push(request);
         drop(queue);
@@ -131,6 +136,12 @@ impl GridReader {
                 Err(_) => return None,
             }
         }
+    }
+
+    /// Entrée du cache lue pour le dernier résultat de `wanted` : un développement refait
+    /// ailleurs en change, la vignette chargée n'est alors plus la bonne.
+    pub fn read_key(&self, wanted: &Wanted) -> Option<&Key> {
+        self.asked.get(wanted)
     }
 
     /// Vrai si `wanted` est demandée et pas encore arrivée.

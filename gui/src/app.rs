@@ -303,6 +303,9 @@ struct Big {
     original: Vec2,
     /// 1:1 du JPEG boîtier : part du capteur qu'il représente.
     sensor_ratio: Option<f32>,
+    /// Entrée du cache d'où elle vient (rien pour une vignette agrandie) : celle d'un
+    /// développement refait ailleurs change, l'image chargée est alors à remplacer.
+    key: Option<tri::cache::Key>,
 }
 
 /// Copie en local d'un serveur que le système ne sait pas monter (FTP, SFTP : retour du
@@ -1953,6 +1956,9 @@ pub struct TriApp {
     grid_levels: HashMap<PathBuf, Level>,
     /// Niveau de la texture chargée de chaque vignette.
     texture_levels: HashMap<PathBuf, Level>,
+    /// Entrée du cache d'où vient la texture de chaque vignette : celle d'un développement
+    /// refait ailleurs change, la vignette est alors relue.
+    texture_keys: HashMap<PathBuf, tri::cache::Key>,
     /// Rendus de vignettes développés trouvés dans le cache, et dernière recherche de ceux
     /// qui manquaient (`[gui.grid] render_poll_ms`).
     grid_found: HashSet<(PathBuf, Level)>,
@@ -3506,6 +3512,7 @@ impl TriApp {
             shown_render: (gui.grid.render, None),
             grid_levels: HashMap::new(),
             texture_levels: HashMap::new(),
+            texture_keys: HashMap::new(),
             grid_found: HashSet::new(),
             grid_looked: HashMap::new(),
             focus_mode: false,
@@ -19785,6 +19792,8 @@ impl TriApp {
             // Un développement : son rendu, calculé s'il le faut (on l'a choisi), lui et
             // ses voisins.
             if tri::media::is_development(&self.files[i].path) && !self.dev_before {
+                // Refait ailleurs depuis : l'image chargée est oubliée.
+                self.developed_ready(i);
                 let path = self.files[i].path.clone();
                 wanted.push((rank == 0, i, self.developed_level(&path)));
             }
@@ -20008,6 +20017,7 @@ impl TriApp {
                             texture,
                             original,
                             sensor_ratio,
+                            key: loaded.key,
                         },
                     );
                 }
@@ -21175,7 +21185,23 @@ impl TriApp {
             return false;
         };
         let current = match tri::preview::key(file, level, &engine.preview) {
-            Ok(key) => engine.cache.contains(&key),
+            Ok(key) => {
+                // Image chargée d'un rendu d'avant (17/12/2026 : clone refait dans
+                // darktable, son nouveau rendu déjà en cache, le changement du sidecar
+                // signalé avec d'autres et la liste relue ; le premier développement
+                // restait affiché jusqu'à relancer `tri`) : oubliée, la bonne est relue.
+                let shown = (file.path.clone(), level);
+                if self
+                    .big
+                    .peek(&shown)
+                    .is_some_and(|big| big.key.as_ref().is_some_and(|k| *k != key))
+                {
+                    trace(|| format!("développé remplacé : {}", shown.0.display()));
+                    self.big.remove(&shown);
+                    self.requested.remove(&shown);
+                }
+                engine.cache.contains(&key)
+            }
             // Relevé du fichier pas encore fait (en fond) : rien de changé pour l'instant.
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 return self.status[index].developed == Avail::Ready;
@@ -23945,6 +23971,7 @@ impl TriApp {
                             texture: t.clone(),
                             original: t.size_vec2(),
                             sensor_ratio: None,
+                            key: None,
                         })
                     })?;
                 let px = self
@@ -24723,7 +24750,17 @@ impl TriApp {
         }
         let want = self.grid_level(index);
         let have = self.textures.get(&path).cloned();
-        let have_level = self.texture_levels.get(&path).copied();
+        let mut have_level = self.texture_levels.get(&path).copied();
+        // Développement refait ailleurs depuis (17/12/2026) : la vignette chargée vient de
+        // l'ancien rendu ; elle reste montrée le temps de relire le nouveau.
+        if matches!(want, Level::Developed(_))
+            && have_level == Some(want)
+            && let Some(engine) = &self.engine
+            && let Ok(key) = preview::key(&self.files[index], want, &engine.preview)
+            && self.texture_keys.get(&path).is_some_and(|k| *k != key)
+        {
+            have_level = None;
+        }
         if have.is_some() && have_level.unwrap_or(Level::Thumbnail) == want {
             return have;
         }
@@ -24774,7 +24811,15 @@ impl TriApp {
                 engine.grid_reader.request(request);
             }
             match engine.grid_reader.take(&wanted, deadline) {
-                Some(Some(bitmap)) => return Some(self.grid_texture(ctx, index, level, bitmap)),
+                Some(Some(bitmap)) => {
+                    let key = engine.grid_reader.read_key(&wanted).cloned();
+                    let texture = self.grid_texture(ctx, index, level, bitmap);
+                    match key {
+                        Some(key) => self.texture_keys.insert(path, key),
+                        None => self.texture_keys.remove(&path),
+                    };
+                    return Some(texture);
+                }
                 // Absente ou illisible : le rendu suivant.
                 Some(None) => continue,
                 None => {
@@ -46023,6 +46068,72 @@ mod tests {
             large.is_some_and(|l| views.contains(&l)),
             "la même que celle de w"
         );
+    }
+
+    #[test]
+    fn a_development_redone_elsewhere_replaces_the_one_shown() {
+        // Retour du 17/12/2026 : un développement refait dans darktable, son nouveau
+        // rendu déjà en cache ; le premier restait affiché jusqu'à relancer `tri`.
+        use tri::develop::Engine;
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        h.state_mut().developers = fake_darktable();
+        let file = h.state().files[0].clone();
+        let name = file.path.file_name().unwrap().to_string_lossy().to_string();
+        let sidecar = file.path.with_file_name(format!("{name}.xmp"));
+        let level = Level::Developed(Engine::Darktable);
+        let render = |h: &Harness<'static, TriApp>, history: &str, shade: u8| {
+            std::fs::write(
+                &sidecar,
+                format!(r#"<rdf:Description darktable:history_end="{history}"/>"#),
+            )
+            .unwrap();
+            tri::cache::forget_stamps([sidecar.as_path()]);
+            let engine = h.state().engine.as_ref().unwrap();
+            let key = preview::key(&file, level, &engine.preview).unwrap();
+            let bitmap = tri::bitmap::Bitmap {
+                width: 8,
+                height: 6,
+                data: vec![shade; 8 * 6 * 3],
+            };
+            engine.cache.put(&key, &bitmap).unwrap();
+            key
+        };
+        let first = render(&h, "3", 255);
+        press(&mut h, Key::Enter, Modifiers::NONE);
+        press(&mut h, Key::R, Modifiers::NONE);
+        assert_eq!(h.state().source, Source::Developed);
+        let shown = (file.path.clone(), level);
+        let loaded = |app: &TriApp| app.big.peek(&shown).and_then(|b| b.key.clone());
+        run_until(&mut h, |app| loaded(app) == Some(first.clone()));
+        // Refait ailleurs, et déjà rendu : l'image chargée est remplacée.
+        let second = render(&h, "12", 0);
+        assert_ne!(first, second, "un autre développement, une autre entrée");
+        run_until(&mut h, |app| loaded(app) == Some(second.clone()));
+        // Sa vignette de la grille aussi, quand elle montre le développement (niveau posé
+        // ici : la grille des tests montre le JPEG).
+        press(&mut h, Key::Escape, Modifiers::NONE);
+        let path = file.path.clone();
+        let thumbnail_from = |h: &mut Harness<'static, TriApp>, key: &tri::cache::Key| {
+            let deadline = Instant::now() + Duration::from_secs(60);
+            loop {
+                let app = h.state_mut();
+                app.grid_levels.insert(path.clone(), level);
+                if app.texture_levels.get(&path) == Some(&level)
+                    && app.texture_keys.get(&path) == Some(key)
+                {
+                    break;
+                }
+                assert!(Instant::now() < deadline, "délai dépassé");
+                h.run_steps(1);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        thumbnail_from(&mut h, &second);
+        // Une autre taille que « 12 » : de même taille et de même date, le sidecar ne
+        // serait pas relu.
+        let third = render(&h, "200", 128);
+        thumbnail_from(&mut h, &third);
     }
 
     #[test]

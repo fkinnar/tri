@@ -32,6 +32,11 @@ impl<K: Eq + Hash + Clone, V> Lru<K, V> {
         })
     }
 
+    /// Valeur de `key`, sans la marquer comme utilisée.
+    pub fn peek(&self, key: &K) -> Option<&V> {
+        self.entries.get(key).map(|(v, _)| v)
+    }
+
     /// Vrai si `key` est présente (sans la marquer comme utilisée).
     pub fn contains(&self, key: &K) -> bool {
         self.entries.contains_key(key)
