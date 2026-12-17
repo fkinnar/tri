@@ -1956,6 +1956,9 @@ pub struct TriApp {
     grid_levels: HashMap<PathBuf, Level>,
     /// Niveau de la texture chargée de chaque vignette.
     texture_levels: HashMap<PathBuf, Level>,
+    /// Entrée du cache d'où vient la texture de chaque vignette : celle d'un développement
+    /// refait ailleurs change, la vignette est alors relue.
+    texture_keys: HashMap<PathBuf, tri::cache::Key>,
     /// Rendus de vignettes développés trouvés dans le cache, et dernière recherche de ceux
     /// qui manquaient (`[gui.grid] render_poll_ms`).
     grid_found: HashSet<(PathBuf, Level)>,
@@ -3509,6 +3512,7 @@ impl TriApp {
             shown_render: (gui.grid.render, None),
             grid_levels: HashMap::new(),
             texture_levels: HashMap::new(),
+            texture_keys: HashMap::new(),
             grid_found: HashSet::new(),
             grid_looked: HashMap::new(),
             focus_mode: false,
@@ -24746,7 +24750,17 @@ impl TriApp {
         }
         let want = self.grid_level(index);
         let have = self.textures.get(&path).cloned();
-        let have_level = self.texture_levels.get(&path).copied();
+        let mut have_level = self.texture_levels.get(&path).copied();
+        // Développement refait ailleurs depuis (17/12/2026) : la vignette chargée vient de
+        // l'ancien rendu ; elle reste montrée le temps de relire le nouveau.
+        if matches!(want, Level::Developed(_))
+            && have_level == Some(want)
+            && let Some(engine) = &self.engine
+            && let Ok(key) = preview::key(&self.files[index], want, &engine.preview)
+            && self.texture_keys.get(&path).is_some_and(|k| *k != key)
+        {
+            have_level = None;
+        }
         if have.is_some() && have_level.unwrap_or(Level::Thumbnail) == want {
             return have;
         }
@@ -24797,7 +24811,15 @@ impl TriApp {
                 engine.grid_reader.request(request);
             }
             match engine.grid_reader.take(&wanted, deadline) {
-                Some(Some(bitmap)) => return Some(self.grid_texture(ctx, index, level, bitmap)),
+                Some(Some(bitmap)) => {
+                    let key = engine.grid_reader.read_key(&wanted).cloned();
+                    let texture = self.grid_texture(ctx, index, level, bitmap);
+                    match key {
+                        Some(key) => self.texture_keys.insert(path, key),
+                        None => self.texture_keys.remove(&path),
+                    };
+                    return Some(texture);
+                }
                 // Absente ou illisible : le rendu suivant.
                 Some(None) => continue,
                 None => {
@@ -46088,6 +46110,28 @@ mod tests {
         let second = render(&h, "12", 0);
         assert_ne!(first, second, "un autre développement, une autre entrée");
         run_until(&mut h, |app| loaded(app) == Some(second.clone()));
+        // Sa vignette de la grille aussi, quand elle montre le développement (niveau posé
+        // ici : la grille des tests montre le JPEG).
+        press(&mut h, Key::Escape, Modifiers::NONE);
+        let path = file.path.clone();
+        let thumbnail_from = |h: &mut Harness<'static, TriApp>, key: &tri::cache::Key| {
+            let deadline = Instant::now() + Duration::from_secs(60);
+            loop {
+                let app = h.state_mut();
+                app.grid_levels.insert(path.clone(), level);
+                if app.texture_levels.get(&path) == Some(&level)
+                    && app.texture_keys.get(&path) == Some(key)
+                {
+                    break;
+                }
+                assert!(Instant::now() < deadline, "délai dépassé");
+                h.run_steps(1);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        thumbnail_from(&mut h, &second);
+        let third = render(&h, "20", 128);
+        thumbnail_from(&mut h, &third);
     }
 
     #[test]

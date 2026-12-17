@@ -192,7 +192,9 @@ du cache d'où elle vient (`Big::key`, `Loaded::key`) : quand la clé du dévelo
 plus celle-là, elle est oubliée et la bonne relue, même si le nouveau rendu est déjà en
 cache (`TriApp::developed_ready`, vérifié pour chaque image affichée ; retour du
 17/12/2026 : un clone refait dans darktable montrait le premier développement jusqu'à
-relancer `tri`, le nouveau rendu étant déjà en cache, rien ne le disait périmé). Calcul **sur demande
+relancer `tri`, le nouveau rendu étant déjà en cache, rien ne le disait périmé). De
+même pour sa vignette dans la grille (`texture_keys`, l'entrée lue par
+`GridReader::read_key`) : l'ancienne reste montrée le temps de relire la nouvelle. Calcul **sur demande
 explicite seulement** (`Maj+B`, image affichée ; une image déjà en cache reste dans la
 rotation de `b`, même d'une séance à l'autre), par le worker lourd (darktable occupe toute la
 machine), jamais tout le dossier en fond. Mesuré le 19/10/2026 (RAF X-T4, Mac Apple
