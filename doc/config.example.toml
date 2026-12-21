@@ -607,9 +607,10 @@ history = ""
 #
 # Choix par défaut de la boîte de déchargement (cochés ou non) : ne copier que les RAW
 # (JPEG du boîtier laissés sur la carte) ; à la fin, ouvrir le dossier de la séance,
-# éjecter la carte, supprimer de la carte les fichiers copiés et vérifiés. En ligne de
-# commande, éjection et suppression demandent une option explicite (--eject,
-# --delete-copied).
+# éjecter la carte, supprimer de la carte les fichiers copiés et vérifiés. Cette
+# dernière case n'est proposée que si delete_after est activé ici : sinon elle est
+# cachée et rien n'est supprimé de la carte. En ligne de commande, éjection et
+# suppression demandent une option explicite (--eject, --delete-copied).
 raw_only = false
 open_after = true
 eject_after = true

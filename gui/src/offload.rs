@@ -382,6 +382,10 @@ pub struct OffloadDialog {
     /// Dossier des données (historique, racine mémorisée).
     data: Option<PathBuf>,
     stage: Stage,
+    /// La case « Supprimer de la carte… » est proposée : seulement si le réglage
+    /// `[offload] delete_after` la demande (retour du 21/12/2026 : vider la carte au
+    /// déchargement est une mauvaise habitude, la case n'a pas à être sous la main).
+    offer_delete: bool,
     /// En arrière-plan : la copie continue, la boîte n'est pas affichée.
     hidden: bool,
     /// « Décharger ici » : racine choisie dans le panneau des dossiers (proposée à la place
@@ -428,6 +432,7 @@ impl OffloadDialog {
         OffloadDialog {
             source,
             at,
+            offer_delete: settings.delete_after,
             settings,
             data,
             stage: Stage::Planning(rx),
@@ -510,6 +515,16 @@ impl OffloadDialog {
         self.propose_session(&destination);
         self.change_source(source, ctx);
         true
+    }
+
+    /// Propose (ou non) la case « Supprimer de la carte… », quand les choix repris d'un
+    /// déchargement précédent ne disent plus ce que demande le réglage ; cachée, rien
+    /// n'est supprimé.
+    pub fn offer_delete(&mut self, offered: bool) {
+        self.offer_delete = offered;
+        if !offered {
+            self.settings.delete_after = false;
+        }
     }
 
     /// Propose le dossier de séance `destination` (sa racine, son nom) plutôt qu'un
@@ -1090,6 +1105,7 @@ impl OffloadDialog {
         let mut start = false;
         let mut background = false;
         let mut new_source = None;
+        let offer_delete = self.offer_delete;
         let source = self.source.clone();
         let name = source.file_name().map_or_else(
             || source.display().to_string(),
@@ -1545,8 +1561,10 @@ impl OffloadDialog {
                                 .on_hover_text(t!("offload-previews-tip"));
                         }
                         ui.checkbox(&mut settings.eject_after, t!("offload-eject-after"));
-                        ui.checkbox(&mut settings.delete_after, t!("offload-delete-after"))
-                            .on_hover_text(t!("offload-delete-after-tip"));
+                        if offer_delete {
+                            ui.checkbox(&mut settings.delete_after, t!("offload-delete-after"))
+                                .on_hover_text(t!("offload-delete-after-tip"));
+                        }
                         // RAW seulement + suppression : les JPEG laissés aussi, sur demande.
                         if settings.raw_only && settings.delete_after {
                             ui.indent("delete_left", |ui| {

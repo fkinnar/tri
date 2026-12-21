@@ -72,7 +72,10 @@ everyone's needs, not just his.
     other is checked, a tooltip says why;
   - **open the folder when done** (`open_after`, on);
   - **eject the card when done** (`eject_after`, on), unless the copy was interrupted;
-  - **delete copied and verified files from the card** (`delete_after`, off):
+  - **delete copied and verified files from the card** (`delete_after`, off): the box
+    is **only offered when the setting is enabled** (decided on 2026-12-21: emptying
+    the card at offload is a bad habit, the box need not be at hand;
+    `OffloadDialog::offer_delete`), then ticked by default;
     `delete_sources` — those copied during this offload **and** those already present
     identically in the destination (`Report::already_there`, hash compared: card
     offloaded a second time to the same place; added on 2026-10-17, they stayed on the

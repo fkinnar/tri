@@ -1,0 +1,1 @@
+- **Modifié** : dans la boîte de déchargement, « Supprimer de la carte les fichiers copiés et vérifiés » est désormais cachée, sauf si `[offload] delete_after` est activé dans les réglages (elle est alors proposée, cochée). Vider une carte au déchargement n'est pas une habitude à encourager ; la ligne de commande garde `--delete-copied`.

@@ -10513,6 +10513,7 @@ impl TriApp {
                         self.settings.data_dir(),
                         ctx,
                     );
+                    dialog.offer_delete(self.settings.offload.delete_after);
                     dialog.propose_session(&session.clone());
                     self.offload = Some(dialog);
                     self.attach_previews();
@@ -54556,6 +54557,44 @@ mod tests {
             .and_then(|o| o.picker.as_ref())
             .map(|(_, p)| p.checked.len());
         assert_eq!(photos, Some(2), "toute la carte");
+    }
+
+    #[test]
+    fn deleting_from_the_card_is_offered_only_when_the_setting_asks() {
+        // Retour du 21/12/2026 : la case « Supprimer de la carte… » cachée, sauf si
+        // `[offload] delete_after` est activé (elle est alors cochée).
+        let (mut h, dir) = harness();
+        let shots = dir.path().join("CARTE/DCIM/100TEST");
+        std::fs::create_dir_all(&shots).unwrap();
+        image::RgbImage::from_pixel(8, 8, image::Rgb([9, 9, 9]))
+            .save(shots.join("A.JPG"))
+            .unwrap();
+        let ctx = h.ctx.clone();
+        let box_label = t!("offload-delete-after");
+        for wanted in [false, true] {
+            let data = h.state().settings.data_dir();
+            let mut settings = h.state().settings.offload.clone();
+            settings.destination = dir.path().join("Imports").to_string_lossy().into_owned();
+            settings.delete_after = wanted;
+            let dialog =
+                OffloadDialog::new(dir.path().join("CARTE"), CENTRED, settings, data, &ctx);
+            h.state_mut().offload = Some(dialog);
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while h.query_by_label("Décharger").is_none() {
+                assert!(Instant::now() < deadline, "boîte jamais prête");
+                h.run_steps(1);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert_eq!(h.query_by_label(&box_label).is_some(), wanted);
+            // Les choix repris d'un déchargement précédent ne la ramènent pas.
+            let dialog = h.state_mut().offload.as_mut().unwrap();
+            dialog.offer_delete(false);
+            assert!(!dialog.settings().delete_after);
+            h.run_steps(2);
+            assert!(h.query_by_label(&box_label).is_none());
+            h.state_mut().offload = None;
+            h.run_steps(2);
+        }
     }
 
     #[test]

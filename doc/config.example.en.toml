@@ -602,9 +602,10 @@ history = ""
 #
 # Default choices of the offload dialog (checked or not): copy only the RAWs
 # (camera JPEGs left on the card); at the end, open the session folder,
-# eject the card, delete the copied and verified files from the card. On the command
-# line, ejection and deletion require an explicit option (--eject,
-# --delete-copied).
+# eject the card, delete the copied and verified files from the card. This last box is
+# only offered when delete_after is enabled here: otherwise it is hidden and nothing is
+# deleted from the card. On the command line, ejection and deletion require an explicit
+# option (--eject, --delete-copied).
 raw_only = false
 open_after = true
 eject_after = true
