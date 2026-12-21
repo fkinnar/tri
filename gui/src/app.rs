@@ -1620,6 +1620,8 @@ pub struct TriApp {
     /// Copies et déplacements mis en arrière-plan (issue n° 72), suivis jusqu'à leur fin ;
     /// la boîte des fichiers reste libre pour le reste.
     background_transfers: Vec<crate::files::FileDialog>,
+    /// Sauvegardes de déchargements qui finissent en tâche de fond (#735).
+    backups: Vec<crate::offload::BackupJob>,
     /// Recadrage en cours (plein écran, `r`) : une version de l'image.
     crop: Option<crate::crop::Crop>,
     /// Version commencée depuis la grille : on y revient en la quittant (retour du
@@ -3325,6 +3327,7 @@ impl TriApp {
             mark_picker: None,
             file_dialog: None,
             background_transfers: Vec::new(),
+            backups: Vec::new(),
             crop: None,
             crop_from_grid: false,
             version_shown: None,
@@ -12441,6 +12444,22 @@ impl TriApp {
     /// Boîte de déchargement : affichage, et suites (ouvrir la séance, éjecter la carte),
     /// choisies avant la copie et enchaînées à la fin.
     fn offload_dialog(&mut self, ctx: &egui::Context) {
+        // Sauvegardes en tâche de fond (#735) : à leur fin, le bilan dans la barre d'état,
+        // et la carte vidée est éjectée si c'était demandé.
+        let mut ended = Vec::new();
+        self.backups.retain_mut(|job| match job.tick() {
+            Some(end) => {
+                ended.push(end);
+                false
+            }
+            None => true,
+        });
+        for end in ended {
+            self.notice = Some((end.summary, end.failed));
+            if let Some(volume) = end.eject {
+                self.start_eject(ctx, volume);
+            }
+        }
         // Plus de copie, et plus rien à calculer : les schedulers des séances s'arrêtent.
         if self.offload.is_none() {
             self.session_previews
@@ -12455,6 +12474,10 @@ impl TriApp {
         } else {
             dialog.show(ctx)
         };
+        // Copies finies : la sauvegarde continue ici, la boîte est libre.
+        if let Some(job) = dialog.take_backup() {
+            self.backups.push(job);
+        }
         if matches!(request, Some(OffloadRequest::Finished { .. }))
             && let Some(session) = dialog.destination()
         {
@@ -25554,6 +25577,16 @@ impl TriApp {
                 cancel: None,
             });
         }
+        for (i, job) in self.backups.iter().enumerate() {
+            let (text, fraction) = job.status();
+            tasks.push(Task {
+                text,
+                fraction,
+                tip: None,
+                click: None,
+                cancel: Some((t!("status-stop-backup"), StatusClick::CancelBackup(i))),
+            });
+        }
         tasks
     }
 
@@ -33927,6 +33960,11 @@ impl eframe::App for TriApp {
                     task.cancel();
                 }
             }
+            Some(StatusClick::CancelBackup(i)) => {
+                if let Some(job) = self.backups.get(i) {
+                    job.cancel();
+                }
+            }
             Some(StatusClick::Action(action)) => self.perform(&ctx, action),
             Some(StatusClick::RevealOffload) => {
                 if let Some(dialog) = &mut self.offload {
@@ -34753,6 +34791,8 @@ enum StatusClick {
     CancelRootsWalk,
     /// Progression d'une copie en arrière-plan : réafficher sa boîte.
     RevealTransfer,
+    /// Arrêter une sauvegarde de déchargement (#735), par son rang.
+    CancelBackup(usize),
     /// Ouvrir la séance déchargée en arrière-plan.
     OpenOffloaded,
     /// Ne plus la proposer.
@@ -54577,6 +54617,7 @@ mod tests {
         settings.destination = imports.to_string_lossy().into_owned();
         settings.backup = true;
         settings.backup_destination = nas.to_string_lossy().into_owned();
+        settings.delete_after = true;
         settings.previews = false;
         settings.open_after = false;
         settings.eject_after = false;
@@ -54621,13 +54662,32 @@ mod tests {
                 .map(|e| e.path())
                 .collect()
         };
+        // Les copies faites, le bilan est là ; la sauvegarde finit en tâche de fond
+        // (retour du 21/12/2026), suivie par l'application, et la carte n'est vidée
+        // qu'après elle.
+        h.get_by_label_contains(&t!("offload-backup-then-delete"));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while h.state().notice.is_none() {
+            assert!(Instant::now() < deadline, "jamais sauvegardé");
+            h.run_steps(1);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(h.state().backups.is_empty());
+        let (summary, failed) = h.state().notice.clone().unwrap();
+        assert!(!failed, "{summary}");
+        assert!(summary.contains("2 fichiers"), "{summary}");
+        assert!(summary.contains("carte vidée"), "{summary}");
+        assert!(
+            !shots.join("A.JPG").exists(),
+            "carte vidée après la sauvegarde"
+        );
         let (session, saved) = (folders(&imports), folders(&nas));
         assert_eq!((session.len(), saved.len()), (1, 1));
         assert_eq!(session[0].file_name(), saved[0].file_name(), "même dossier");
         for name in ["A.JPG", "B.JPG"] {
             assert_eq!(
                 std::fs::read(saved[0].join(name)).unwrap(),
-                std::fs::read(shots.join(name)).unwrap()
+                std::fs::read(session[0].join(name)).unwrap()
             );
         }
         // Le bilan le dit, et la racine est retenue pour la prochaine fois.

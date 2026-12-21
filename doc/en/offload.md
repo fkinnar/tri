@@ -272,10 +272,24 @@ verifies each file, it can write a second copy straight into a mount.
   only the session folder. The dialog says so as soon as the box is ticked (read again
   when the field changes and when the pointer comes over the button), and the button
   refuses. The backup cannot be the destination folder.
-- **File by file**: `run(…, backup, …)` backs up each file right after its copy, from it
-  (the card is read once; the copy has just been verified), with the same BLAKE3 check
-  and the same "destination full" question. An interruption leaves both sides at the same
-  point. The progress counts both writes (`Progress::backup`: "Backup, copying…").
+- **In the background** (feedback of 2026-12-21: to a NAS, the backup slowed the offload
+  down and the dialog said "Nothing has moved…" during its writes): `Backup::start`
+  starts a thread that backs up each file from its copy (the card is read once; the copy
+  has just been verified), with the same BLAKE3 check, while
+  `run(…, Some((&backup, folder)), …)` copies the next one. `run` returns as soon as the
+  copies are made: the session is usable. `Backup::finish` waits for the end of the queue
+  and returns its outcome (`Saved`), to pour into that of the copies
+  (`Report::absorb_backup`); until then, nothing counts as backed up. The progress of the
+  backup is separate (`Progress::backup`). When the backup runs out of space, it stops
+  without asking (error in the outcome).
+- **In the interface**: the summary shows and the session opens as soon as the copies are
+  done; the backup moves to the application (`BackupJob`, `OffloadDialog::take_backup`),
+  with its bar among the background tasks ("×": stop it) and its outcome in the status
+  bar. The dialog is free for the next card. **Emptying the card waits for the backup**,
+  and so does its ejection in that case; with no deletion asked for, the card is ejected
+  as soon as the copies are made (the backup does not read it). Quitting `tri` stops the
+  backup: offloading the card again completes it.
+- **On the command line**: the backup is waited for before the summary.
 - **Catching up**: a file already in the destination (identical) is backed up anyway;
   offloading the card again completes a missed backup. Not those only the global history
   knows (they are not copied here).

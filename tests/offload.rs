@@ -2,7 +2,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
 use tri::offload::{self, History, OffloadSettings};
@@ -586,29 +587,37 @@ fn destination_names_are_checked() {
     );
 }
 
-/// Déchargement de `plan` dans `dst`, sauvegardé dans `backup`.
+/// Déchargement de `plan` dans `dst`, sauvegardé dans `backup` : la sauvegarde attendue,
+/// puis versée au bilan.
 fn run_with_backup(
     plan: &offload::Plan,
     dst: &Path,
     backup: Option<&Path>,
     history: &mut History,
 ) -> offload::Report {
-    offload::run(
+    let cancel = Arc::new(AtomicBool::new(false));
+    let saver = backup.map(|_| offload::Backup::start(0, 0, true, cancel.clone(), |_| {}));
+    let mut report = offload::run(
         plan,
         dst,
-        backup,
+        saver.as_ref().zip(backup),
         &settings(),
         history,
-        &AtomicBool::new(false),
+        &cancel,
         |_| {},
         |_, _| {},
         |_| false,
-    )
+    );
+    if let Some(saver) = saver {
+        report.absorb_backup(saver.finish());
+    }
+    report
 }
 
 #[test]
-fn a_backup_gets_every_file_right_after_its_copy() {
-    // #735 : la sauvegarde reçoit les mêmes fichiers, sous les mêmes noms, vérifiés.
+fn a_backup_gets_every_file_behind_its_copy() {
+    // #735 : la sauvegarde reçoit les mêmes fichiers, sous les mêmes noms, vérifiés ; en
+    // tâche de fond (retour du 21/12/2026), sans rien compter dans l'avancement des copies.
     let tmp = tempfile::tempdir().unwrap();
     let (src, dst) = (tmp.path().join("carte"), tmp.path().join("photos/séance"));
     let nas = tmp.path().join("nas");
@@ -618,22 +627,40 @@ fn a_backup_gets_every_file_right_after_its_copy() {
     let plan = offload::plan(&src, &history).unwrap();
     let backup = offload::backup_destination(&nas, "séance").unwrap();
     assert_eq!(backup, nas.join("séance"));
+    let cancel = Arc::new(AtomicBool::new(false));
+    let saving = Arc::new(Mutex::new(offload::Progress::default()));
+    let seen = saving.clone();
+    let saver = offload::Backup::start(3, 22, true, cancel.clone(), move |p| {
+        assert!(p.backup);
+        *seen.lock().unwrap() = p.clone();
+    });
     let mut last = offload::Progress::default();
-    let mut during_backup = 0;
-    let report = offload::run(
+    let mut report = offload::run(
         &plan,
         &dst,
-        Some(&backup),
+        Some((&saver, &backup)),
         &settings(),
         &mut history,
-        &AtomicBool::new(false),
+        &cancel,
         |p| {
-            during_backup += usize::from(p.backup);
+            assert!(!p.backup);
             last = p.clone();
         },
         |_, _| {},
         |_| false,
     );
+    // Les copies sont faites ; rien n'est tenu pour sauvegardé avant le bilan de la
+    // sauvegarde, donc rien ne peut être supprimé de la carte.
+    assert_eq!(report.copied.len(), 3);
+    assert!(report.backed_up.is_empty());
+    assert_eq!(offload::delete_sources(&report).len(), 3);
+    assert!(src.join("DCIM/100_FUJI/DSCF0001.RAF").exists());
+    assert_eq!(last.bytes_total, 5 + 5 + 12);
+    assert_eq!(last.bytes_done, last.bytes_total);
+    report.absorb_backup(saver.finish());
+    let saving = saving.lock().unwrap().clone();
+    assert_eq!((saving.files_done, saving.files_total), (3, 3));
+    assert_eq!((saving.bytes_done, saving.bytes_total), (22, 22));
     assert!(report.errors.is_empty(), "{:?}", report.errors);
     assert_eq!(report.backup.as_deref(), Some(backup.as_path()));
     assert_eq!(report.copied.len(), 3);
@@ -648,10 +675,6 @@ fn a_backup_gets_every_file_right_after_its_copy() {
             fs::metadata(saved).unwrap().modified().unwrap()
         );
     }
-    // L'avancement compte les deux écritures, et dit quand la sauvegarde se fait.
-    assert!(during_backup > 0);
-    assert_eq!(last.bytes_total, 2 * (5 + 5 + 12));
-    assert_eq!(last.bytes_done, last.bytes_total);
     // Tout est supprimable de la carte : copie et sauvegarde vérifiées.
     assert!(offload::delete_sources(&report).is_empty());
     assert!(!src.join("DCIM/100_FUJI/DSCF0001.RAF").exists());
@@ -728,10 +751,11 @@ fn a_jpeg_left_on_the_card_goes_only_if_its_raw_is_backed_up() {
     };
     let mut history = History::in_memory();
     let plan = offload::plan(&src, &history).unwrap();
-    let report = offload::run(
+    let saver = offload::Backup::start(1, 5, true, Default::default(), |_| {});
+    let mut report = offload::run(
         &plan,
         &dst,
-        Some(&backup),
+        Some((&saver, &backup)),
         &raw_only,
         &mut history,
         &AtomicBool::new(false),
@@ -739,6 +763,7 @@ fn a_jpeg_left_on_the_card_goes_only_if_its_raw_is_backed_up() {
         |_, _| {},
         |_| false,
     );
+    report.absorb_backup(saver.finish());
     assert_eq!(report.left.len(), 1);
     assert!(offload::delete_left(&report).is_empty());
     assert!(
@@ -760,4 +785,53 @@ fn the_backup_choice_of_the_last_offload_wins_over_the_setting() {
     settings.backup = false;
     offload::remember_backup_on(dir.path(), true).unwrap();
     assert!(offload::backup_on(&settings, Some(dir.path())));
+}
+
+#[test]
+fn an_interrupted_backup_says_so_and_frees_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (src, dst) = (tmp.path().join("carte"), tmp.path().join("photos/séance"));
+    let backup = tmp.path().join("nas/séance");
+    card(&src);
+    let mut history = History::in_memory();
+    let plan = offload::plan(&src, &history).unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let saver = offload::Backup::start(3, 22, true, cancel.clone(), |_| {});
+    let mut report = offload::run(
+        &plan,
+        &dst,
+        Some((&saver, &backup)),
+        &settings(),
+        &mut history,
+        &AtomicBool::new(false),
+        |_| {},
+        |_, _| {},
+        |_| false,
+    );
+    let mut rest = report.clone();
+    report.absorb_backup(saver.finish());
+    assert!(!report.cancelled);
+    assert_eq!(report.backed_up.len(), 3);
+    // Interrompue avant d'avoir commencé : dit au bilan, rien de sauvegardé.
+    cancel.store(true, Ordering::Relaxed);
+    let saver = offload::Backup::start(3, 22, true, cancel, |_| {});
+    let again = offload::run(
+        &plan,
+        &dst,
+        Some((&saver, &tmp.path().join("nas/autre"))),
+        &settings(),
+        &mut history,
+        &AtomicBool::new(false),
+        |_| {},
+        |_, _| {},
+        |_| false,
+    );
+    assert_eq!(again.already_there.len(), 3);
+    rest.absorb_backup(saver.finish());
+    assert!(rest.cancelled);
+    assert!(rest.backed_up.is_empty());
+    assert_eq!(
+        fs::read_dir(tmp.path().join("nas/autre")).unwrap().count(),
+        0
+    );
 }

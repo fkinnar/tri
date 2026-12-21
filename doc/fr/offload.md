@@ -287,11 +287,24 @@ directement dans un montage.
   *dans* le partage qui manque), seulement le dossier de la séance. La boîte le dit dès
   que la case est cochée (relu quand le champ change et en venant sur le bouton), et le
   bouton le refuse. La sauvegarde ne peut pas être le dossier de destination.
-- **Fichier par fichier** : `run(…, backup, …)` sauvegarde chaque fichier juste après sa
-  copie, à partir d'elle (la carte n'est lue qu'une fois ; la copie vient d'être
-  vérifiée), avec la même vérification BLAKE3 et la même question « destination pleine ».
-  Une interruption laisse les deux côtés au même point. L'avancement compte les deux
-  écritures (`Progress::backup` : « Sauvegarde, copie… »).
+- **En tâche de fond** (retour du 21/12/2026 : vers un NAS, la sauvegarde ralentissait
+  le déchargement et la boîte disait « Rien n'a bougé… » pendant ses écritures) :
+  `Backup::start` lance un fil qui sauvegarde chaque fichier à partir de sa copie (la
+  carte n'est lue qu'une fois ; la copie vient d'être vérifiée), avec la même
+  vérification BLAKE3, pendant que `run(…, Some((&sauvegarde, dossier)), …)` copie le
+  suivant. `run` rend la main dès que les copies sont faites : la séance est utilisable.
+  `Backup::finish` attend la fin de la file et rend son bilan (`Saved`), à verser dans
+  celui des copies (`Report::absorb_backup`) ; d'ici là, rien n'est tenu pour sauvegardé.
+  L'avancement de la sauvegarde est à part (`Progress::backup`). Faute de place dans la
+  sauvegarde, elle s'arrête sans question (erreur au bilan).
+- **Dans l'interface** : le bilan s'affiche et la séance s'ouvre dès la fin des copies ;
+  la sauvegarde passe à l'application (`BackupJob`, `OffloadDialog::take_backup`), avec
+  sa barre parmi les tâches de fond (« × » : l'arrêter) et son bilan dans la barre d'état.
+  La boîte est libre pour la carte suivante. **Vider la carte attend la sauvegarde**, et
+  son éjection aussi dans ce cas ; sans suppression demandée, la carte est éjectée dès
+  les copies faites (la sauvegarde ne la lit pas). Quitter `tri` arrête la sauvegarde :
+  redécharger la carte la complète.
+- **En ligne de commande** : la sauvegarde est attendue avant le bilan.
 - **Rattrapage** : un fichier déjà dans la destination (à l'identique) est sauvegardé
   quand même ; redécharger la carte complète une sauvegarde manquée. Pas ceux que seul
   l'historique global connaît (ils ne sont pas copiés ici).

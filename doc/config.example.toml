@@ -645,8 +645,8 @@ split_pause_minutes = 120
 max_sessions = 30
 # Copier aussi une sauvegarde de chaque fichier déchargé.
 #
-# Dans `backup_destination`, juste après la copie de chaque fichier et vérifiée comme
-# elle. Case « Sauvegarde » de la boîte de déchargement, `--backup <racine>` en ligne de
+# Dans `backup_destination`, en tâche de fond derrière les copies, vérifiée comme
+# elles. Case « Sauvegarde » de la boîte de déchargement, `--backup <racine>` en ligne de
 # commande ; la boîte retient ensuite la case du dernier déchargement. Rien n'est
 # supprimé de la carte sans sa sauvegarde.
 backup = false

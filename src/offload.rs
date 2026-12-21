@@ -13,6 +13,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
@@ -926,6 +927,14 @@ impl Report {
 
     /// Vrai si l'original `source` peut manquer de sauvegarde : aucune n'était demandée,
     /// ou la sienne est faite.
+    /// Verse au bilan celui de la sauvegarde ([`Backup::finish`]) : ce qui est sauvegardé,
+    /// ses erreurs, son interruption. Sans cela, rien n'est tenu pour sauvegardé.
+    pub fn absorb_backup(&mut self, saved: Saved) {
+        self.backed_up.extend(saved.backed_up);
+        self.errors.extend(saved.errors);
+        self.cancelled |= saved.cancelled;
+    }
+
     fn backup_safe(&self, source: &Path) -> bool {
         self.backup.is_none() || self.backup_of(source).is_some()
     }
@@ -1034,17 +1043,20 @@ fn free_space_of(path: &Path) -> io::Result<u64> {
 /// l'utilisateur) ; `true` réessaie le même fichier (de la place a été faite), `false`
 /// arrête là ([`Report::out_of_space`]).
 ///
-/// `backup` (#735) : dossier où sauvegarder aussi chaque fichier, juste après sa copie
-/// (et à partir d'elle : la carte n'est lue qu'une fois), vérifié de la même façon ; les
-/// deux côtés avancent ensemble, une interruption les laisse au même point. Un fichier
-/// déjà dans la destination y est sauvegardé aussi (une sauvegarde manquée se rattrape en
+/// `backup` (#735) : la sauvegarde ([`Backup`]) et le dossier où elle écrit aussi chaque
+/// fichier, à partir de sa copie (la carte n'est lue qu'une fois), vérifié de la même
+/// façon. Elle se fait **en tâche de fond** (retour du 21/12/2026 : un NAS lent ne doit
+/// pas ralentir le déchargement) : `run` rend la main dès que les copies sont faites,
+/// [`Backup::finish`] attend la fin des sauvegardes, à verser au bilan
+/// ([`Report::absorb_backup`]) avant toute suppression de la carte. Un fichier déjà dans
+/// la destination y est sauvegardé aussi (une sauvegarde manquée se rattrape en
 /// redéchargeant la carte) ; pas ceux que seul l'historique global connaît. La racine des
 /// sauvegardes doit exister ([`backup_destination`]).
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     plan: &Plan,
     destination: &Path,
-    backup: Option<&Path>,
+    backup: Option<(&Backup, &Path)>,
     settings: &OffloadSettings,
     history: &mut History,
     cancel: &AtomicBool,
@@ -1056,18 +1068,16 @@ pub fn run(
     let mut report = Report {
         destination: destination.to_path_buf(),
         verified: settings.verify,
-        backup: backup.map(Path::to_path_buf),
+        backup: backup.map(|(_, dir)| dir.to_path_buf()),
         ..Report::default()
     };
     // Les images laissées sur la carte (`raw_only`) ne comptent pas dans l'avancement.
     let (todo, left): (Vec<&Item>, Vec<&Item>) =
         plan.items.iter().partition(|i| selected(i, settings));
     report.left = left.into_iter().map(|i| i.source.clone()).collect();
-    // Avec une sauvegarde, chaque fichier est écrit deux fois.
-    let weight = if backup.is_some() { 2 } else { 1 };
     let mut p = Progress {
         files_total: todo.len(),
-        bytes_total: todo.iter().map(|i| i.size).sum::<u64>() * weight,
+        bytes_total: todo.iter().map(|i| i.size).sum::<u64>(),
         ..Progress::default()
     };
     // Octets des fichiers déjà traités : la barre repart de là après chaque fichier,
@@ -1080,7 +1090,7 @@ pub fn run(
         report.elapsed = start.elapsed();
         return report;
     }
-    if let Some(dir) = backup {
+    if let Some((_, dir)) = backup {
         let made = if dir == destination {
             Err(io::Error::other(crate::t!("offload-backup-same")))
         } else {
@@ -1153,56 +1163,132 @@ pub fn run(
                     None
                 }
             };
-            // Sa sauvegarde, à partir de la copie (vérifiée) : la carte n'est pas relue.
-            if let (Some(dir), Some(copy)) = (backup, copy) {
-                p.backup = true;
-                p.phase = Phase::Writing;
-                p.bytes_done = processed + item.size;
-                progress(&p);
-                let twin = Item {
-                    source: copy,
-                    ..(*item).clone()
-                };
-                let saved = copy_or_ask(
-                    &twin,
-                    dir,
-                    settings.verify,
-                    cancel,
-                    &mut p,
-                    &mut progress,
-                    &mut full,
-                    processed + item.size,
-                    done,
-                    rest,
-                );
-                p.backup = false;
-                match saved {
-                    None => {
-                        report.out_of_space = true;
-                        break;
-                    }
-                    Some(Ok(Outcome::Copied(saved) | Outcome::AlreadyThere(saved))) => {
-                        report.backed_up.push((item.source.clone(), saved));
-                    }
-                    Some(Err(_)) if cancel.load(Ordering::Relaxed) => {
-                        report.cancelled = true;
-                        break;
-                    }
-                    Some(Err(e)) => report.errors.push((
-                        item.source.clone(),
-                        crate::t!("offload-backup-failed", error = e.to_string()),
-                    )),
-                }
+            // Sa sauvegarde, à partir de la copie (vérifiée) : la carte n'est pas relue,
+            // et la copie suivante n'attend pas.
+            if let (Some((worker, dir)), Some(copy)) = (backup, copy) {
+                worker.queue(item, &copy, dir);
             }
         }
         p.files_done += 1;
-        processed += item.size * weight;
+        processed += item.size;
         p.bytes_done = processed;
     }
     p.current = None;
     progress(&p);
     report.elapsed = start.elapsed();
     report
+}
+
+/// Une sauvegarde à faire : le fichier de la carte, sa copie, le dossier de sauvegarde.
+struct Job {
+    item: Item,
+    copy: PathBuf,
+    dir: PathBuf,
+}
+
+/// Bilan d'une sauvegarde ([`Backup::finish`]).
+#[derive(Debug, Default)]
+pub struct Saved {
+    /// (fichier de la carte, sa sauvegarde), vérifiée comme la copie.
+    pub backed_up: Vec<(PathBuf, PathBuf)>,
+    /// (fichier de la carte, erreur) : sauvegardes manquées.
+    pub errors: Vec<(PathBuf, String)>,
+    /// Interrompue avant la fin.
+    pub cancelled: bool,
+}
+
+/// Sauvegarde en tâche de fond d'un déchargement (#735) : un fil qui copie dans le
+/// dossier de sauvegarde chaque fichier que [`run`] vient de copier, pendant que `run`
+/// passe au suivant. Sert à plusieurs `run` de suite (carte de plusieurs séances).
+pub struct Backup {
+    jobs: mpsc::Sender<Job>,
+    worker: std::thread::JoinHandle<Saved>,
+}
+
+impl Backup {
+    /// Lance le fil. `files` et `bytes` : ce qui est attendu (l'avancement en part) ;
+    /// `progress` est appelé depuis le fil, avec [`Progress::backup`] vrai. `cancel`
+    /// arrête la sauvegarde au fichier en cours (rien de partiel ne reste). Faute de
+    /// place, elle s'arrête là, sans question : l'erreur est au bilan.
+    pub fn start(
+        files: usize,
+        bytes: u64,
+        verify: bool,
+        cancel: Arc<AtomicBool>,
+        mut progress: impl FnMut(&Progress) + Send + 'static,
+    ) -> Backup {
+        let (jobs, queue) = mpsc::channel::<Job>();
+        let worker = std::thread::spawn(move || {
+            let mut saved = Saved::default();
+            let mut p = Progress {
+                files_total: files,
+                bytes_total: bytes,
+                backup: true,
+                ..Progress::default()
+            };
+            let mut processed = 0;
+            for job in queue {
+                if cancel.load(Ordering::Relaxed) {
+                    saved.cancelled = true;
+                    break;
+                }
+                p.current = Some(job.copy.clone());
+                p.phase = Phase::Writing;
+                progress(&p);
+                let twin = Item {
+                    source: job.copy,
+                    ..job.item.clone()
+                };
+                let source = job.item.source;
+                match copy_one(&twin, &job.dir, verify, &cancel, &mut p, &mut progress) {
+                    Ok(Outcome::Copied(to) | Outcome::AlreadyThere(to)) => {
+                        saved.backed_up.push((source, to));
+                    }
+                    Err(_) if cancel.load(Ordering::Relaxed) => {
+                        saved.cancelled = true;
+                        break;
+                    }
+                    Err(e) => {
+                        let full = is_out_of_space(&e);
+                        saved.errors.push((
+                            source,
+                            crate::t!("offload-backup-failed", error = e.to_string()),
+                        ));
+                        if full {
+                            break;
+                        }
+                    }
+                }
+                p.files_done += 1;
+                processed += job.item.size;
+                p.bytes_done = processed;
+            }
+            p.current = None;
+            p.bytes_done = processed;
+            progress(&p);
+            saved
+        });
+        Backup { jobs, worker }
+    }
+
+    /// Ajoute la sauvegarde de `item`, à partir de sa copie `copy`, dans `dir`.
+    fn queue(&self, item: &Item, copy: &Path, dir: &Path) {
+        // Fil arrêté (interruption, plus de place) : rien à faire de plus.
+        let _ = self.jobs.send(Job {
+            item: item.clone(),
+            copy: copy.to_path_buf(),
+            dir: dir.to_path_buf(),
+        });
+    }
+
+    /// Attend la fin des sauvegardes en file, et rend leur bilan.
+    pub fn finish(self) -> Saved {
+        drop(self.jobs);
+        self.worker.join().unwrap_or_else(|_| Saved {
+            cancelled: true,
+            ..Saved::default()
+        })
+    }
 }
 
 enum Outcome {

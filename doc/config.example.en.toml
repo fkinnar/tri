@@ -639,7 +639,7 @@ split_pause_minutes = 120
 max_sessions = 30
 # Also copy a backup of every offloaded file.
 #
-# Into `backup_destination`, right after the copy of each file and verified like it.
+# Into `backup_destination`, in the background behind the copies, verified like them.
 # "Backup" checkbox of the offload dialog, `--backup <root>` on the command line.
 # The dialog then remembers the box of the last offload. Nothing is deleted from the
 # card without its backup.

@@ -1056,7 +1056,32 @@ fn offload(settings: &EngineSettings, args: &Args, card: &std::path::Path) -> An
         }
         return Ok(());
     }
-    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // La sauvegarde se fait en tâche de fond, derrière les copies ; son avancement ne
+    // s'affiche qu'une fois les copies finies (une seule ligne à la fois).
+    let waiting = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let saver = backup.as_ref().map(|_| {
+        let shown = waiting.clone();
+        offload::Backup::start(
+            plan.to_copy(s).count(),
+            plan.bytes(s),
+            s.verify,
+            cancel.clone(),
+            move |p| {
+                if shown.load(std::sync::atomic::Ordering::Relaxed) {
+                    print!(
+                        "\r  {}",
+                        t!(
+                            "cli-offload-backup-progress",
+                            done = p.files_done,
+                            total = p.files_total
+                        )
+                    );
+                    let _ = std::io::stdout().flush();
+                }
+            },
+        )
+    });
     // Aperçus pendant la copie (issue n° 40) : chaque photo copiée rejoint le calcul.
     let work = match args.previews {
         true => Some(start_previews(settings, &dest)?),
@@ -1066,10 +1091,10 @@ fn offload(settings: &EngineSettings, args: &Args, card: &std::path::Path) -> An
         work.scheduler.set_folder(Vec::new());
     }
     let mut copies = Vec::new();
-    let report = offload::run(
+    let mut report = offload::run(
         &plan,
         &dest,
-        backup.as_deref(),
+        saver.as_ref().zip(backup.as_deref()),
         s,
         &mut history,
         &cancel,
@@ -1116,6 +1141,13 @@ fn offload(settings: &EngineSettings, args: &Args, card: &std::path::Path) -> An
         },
     );
     println!();
+    // Les sauvegardes encore en file : attendues ici, avant le bilan et toute
+    // suppression de la carte.
+    if let Some(saver) = saver {
+        waiting.store(true, std::sync::atomic::Ordering::Relaxed);
+        report.absorb_backup(saver.finish());
+        println!();
+    }
     for (file, error) in &report.errors {
         eprintln!("{}\t{} : {error}", t!("cli-error"), file.display());
     }

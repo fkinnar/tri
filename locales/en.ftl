@@ -258,6 +258,7 @@ cli-nothing-to-copy = nothing to copy
 cli-destination = destination: { $path }
 cli-offload-backup = backup: { $path }
 cli-offload-backed-up = backed up: { $n }
+cli-offload-backup-progress = Backup: { $done } / { $total } files
 cli-already-there = { $n } images already in the destination (skipped if identical)
 cli-to-copy = to copy
 cli-offload-session = session { $day }: { $n } images

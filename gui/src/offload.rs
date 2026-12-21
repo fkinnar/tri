@@ -82,6 +82,121 @@ pub enum Request {
     Eject(PathBuf),
 }
 
+/// Ce que dit le fil de la sauvegarde (#735).
+enum Saving {
+    Progress(Progress),
+    Done(offload::Saved),
+}
+
+/// Sauvegarde d'un déchargement, en tâche de fond (#735, retour du 21/12/2026) : les
+/// copies sont faites, la séance est utilisable, la sauvegarde finit derrière. Tenue par
+/// l'application (la boîte est libre pour la carte suivante) ; à la fin, ce qui attendait
+/// la sauvegarde s'enchaîne : vider la carte, puis l'éjecter.
+pub struct BackupJob {
+    /// La carte.
+    source: PathBuf,
+    rx: Receiver<Saving>,
+    progress: Progress,
+    cancel: Arc<AtomicBool>,
+    /// Bilan des copies (posé quand elles sont finies), complété par celui de la
+    /// sauvegarde.
+    report: Option<Report>,
+    settings: OffloadSettings,
+    /// À faire une fois tout sauvegardé : supprimer de la carte, puis l'éjecter.
+    delete: bool,
+    eject: bool,
+}
+
+/// Fin d'une sauvegarde en tâche de fond ([`BackupJob::tick`]).
+pub struct BackupEnd {
+    /// Bilan en une ligne, pour la barre d'état.
+    pub summary: String,
+    /// Une erreur, une interruption : à montrer comme telle.
+    pub failed: bool,
+    /// Carte à éjecter (vidée, comme demandé).
+    pub eject: Option<PathBuf>,
+}
+
+impl BackupJob {
+    /// Avancement, pour la barre d'état : (texte, fraction).
+    pub fn status(&self) -> (String, f32) {
+        let p = &self.progress;
+        let fraction = if p.bytes_total > 0 {
+            p.bytes_done as f32 / p.bytes_total as f32
+        } else {
+            0.0
+        };
+        (
+            t!(
+                "offload-backup-status",
+                name = file_name(&self.source),
+                done = p.files_done,
+                total = p.files_total
+            ),
+            fraction,
+        )
+    }
+
+    /// Arrête la sauvegarde au fichier en cours ; rien n'est alors supprimé de la carte.
+    pub fn cancel(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+
+    /// Suit la sauvegarde ; à sa fin (une seule fois), la carte est vidée si c'était
+    /// demandé et que tout est sauvegardé, et le bilan rendu.
+    pub fn tick(&mut self) -> Option<BackupEnd> {
+        let mut saved = None;
+        loop {
+            match self.rx.try_recv() {
+                Ok(Saving::Progress(p)) => self.progress = p,
+                Ok(Saving::Done(done)) => saved = Some(done),
+                Err(mpsc::TryRecvError::Empty) => break,
+                // Fil perdu sans bilan : rien n'est tenu pour sauvegardé.
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    saved.get_or_insert(offload::Saved {
+                        cancelled: true,
+                        ..Default::default()
+                    });
+                    break;
+                }
+            }
+        }
+        let saved = saved?;
+        let mut report = self.report.take()?;
+        let errors = saved.errors.len();
+        report.absorb_backup(saved);
+        let mut summary = t!(
+            "offload-backup-summary",
+            name = file_name(&self.source),
+            n = report.backed_up.len(),
+            errors = errors
+        );
+        let mut failed = errors > 0 || report.cancelled;
+        if report.cancelled {
+            summary.push_str(&t!("offload-summary-cancelled"));
+        }
+        let mut eject = None;
+        if self.delete && !report.cancelled {
+            let mut kept = offload::delete_sources(&report);
+            if self.settings.raw_only && self.settings.delete_left {
+                kept.extend(offload::delete_left(&report));
+            }
+            if kept.is_empty() {
+                summary.push_str(&t!("offload-backup-summary-deleted"));
+                eject = self.eject.then(|| self.source.clone());
+            } else {
+                failed = true;
+                summary.push_str(&t!("offload-backup-summary-kept", n = kept.len()));
+            }
+        }
+        Some(BackupEnd {
+            summary,
+            failed,
+            eject,
+        })
+    }
+}
+
 enum Message {
     Progress(Progress),
     /// Séance en cours de copie : (rang à partir de 1, nombre), carte de plusieurs séances.
@@ -417,6 +532,13 @@ pub struct OffloadDialog {
     /// Dossier des données (historique, racine mémorisée).
     data: Option<PathBuf>,
     stage: Stage,
+    /// Sauvegarde du déchargement en cours (#735) ; les copies finies, elle passe à
+    /// l'application ([`OffloadDialog::take_backup`]).
+    saving: Option<BackupJob>,
+    saving_ready: bool,
+    /// Bilan : une sauvegarde continue en tâche de fond ; vrai si la carte sera vidée à
+    /// sa fin.
+    saving_note: Option<bool>,
     /// En arrière-plan : la copie continue, la boîte n'est pas affichée.
     hidden: bool,
     /// « Décharger ici » : racine choisie dans le panneau des dossiers (proposée à la place
@@ -469,6 +591,9 @@ impl OffloadDialog {
             settings,
             data,
             stage: Stage::Planning(rx),
+            saving: None,
+            saving_ready: false,
+            saving_note: None,
             hidden: false,
             root_here: None,
             sources: Vec::new(),
@@ -565,6 +690,14 @@ impl OffloadDialog {
     pub(crate) fn set_backup_root(&mut self, root: &str) {
         if let Stage::Ready { backup_root, .. } = &mut self.stage {
             *backup_root = root.to_string();
+        }
+    }
+
+    /// La sauvegarde à suivre en tâche de fond, une fois les copies finies.
+    pub fn take_backup(&mut self) -> Option<BackupJob> {
+        match std::mem::take(&mut self.saving_ready) {
+            true => self.saving.take(),
+            false => None,
         }
     }
 
@@ -666,7 +799,21 @@ impl OffloadDialog {
         *finished = true;
         let settings = &self.settings;
         let complete = !report.cancelled && !report.out_of_space;
-        if complete && settings.delete_after && !report.copied.is_empty() {
+        let delete = complete && settings.delete_after && !report.copied.is_empty();
+        // Avec une sauvegarde (#735), elle finit en tâche de fond : vider la carte (et
+        // l'éjecter ensuite) l'attend ; le reste se fait tout de suite.
+        let later = match self.saving.as_mut().filter(|_| report.backup.is_some()) {
+            Some(job) => {
+                job.report = Some(report.clone());
+                job.delete = delete;
+                job.eject = delete && settings.eject_after;
+                self.saving_ready = true;
+                self.saving_note = Some(delete);
+                true
+            }
+            None => false,
+        };
+        if delete && !later {
             let mut failed = offload::delete_sources(report);
             if settings.raw_only && settings.delete_left {
                 failed.extend(offload::delete_left(report));
@@ -681,7 +828,8 @@ impl OffloadDialog {
         } else {
             (None, session)
         };
-        let eject = (complete && settings.eject_after).then(|| self.source.clone());
+        let eject =
+            (complete && settings.eject_after && !(later && delete)).then(|| self.source.clone());
         *opened = open.is_some();
         *ejected = eject.is_some();
         let mut summary = t!(
@@ -923,6 +1071,35 @@ impl OffloadDialog {
         // (le dossier existe, ses données de tri à leur place).
         let decision = self.pairs_decision();
         let data = self.data.clone();
+        // La sauvegarde (#735) : son fil, derrière les copies, suivi à part.
+        let saver = backups.iter().any(Option::is_some).then(|| {
+            let (saving, saved) = mpsc::channel();
+            let (files, bytes) = runs.iter().fold((0, 0), |(n, b), (plan, _)| {
+                (
+                    n + plan.to_copy(&settings).count(),
+                    b + plan.bytes(&settings),
+                )
+            });
+            let (progress, ctx) = (saving.clone(), ctx.clone());
+            let saver =
+                offload::Backup::start(files, bytes, settings.verify, cancel.clone(), move |p| {
+                    let _ = progress.send(Saving::Progress(p.clone()));
+                    ctx.request_repaint();
+                });
+            self.saving = Some(BackupJob {
+                source: self.source.clone(),
+                rx: saved,
+                progress: Progress::default(),
+                cancel: cancel.clone(),
+                report: None,
+                settings: settings.clone(),
+                delete: false,
+                eject: false,
+            });
+            (saver, saving)
+        });
+        self.saving_ready = false;
+        self.saving_note = None;
         std::thread::spawn(move || {
             let mut all: Option<Report> = None;
             let count = runs.len();
@@ -950,7 +1127,10 @@ impl OffloadDialog {
                 let report = offload::run(
                     &plan,
                     &destination,
-                    backup.as_deref(),
+                    saver
+                        .as_ref()
+                        .map(|(saver, _)| saver)
+                        .zip(backup.as_deref()),
                     &settings,
                     &mut history,
                     &stop,
@@ -1008,6 +1188,11 @@ impl OffloadDialog {
             }
             let _ = tx.send(Message::Done(all.unwrap_or_default()));
             repaint.request_repaint();
+            // Les copies sont faites : la sauvegarde finit sa file.
+            if let Some((saver, saving)) = saver {
+                let _ = saving.send(Saving::Done(saver.finish()));
+                repaint.request_repaint();
+            }
         });
         self.stage = Stage::Running {
             rx,
@@ -1165,6 +1350,7 @@ impl OffloadDialog {
         let mut start = false;
         let mut background = false;
         let mut new_source = None;
+        let saving_note = self.saving_note;
         let source = self.source.clone();
         let name = source.file_name().map_or_else(
             || source.display().to_string(),
@@ -1754,11 +1940,7 @@ impl OffloadDialog {
                             .unwrap_or_default();
                         ui.weak(t!(
                             "offload-activity",
-                            phase = if progress.backup {
-                                t!("offload-phase-backup", phase = phase_name(progress.phase))
-                            } else {
-                                phase_name(progress.phase)
-                            },
+                            phase = phase_name(progress.phase),
                             file = file,
                             rate = format!("{rate:.1}")
                         ));
@@ -1810,12 +1992,14 @@ impl OffloadDialog {
                             "offload-destination",
                             path = report.destination.display().to_string()
                         ));
-                        if let Some(backup) = &report.backup {
+                        if let (Some(backup), Some(delete)) = (&report.backup, saving_note) {
                             ui.weak(t!(
-                                "offload-backed-up",
-                                n = report.backed_up.len(),
+                                "offload-backup-going",
                                 path = backup.display().to_string()
                             ));
+                            if delete {
+                                ui.weak(t!("offload-backup-then-delete"));
+                            }
                         }
                         let shown = crate::app::dialog_settings(ui.ctx()).max_errors;
                         for (file, e) in report.errors.iter().take(shown) {
