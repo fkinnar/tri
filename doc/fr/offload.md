@@ -303,8 +303,16 @@ directement dans un montage.
   sa barre parmi les tâches de fond (« × » : l'arrêter) et son bilan dans la barre d'état.
   La boîte est libre pour la carte suivante. **Vider la carte attend la sauvegarde**, et
   son éjection aussi dans ce cas ; sans suppression demandée, la carte est éjectée dès
-  les copies faites (la sauvegarde ne la lit pas). Quitter `tri` arrête la sauvegarde :
-  redécharger la carte la complète.
+  les copies faites (la sauvegarde ne la lit pas).
+- **Reprise** (retour du 21/12/2026 : une sauvegarde de plusieurs heures en Wi-Fi) : ce
+  qui reste à sauvegarder est tenu dans un journal du dossier de données (`Pending`,
+  `offload-backup-pending.tsv` : `+` demandé, `-` fait). Quitter `tri`, arrêter la
+  sauvegarde ou une erreur laissent le reste en attente ; au lancement suivant de
+  l'interface, `resume` (`BackupJob::resume`) le reprend **à partir des copies locales**,
+  sans la carte, avec sa barre et son bilan. Une copie supprimée depuis est oubliée ; un
+  partage non monté laisse tout en attente (dit dans la barre d'état), jamais créé à sa
+  place. Une séance renommée ou déplacée avant la fin n'est pas suivie. Rien n'est
+  supprimé de la carte à une reprise.
 - **En ligne de commande** : la sauvegarde est attendue avant le bilan.
 - **Rattrapage** : un fichier déjà dans la destination (à l'identique) est sauvegardé
   quand même ; redécharger la carte complète une sauvegarde manquée. Pas ceux que seul

@@ -288,8 +288,16 @@ verifies each file, it can write a second copy straight into a mount.
   with its bar among the background tasks ("×": stop it) and its outcome in the status
   bar. The dialog is free for the next card. **Emptying the card waits for the backup**,
   and so does its ejection in that case; with no deletion asked for, the card is ejected
-  as soon as the copies are made (the backup does not read it). Quitting `tri` stops the
-  backup: offloading the card again completes it.
+  as soon as the copies are made (the backup does not read it).
+- **Resuming** (feedback of 2026-12-21: a backup of several hours over Wi-Fi): what is
+  left to back up is kept in a journal of the data folder (`Pending`,
+  `offload-backup-pending.tsv`: `+` asked, `-` done). Quitting `tri`, stopping the backup
+  or an error leave the rest waiting; at the next launch of the interface, `resume`
+  (`BackupJob::resume`) takes it up again **from the local copies**, without the card,
+  with its bar and its outcome. A copy deleted since is forgotten; a share that is not
+  mounted leaves everything waiting (said in the status bar), never created in its place.
+  A session renamed or moved before the end is not followed. Nothing is deleted from the
+  card when resuming.
 - **On the command line**: the backup is waited for before the summary.
 - **Catching up**: a file already in the destination (identical) is backed up anyway;
   offloading the card again completes a missed backup. Not those only the global history

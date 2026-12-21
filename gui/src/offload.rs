@@ -139,6 +139,55 @@ impl BackupJob {
         )
     }
 
+    /// Reprend, à partir des copies locales, les sauvegardes qu'un lancement précédent
+    /// n'a pas finies (retour du 21/12/2026) : la tâche à suivre s'il y a de quoi faire,
+    /// et le nombre de fichiers qui attendent encore leur dossier de sauvegarde (partage
+    /// non monté). La carte n'est plus concernée : rien n'y est supprimé.
+    pub fn resume(
+        data: &Path,
+        settings: &OffloadSettings,
+        ctx: &egui::Context,
+    ) -> (Option<BackupJob>, usize) {
+        let (saving, rx) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (progress, repaint) = (saving.clone(), ctx.clone());
+        let resumed = offload::resume(
+            &offload::Pending::in_data(data),
+            settings.verify,
+            cancel.clone(),
+            move |p| {
+                let _ = progress.send(Saving::Progress(p.clone()));
+                repaint.request_repaint();
+            },
+        );
+        let waiting = resumed.waiting;
+        let Some(backup) = resumed.backup else {
+            return (None, waiting);
+        };
+        let repaint = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = saving.send(Saving::Done(backup.finish()));
+            repaint.request_repaint();
+        });
+        let job = BackupJob {
+            // Nommée par son dossier de séance.
+            source: resumed.folder.unwrap_or_default(),
+            rx,
+            progress: Progress {
+                files_total: resumed.files,
+                backup: true,
+                ..Progress::default()
+            },
+            cancel,
+            report: Some(Report::default()),
+            saved: None,
+            settings: settings.clone(),
+            delete: false,
+            eject: false,
+        };
+        (Some(job), waiting)
+    }
+
     /// Arrête la sauvegarde au fichier en cours ; rien n'est alors supprimé de la carte.
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
@@ -1107,11 +1156,20 @@ impl OffloadDialog {
                 )
             });
             let (progress, ctx) = (saving.clone(), ctx.clone());
-            let saver =
-                offload::Backup::start(files, bytes, settings.verify, cancel.clone(), move |p| {
+            // Journal de ce qui reste à sauvegarder : repris au prochain lancement si on
+            // quitte avant la fin.
+            let pending = self.data.as_deref().map(offload::Pending::in_data);
+            let saver = offload::Backup::start(
+                files,
+                bytes,
+                settings.verify,
+                cancel.clone(),
+                pending,
+                move |p| {
                     let _ = progress.send(Saving::Progress(p.clone()));
                     ctx.request_repaint();
-                });
+                },
+            );
             self.saving = Some(BackupJob {
                 source: self.source.clone(),
                 rx: saved,

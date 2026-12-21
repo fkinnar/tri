@@ -1067,6 +1067,12 @@ fn offload(settings: &EngineSettings, args: &Args, card: &std::path::Path) -> An
             plan.bytes(s),
             s.verify,
             cancel.clone(),
+            // Interrompu avant la fin : l'interface reprend la sauvegarde à son prochain
+            // lancement, à partir des copies.
+            settings
+                .data_dir()
+                .as_deref()
+                .map(offload::Pending::in_data),
             move |p| {
                 if shown.load(std::sync::atomic::Ordering::Relaxed) {
                     print!(

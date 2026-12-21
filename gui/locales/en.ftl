@@ -2124,6 +2124,7 @@ offload-backup-not-found = Backup folder not found.
 offload-backup-going = Backup in the background to { $path }
 offload-backup-then-delete = The card will be emptied once the backup is done.
 offload-backup-progress = Backup · { $done } / { $total } files
+offload-backup-waiting = Backup waiting: { $n } files, backup folder not found
 offload-backup-status = backup of "{ $name }" { $done }/{ $total }
 offload-backup-summary = Backup of "{ $name }": { $n } files, { $errors } errors
 offload-backup-summary-deleted = , card emptied

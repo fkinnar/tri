@@ -596,7 +596,7 @@ fn run_with_backup(
     history: &mut History,
 ) -> offload::Report {
     let cancel = Arc::new(AtomicBool::new(false));
-    let saver = backup.map(|_| offload::Backup::start(0, 0, true, cancel.clone(), |_| {}));
+    let saver = backup.map(|_| offload::Backup::start(0, 0, true, cancel.clone(), None, |_| {}));
     let mut report = offload::run(
         plan,
         dst,
@@ -630,7 +630,7 @@ fn a_backup_gets_every_file_behind_its_copy() {
     let cancel = Arc::new(AtomicBool::new(false));
     let saving = Arc::new(Mutex::new(offload::Progress::default()));
     let seen = saving.clone();
-    let saver = offload::Backup::start(3, 22, true, cancel.clone(), move |p| {
+    let saver = offload::Backup::start(3, 22, true, cancel.clone(), None, move |p| {
         assert!(p.backup);
         *seen.lock().unwrap() = p.clone();
     });
@@ -751,7 +751,7 @@ fn a_jpeg_left_on_the_card_goes_only_if_its_raw_is_backed_up() {
     };
     let mut history = History::in_memory();
     let plan = offload::plan(&src, &history).unwrap();
-    let saver = offload::Backup::start(1, 5, true, Default::default(), |_| {});
+    let saver = offload::Backup::start(1, 5, true, Default::default(), None, |_| {});
     let mut report = offload::run(
         &plan,
         &dst,
@@ -796,7 +796,7 @@ fn an_interrupted_backup_says_so_and_frees_nothing() {
     let mut history = History::in_memory();
     let plan = offload::plan(&src, &history).unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
-    let saver = offload::Backup::start(3, 22, true, cancel.clone(), |_| {});
+    let saver = offload::Backup::start(3, 22, true, cancel.clone(), None, |_| {});
     let mut report = offload::run(
         &plan,
         &dst,
@@ -814,7 +814,7 @@ fn an_interrupted_backup_says_so_and_frees_nothing() {
     assert_eq!(report.backed_up.len(), 3);
     // Interrompue avant d'avoir commencé : dit au bilan, rien de sauvegardé.
     cancel.store(true, Ordering::Relaxed);
-    let saver = offload::Backup::start(3, 22, true, cancel, |_| {});
+    let saver = offload::Backup::start(3, 22, true, cancel, None, |_| {});
     let again = offload::run(
         &plan,
         &dst,
@@ -833,5 +833,67 @@ fn an_interrupted_backup_says_so_and_frees_nothing() {
     assert_eq!(
         fs::read_dir(tmp.path().join("nas/autre")).unwrap().count(),
         0
+    );
+}
+
+#[test]
+fn a_backup_left_unfinished_resumes_from_the_local_copies() {
+    // Retour du 21/12/2026 : quitter avant la fin, et que la sauvegarde reprenne seule,
+    // sans la carte.
+    let tmp = tempfile::tempdir().unwrap();
+    let (src, dst) = (tmp.path().join("carte"), tmp.path().join("photos/séance"));
+    let (nas, data) = (tmp.path().join("nas"), tmp.path().join("data"));
+    let backup = nas.join("séance");
+    card(&src);
+    let pending = offload::Pending::in_data(&data);
+    let mut history = History::in_memory();
+    let plan = offload::plan(&src, &history).unwrap();
+    // Sauvegarde interrompue avant d'avoir rien écrit : tout reste en attente.
+    let stop = Arc::new(AtomicBool::new(true));
+    let saver = offload::Backup::start(3, 22, true, stop, Some(pending.clone()), |_| {});
+    fs::create_dir(&nas).unwrap();
+    let report = offload::run(
+        &plan,
+        &dst,
+        Some((&saver, &backup)),
+        &settings(),
+        &mut history,
+        &AtomicBool::new(false),
+        |_| {},
+        |_, _| {},
+        |_| false,
+    );
+    assert_eq!(report.copied.len(), 3);
+    assert!(saver.finish().cancelled);
+    assert_eq!(pending.load().len(), 3);
+    // La carte est partie, une photo a été supprimée depuis, le partage n'est pas monté :
+    // rien ne se fait, rien n'est créé à la place du partage, tout attend.
+    fs::remove_dir_all(&src).unwrap();
+    fs::remove_file(dst.join("DSCF0002.RAF")).unwrap();
+    fs::remove_dir_all(&nas).unwrap();
+    let go = || Arc::new(AtomicBool::new(false));
+    let resumed = offload::resume(&pending, true, go(), |_| {});
+    assert!(resumed.backup.is_none());
+    assert_eq!((resumed.files, resumed.waiting), (0, 2));
+    assert!(!nas.exists());
+    // Le partage revenu : les deux copies restantes sont sauvegardées, et c'est fini.
+    fs::create_dir(&nas).unwrap();
+    let resumed = offload::resume(&pending, true, go(), |_| {});
+    assert_eq!((resumed.files, resumed.waiting), (2, 0));
+    assert_eq!(resumed.folder.as_deref(), Some(backup.as_path()));
+    let saved = resumed.backup.unwrap().finish();
+    assert!(saved.errors.is_empty(), "{:?}", saved.errors);
+    assert_eq!(saved.backed_up.len(), 2);
+    let mut kept = names(&dst);
+    kept.sort();
+    let mut there = names(&backup);
+    there.sort();
+    assert_eq!(kept, there);
+    assert!(pending.load().is_empty());
+    assert!(!data.join("offload-backup-pending.tsv").exists());
+    assert!(
+        offload::resume(&pending, true, go(), |_| {})
+            .backup
+            .is_none()
     );
 }

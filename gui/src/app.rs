@@ -1622,6 +1622,8 @@ pub struct TriApp {
     background_transfers: Vec<crate::files::FileDialog>,
     /// Sauvegardes de déchargements qui finissent en tâche de fond (#735).
     backups: Vec<crate::offload::BackupJob>,
+    /// Les sauvegardes inachevées d'un lancement précédent ont été reprises.
+    backups_resumed: bool,
     /// Recadrage en cours (plein écran, `r`) : une version de l'image.
     crop: Option<crate::crop::Crop>,
     /// Version commencée depuis la grille : on y revient en la quittant (retour du
@@ -3328,6 +3330,7 @@ impl TriApp {
             file_dialog: None,
             background_transfers: Vec::new(),
             backups: Vec::new(),
+            backups_resumed: false,
             crop: None,
             crop_from_grid: false,
             version_shown: None,
@@ -12444,6 +12447,18 @@ impl TriApp {
     /// Boîte de déchargement : affichage, et suites (ouvrir la séance, éjecter la carte),
     /// choisies avant la copie et enchaînées à la fin.
     fn offload_dialog(&mut self, ctx: &egui::Context) {
+        // Sauvegardes qu'un lancement précédent n'a pas finies : reprises d'elles-mêmes, à
+        // partir des copies locales.
+        if !std::mem::replace(&mut self.backups_resumed, true)
+            && let Some(data) = self.settings.data_dir()
+        {
+            let (job, waiting) =
+                crate::offload::BackupJob::resume(&data, &self.settings.offload, ctx);
+            self.backups.extend(job);
+            if waiting > 0 {
+                self.notice = Some((t!("offload-backup-waiting", n = waiting), false));
+            }
+        }
         // Sauvegardes en tâche de fond (#735) : à leur fin, le bilan dans la barre d'état,
         // et la carte vidée est éjectée si c'était demandé.
         let mut ended = Vec::new();
@@ -54706,6 +54721,42 @@ mod tests {
             &h.state().settings.offload,
             Some(&data)
         ));
+    }
+
+    #[test]
+    fn a_backup_left_unfinished_resumes_at_the_next_launch() {
+        // Retour du 21/12/2026 : quitter avant la fin d'une sauvegarde ; au lancement
+        // suivant elle reprend seule, à partir des copies locales.
+        let (mut h, dir) = harness();
+        let (session, nas) = (dir.path().join("Imports/séance"), dir.path().join("nas"));
+        std::fs::create_dir_all(&session).unwrap();
+        std::fs::create_dir_all(&nas).unwrap();
+        std::fs::write(session.join("A.JPG"), b"photo").unwrap();
+        let data = h.state().settings.data_dir().unwrap();
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(
+            data.join("offload-backup-pending.tsv"),
+            format!(
+                "+\t{}\t{}\n",
+                session.join("A.JPG").display(),
+                nas.join("séance").display()
+            ),
+        )
+        .unwrap();
+        // Comme à un nouveau lancement.
+        h.state_mut().backups_resumed = false;
+        h.state_mut().notice = None;
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while h.state().notice.is_none() {
+            assert!(Instant::now() < deadline, "jamais reprise");
+            h.run_steps(1);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let (summary, failed) = h.state().notice.clone().unwrap();
+        assert!(!failed, "{summary}");
+        assert!(summary.contains("séance"), "{summary}");
+        assert_eq!(std::fs::read(nas.join("séance/A.JPG")).unwrap(), b"photo");
+        assert!(tri::offload::Pending::in_data(&data).load().is_empty());
     }
 
     #[test]

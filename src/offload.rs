@@ -1186,6 +1186,146 @@ struct Job {
     dir: PathBuf,
 }
 
+/// Sauvegardes restant à faire, gardées d'un lancement à l'autre (retour du 21/12/2026 :
+/// quitter avant la fin d'une longue sauvegarde, et qu'elle reprenne seule à partir des
+/// copies locales, sans la carte). Un journal dans le dossier de données
+/// (`offload-backup-pending.tsv`) : une ligne `+` par sauvegarde demandée, une ligne `-`
+/// par sauvegarde faite ; ce qui reste est à reprendre ([`resume`]).
+#[derive(Clone, Debug)]
+pub struct Pending(PathBuf);
+
+impl Pending {
+    /// Le journal du dossier de données `data`.
+    pub fn in_data(data: &Path) -> Pending {
+        Pending(data.join("offload-backup-pending.tsv"))
+    }
+
+    fn note(&self, sign: char, copy: &Path, dir: &Path) {
+        // Chemins non UTF-8 ou à tabulation : pas de reprise pour eux, rien de plus.
+        let (Some(copy), Some(dir)) = (copy.to_str(), dir.to_str()) else {
+            return;
+        };
+        if copy.contains(['\t', '\n']) || dir.contains(['\t', '\n']) {
+            return;
+        }
+        if let Some(parent) = self.0.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if let Ok(mut file) = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.0)
+        {
+            let _ = file.write_all(format!("{sign}\t{copy}\t{dir}\n").as_bytes());
+        }
+    }
+
+    /// Ce qui reste à sauvegarder : (copie locale, dossier de sauvegarde), dans l'ordre
+    /// des demandes. Le journal est réécrit sans ce qui est fait.
+    pub fn load(&self) -> Vec<(PathBuf, PathBuf)> {
+        let Ok(text) = fs::read_to_string(&self.0) else {
+            return Vec::new();
+        };
+        let mut left: Vec<(PathBuf, PathBuf)> = Vec::new();
+        for line in text.lines() {
+            let mut parts = line.splitn(3, '\t');
+            let (Some(sign), Some(copy), Some(dir)) = (parts.next(), parts.next(), parts.next())
+            else {
+                continue;
+            };
+            let entry = (PathBuf::from(copy), PathBuf::from(dir));
+            left.retain(|e| *e != entry);
+            if sign == "+" {
+                left.push(entry);
+            }
+        }
+        if left.is_empty() {
+            let _ = fs::remove_file(&self.0);
+        } else {
+            let lines: String = left
+                .iter()
+                .map(|(copy, dir)| format!("+\t{}\t{}\n", copy.display(), dir.display()))
+                .collect();
+            let _ = crate::store::write_atomic(&self.0, lines.as_bytes());
+        }
+        left
+    }
+}
+
+/// Reprise des sauvegardes restées en attente ([`resume`]).
+pub struct Resumed {
+    /// La sauvegarde relancée, s'il y a quelque chose à faire maintenant.
+    pub backup: Option<Backup>,
+    /// Fichiers qu'elle va sauvegarder.
+    pub files: usize,
+    /// Fichiers qui attendent encore : leur dossier de sauvegarde n'est pas là (partage
+    /// non monté) ; repris à un prochain lancement.
+    pub waiting: usize,
+    /// Premier dossier de sauvegarde repris (pour le nommer).
+    pub folder: Option<PathBuf>,
+}
+
+/// Reprend les sauvegardes de `pending` à partir des copies locales. Une copie qui
+/// n'existe plus dans son dossier (photo supprimée depuis) est oubliée ; un dossier de
+/// sauvegarde dont la racine manque attend, et n'est jamais créé à sa place.
+pub fn resume(
+    pending: &Pending,
+    verify: bool,
+    cancel: Arc<AtomicBool>,
+    progress: impl FnMut(&Progress) + Send + 'static,
+) -> Resumed {
+    let mut jobs = Vec::new();
+    let mut waiting = 0;
+    for (copy, dir) in pending.load() {
+        let Ok(meta) = fs::metadata(&copy) else {
+            // Son dossier est là sans elle : supprimée ou déplacée, plus rien à faire.
+            // Dossier absent (disque non branché ?) : elle attend.
+            if copy.parent().is_some_and(Path::is_dir) {
+                pending.note('-', &copy, &dir);
+            }
+            continue;
+        };
+        if !dir.parent().is_some_and(Path::is_dir) || fs::create_dir_all(&dir).is_err() {
+            waiting += 1;
+            continue;
+        }
+        jobs.push(Job {
+            item: Item {
+                source: copy.clone(),
+                size: meta.len(),
+                modified: meta.modified().unwrap_or(UNIX_EPOCH),
+                kind: crate::media::kind_of(&copy).unwrap_or(MediaKind::Flat),
+                known: false,
+            },
+            copy,
+            dir,
+        });
+    }
+    let files = jobs.len();
+    let folder = jobs.first().map(|j| j.dir.clone());
+    let backup = (files > 0).then(|| {
+        let bytes = jobs.iter().map(|j| j.item.size).sum();
+        let backup = Backup::start(
+            files,
+            bytes,
+            verify,
+            cancel,
+            Some(pending.clone()),
+            progress,
+        );
+        for job in jobs {
+            let _ = backup.jobs.send(job);
+        }
+        backup
+    });
+    Resumed {
+        backup,
+        files,
+        waiting,
+        folder,
+    }
+}
+
 /// Bilan d'une sauvegarde ([`Backup::finish`]).
 #[derive(Debug, Default)]
 pub struct Saved {
@@ -1203,20 +1343,25 @@ pub struct Saved {
 pub struct Backup {
     jobs: mpsc::Sender<Job>,
     worker: std::thread::JoinHandle<Saved>,
+    pending: Option<Pending>,
 }
 
 impl Backup {
     /// Lance le fil. `files` et `bytes` : ce qui est attendu (l'avancement en part) ;
     /// `progress` est appelé depuis le fil, avec [`Progress::backup`] vrai. `cancel`
     /// arrête la sauvegarde au fichier en cours (rien de partiel ne reste). Faute de
-    /// place, elle s'arrête là, sans question : l'erreur est au bilan.
+    /// place, elle s'arrête là, sans question : l'erreur est au bilan. `pending` : le
+    /// journal où noter ce qui est demandé et ce qui est fait ([`Pending`]) ; ce qu'une
+    /// interruption ou une erreur laisse est repris plus tard ([`resume`]).
     pub fn start(
         files: usize,
         bytes: u64,
         verify: bool,
         cancel: Arc<AtomicBool>,
+        pending: Option<Pending>,
         mut progress: impl FnMut(&Progress) + Send + 'static,
     ) -> Backup {
+        let journal = pending.clone();
         let (jobs, queue) = mpsc::channel::<Job>();
         let worker = std::thread::spawn(move || {
             let mut saved = Saved::default();
@@ -1236,12 +1381,15 @@ impl Backup {
                 p.phase = Phase::Writing;
                 progress(&p);
                 let twin = Item {
-                    source: job.copy,
+                    source: job.copy.clone(),
                     ..job.item.clone()
                 };
                 let source = job.item.source;
                 match copy_one(&twin, &job.dir, verify, &cancel, &mut p, &mut progress) {
                     Ok(Outcome::Copied(to) | Outcome::AlreadyThere(to)) => {
+                        if let Some(journal) = &journal {
+                            journal.note('-', &job.copy, &job.dir);
+                        }
                         saved.backed_up.push((source, to));
                     }
                     Err(_) if cancel.load(Ordering::Relaxed) => {
@@ -1268,11 +1416,18 @@ impl Backup {
             progress(&p);
             saved
         });
-        Backup { jobs, worker }
+        Backup {
+            jobs,
+            worker,
+            pending,
+        }
     }
 
     /// Ajoute la sauvegarde de `item`, à partir de sa copie `copy`, dans `dir`.
     fn queue(&self, item: &Item, copy: &Path, dir: &Path) {
+        if let Some(pending) = &self.pending {
+            pending.note('+', copy, dir);
+        }
         // Fil arrêté (interruption, plus de place) : rien à faire de plus.
         let _ = self.jobs.send(Job {
             item: item.clone(),
