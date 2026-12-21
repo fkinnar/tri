@@ -1435,6 +1435,11 @@ search_width = 200.0
 # Largeur minimale de ce champ quand la barre manque de place (fenêtre étroite : le tri et
 # le nombre d'images passent alors dans un menu « … »).
 search_min_width = 80.0
+# Recherche par nom : ce qui sépare les éléments d'une liste (« 1234,2345 »).
+#
+# La grille garde alors les photos qui correspondent à l'un des éléments au moins (les
+# numéros choisis par un client, d'un coup). Un seul caractère.
+search_separator = ","
 # Rendu affiché d'un dossier jamais réglé : JPEG boîtier, couverture, un logiciel ou
 # LibRaw.
 #

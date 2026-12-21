@@ -13924,8 +13924,10 @@ impl TriApp {
         } else {
             self.filter
         };
+        let separator = self.gui.grid.search_separator.to_string();
         let base = tri::fuzzy::NameFilter {
             query: &self.name_query,
+            separator: &separator,
         }
         .apply(
             tri::developments::ActiveEngines(&engines)
@@ -47668,6 +47670,45 @@ mod tests {
         press(&mut h, Key::ArrowRight, Modifiers::NONE);
         h.run_steps(2);
         assert!(!h.state().panel_folded.contains("filters"));
+    }
+
+    #[test]
+    fn a_list_in_the_search_field_keeps_each_of_its_photos() {
+        // Idée de l'utilisateur, 21/12/2026 (#739) : les numéros choisis par un client,
+        // d'un coup, « 1234,2345 ».
+        let (mut h, _dir) = harness_files(
+            &[
+                "DSCF0305.jpg",
+                "DSCF0306.jpg",
+                "DSCF0412.jpg",
+                "DSCF0520.jpg",
+            ],
+            32,
+            24,
+        );
+        run_until(&mut h, |app| app.files.len() == 4);
+        let shown = |app: &TriApp| -> Vec<String> {
+            let mut names: Vec<String> = app
+                .files
+                .iter()
+                .map(|f| f.path.file_name().unwrap().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            names
+        };
+        h.state_mut().name_query = "0305, 0520".into();
+        h.state_mut().apply_filter();
+        h.run_steps(2);
+        assert_eq!(shown(h.state()), ["DSCF0305.jpg", "DSCF0520.jpg"]);
+        // Le séparateur des réglages.
+        h.state_mut().gui.grid.search_separator = ';';
+        h.state_mut().apply_filter();
+        h.run_steps(2);
+        assert!(shown(h.state()).is_empty());
+        h.state_mut().name_query = "0306;0412".into();
+        h.state_mut().apply_filter();
+        h.run_steps(2);
+        assert_eq!(shown(h.state()), ["DSCF0306.jpg", "DSCF0412.jpg"]);
     }
 
     #[test]

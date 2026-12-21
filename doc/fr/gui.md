@@ -787,7 +787,7 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   les boutons de droite du bandeau de notation passent à la ligne, et y restent tant que
   la largeur ne change pas ; filtre sans résultat, le bandeau reste, ses boutons grisés
   (retour du 23/11/2026 : il disparaissait) ; largeurs mesurées à l'image précédente), filtre en direct par nom de fichier
-  (`tri::fuzzy::NameFilter`, combiné aux autres filtres, « Effacer » le vide aussi) ;
+  (`tri::fuzzy::NameFilter`, combiné aux autres filtres, « Effacer » le vide aussi) ; une **liste** (« 1234,2345 », séparateur `[gui.grid] search_separator`) garde les photos qui correspondent à l'un de ses éléments (les numéros choisis par un client, #739) ;
   Entrée garde le filtre et rend le clavier à la grille, Échap l'efface. **Dossiers** :
   champ sous le titre ; pendant la recherche, les résultats remplacent l'arborescence
   (voir `places.md` : `~/…`, `/…`, sinon depuis le dossier pointé) ; ↑ ↓ choisissent,
