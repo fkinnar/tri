@@ -275,7 +275,10 @@ directement dans un montage.
   comme `destination`, le même dossier de séance dessous. Dans la boîte, la case
   « Sauvegarde » et son champ (complétion, « Parcourir… ») sous « Dossier racine » ; la
   racine est retenue d'un déchargement à l'autre (`backup_root`, `remember_backup_root`,
-  fichier `offload-backup-root` du dossier de données). Carte de plusieurs séances : un
+  fichier `offload-backup-root` du dossier de données), la case aussi (`backup_on`,
+  `remember_backup_on`, fichier `offload-backup-on` ; la ligne de commande, elle, ne suit
+  que le réglage). Désigner un dossier dans le champ vide coche la case, le vider la
+  décoche (retour du 21/12/2026 : un dossier choisi, la case oubliée). Carte de plusieurs séances : un
   dossier de sauvegarde par séance.
 - **La racine doit exister** (décidé le 21/12/2026, « ne pas se prendre la tête ») :
   avec un partage non monté, on ne peut pas décharger tant que la case est cochée ; pas

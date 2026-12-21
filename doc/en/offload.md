@@ -260,7 +260,10 @@ verifies each file, it can write a second copy straight into a mount.
   `destination`, the same session folder below it. In the dialog, the "Backup" checkbox
   and its field (completion, "Browse…") under "Root folder"; the root is remembered from
   one offload to the next (`backup_root`, `remember_backup_root`, file
-  `offload-backup-root` of the data folder). A card of several sessions: one backup
+  `offload-backup-root` of the data folder), and so is the checkbox (`backup_on`,
+  `remember_backup_on`, file `offload-backup-on`; the command line only follows the
+  setting). Naming a folder in the empty field ticks the box, emptying it unticks it
+  (feedback of 2026-12-21: a folder chosen, the box forgotten). A card of several sessions: one backup
   folder per session.
 - **The root must exist** (decided on 2026-12-21, "keep it simple"): with a share that is
   not mounted, the offload cannot start while the box is ticked; no backup "to catch up".

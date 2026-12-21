@@ -775,6 +775,20 @@ pub fn remember_backup_root(data: &Path, root: &str) -> io::Result<()> {
     fs::write(data.join("offload-backup-root"), root.trim())
 }
 
+/// La sauvegarde est-elle demandée ? Le choix du dernier déchargement fait depuis
+/// l'interface (fichier `offload-backup-on` du dossier de données `data`), sinon
+/// `[offload] backup`.
+pub fn backup_on(settings: &OffloadSettings, data: Option<&Path>) -> bool {
+    data.and_then(|d| fs::read_to_string(d.join("offload-backup-on")).ok())
+        .map_or(settings.backup, |on| on.trim() == "1")
+}
+
+/// Mémorise le choix de sauvegarder ou non (voir [`backup_on`]).
+pub fn remember_backup_on(data: &Path, on: bool) -> io::Result<()> {
+    fs::create_dir_all(data)?;
+    fs::write(data.join("offload-backup-on"), if on { "1" } else { "0" })
+}
+
 /// Dossier de sauvegarde d'une séance : `root` / `folder`, comme [`destination`]. Erreur
 /// si `root` n'existe pas : une racine de sauvegarde n'est jamais créée (décidé le
 /// 21/12/2026 : un partage non monté ne doit pas devenir un dossier local qui se remplit

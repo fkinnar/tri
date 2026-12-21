@@ -647,7 +647,8 @@ max_sessions = 30
 #
 # Dans `backup_destination`, juste après la copie de chaque fichier et vérifiée comme
 # elle. Case « Sauvegarde » de la boîte de déchargement, `--backup <racine>` en ligne de
-# commande. Rien n'est supprimé de la carte sans sa sauvegarde.
+# commande ; la boîte retient ensuite la case du dernier déchargement. Rien n'est
+# supprimé de la carte sans sa sauvegarde.
 backup = false
 # Dossier racine des sauvegardes.
 #

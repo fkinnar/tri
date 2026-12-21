@@ -641,7 +641,8 @@ max_sessions = 30
 #
 # Into `backup_destination`, right after the copy of each file and verified like it.
 # "Backup" checkbox of the offload dialog, `--backup <root>` on the command line.
-# Nothing is deleted from the card without its backup.
+# The dialog then remembers the box of the last offload. Nothing is deleted from the
+# card without its backup.
 backup = false
 # Root folder of the backups.
 #

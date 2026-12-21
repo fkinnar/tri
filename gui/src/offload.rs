@@ -356,6 +356,9 @@ enum Stage {
         /// La racine des sauvegardes existe-t-elle : (racine, oui ou non), relue quand
         /// elle change et au survol du bouton (un partage monté entre-temps).
         backup_there: Option<(String, bool)>,
+        /// Le champ de la sauvegarde avait-il un dossier à l'image précédente ? Le
+        /// remplir coche la case, le vider la décoche.
+        backup_named: bool,
         folder: String,
         error: Option<String>,
         /// Place libre dans la destination : (destination, octets), relue quand elle
@@ -456,6 +459,9 @@ impl OffloadDialog {
         data: Option<PathBuf>,
         ctx: &egui::Context,
     ) -> Self {
+        // La case « Sauvegarde » revient comme au dernier déchargement (#735).
+        let mut settings = settings;
+        settings.backup = offload::backup_on(&settings, data.as_deref());
         let rx = plan_in_background(&source, &settings, data.as_deref(), ctx);
         OffloadDialog {
             source,
@@ -554,6 +560,14 @@ impl OffloadDialog {
     }
 
     /// Choix de la boîte (cases cochées), repris pour la carte suivante.
+    /// Pour les tests : la racine des sauvegardes, comme tapée dans son champ.
+    #[cfg(test)]
+    pub(crate) fn set_backup_root(&mut self, root: &str) {
+        if let Stage::Ready { backup_root, .. } = &mut self.stage {
+            *backup_root = root.to_string();
+        }
+    }
+
     pub fn settings(&self) -> &OffloadSettings {
         &self.settings
     }
@@ -766,6 +780,8 @@ impl OffloadDialog {
                                 None => proposed,
                             };
                             let sessions = session_rows(&plan, sessions, self.settings.raw_only);
+                            let backup_root =
+                                offload::backup_root(&self.settings, self.data.as_deref());
                             Stage::Ready {
                                 tick: Some(Tick::default_for(&sessions)),
                                 sessions,
@@ -776,10 +792,8 @@ impl OffloadDialog {
                                     offload::root(&self.settings, self.data.as_deref())
                                 }),
                                 root_field: Default::default(),
-                                backup_root: offload::backup_root(
-                                    &self.settings,
-                                    self.data.as_deref(),
-                                ),
+                                backup_named: !backup_root.trim().is_empty(),
+                                backup_root,
                                 backup_field: Default::default(),
                                 backup_there: None,
                                 folder,
@@ -875,8 +889,13 @@ impl OffloadDialog {
         if let Some(data) = self.data.as_ref().filter(|_| self.root_here.is_none()) {
             let _ = offload::remember_root(data, root);
         }
-        if let Some(data) = self.data.as_ref().filter(|_| self.settings.backup) {
-            let _ = offload::remember_backup_root(data, backup_root);
+        // La case et la racine de la sauvegarde aussi (une racine vidée ne remplace
+        // pas la dernière).
+        if let Some(data) = self.data.as_ref() {
+            let _ = offload::remember_backup_on(data, self.settings.backup);
+            if !backup_root.trim().is_empty() {
+                let _ = offload::remember_backup_root(data, backup_root);
+            }
         }
         let (tx, rx) = mpsc::channel();
         let (answer, answers) = mpsc::channel();
@@ -1201,6 +1220,7 @@ impl OffloadDialog {
                         backup_root,
                         backup_field,
                         backup_there,
+                        backup_named,
                         folder,
                         error,
                         free,
@@ -1323,9 +1343,16 @@ impl OffloadDialog {
                                 // Sauvegarde (#735) : sa racine, et la case qui l'active.
                                 ui.checkbox(&mut settings.backup, t!("offload-backup"))
                                     .on_hover_text(t!("offload-backup-tip"));
+                                // Désigner un dossier dans un champ vide coche la case, le
+                                // vider la décoche (retour du 21/12/2026).
                                 ui.vertical(|ui| {
                                     backup_field.show(ui, backup_field_id(), backup_root, 300.0);
                                 });
+                                let named = !backup_root.trim().is_empty();
+                                if named != *backup_named {
+                                    *backup_named = named;
+                                    settings.backup = named;
+                                }
                                 ui.end_row();
                                 if sessions.len() <= 1 {
                                     ui.label(t!("offload-session"));

@@ -54637,6 +54637,51 @@ mod tests {
             tri::offload::backup_root(&h.state().settings.offload, Some(&data)),
             nas.to_string_lossy()
         );
+        // La case aussi : cochée d'office à la prochaine carte, sans le réglage.
+        assert!(!h.state().settings.offload.backup);
+        assert!(tri::offload::backup_on(
+            &h.state().settings.offload,
+            Some(&data)
+        ));
+    }
+
+    #[test]
+    fn naming_a_backup_folder_ticks_the_backup() {
+        // Retour du 21/12/2026 : désigner un dossier dans le champ vide coche la case ;
+        // le vider la décoche.
+        let (mut h, dir) = harness();
+        let shots = dir.path().join("CARTE/DCIM/100TEST");
+        std::fs::create_dir_all(&shots).unwrap();
+        image::RgbImage::from_pixel(8, 8, image::Rgb([9, 9, 9]))
+            .save(shots.join("A.JPG"))
+            .unwrap();
+        let nas = dir.path().join("nas");
+        std::fs::create_dir_all(&nas).unwrap();
+        let ctx = h.ctx.clone();
+        let data = h.state().settings.data_dir();
+        let mut settings = h.state().settings.offload.clone();
+        settings.destination = dir.path().join("Imports").to_string_lossy().into_owned();
+        let dialog = OffloadDialog::new(dir.path().join("CARTE"), CENTRED, settings, data, &ctx);
+        h.state_mut().offload = Some(dialog);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while h.query_by_label("Décharger").is_none() {
+            assert!(Instant::now() < deadline, "boîte jamais prête");
+            h.run_steps(1);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let backup =
+            |h: &Harness<'_, TriApp>| h.state().offload.as_ref().unwrap().settings().backup;
+        assert!(!backup(&h));
+        h.state_mut()
+            .offload
+            .as_mut()
+            .unwrap()
+            .set_backup_root(&nas.to_string_lossy());
+        h.run_steps(2);
+        assert!(backup(&h), "un dossier désigné : case cochée");
+        h.state_mut().offload.as_mut().unwrap().set_backup_root("");
+        h.run_steps(2);
+        assert!(!backup(&h), "champ vidé : case décochée");
     }
 
     #[test]

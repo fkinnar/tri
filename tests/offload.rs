@@ -746,3 +746,18 @@ fn a_jpeg_left_on_the_card_goes_only_if_its_raw_is_backed_up() {
         "le RAW n'a pas de sauvegarde : son JPEG reste"
     );
 }
+
+#[test]
+fn the_backup_choice_of_the_last_offload_wins_over_the_setting() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = OffloadSettings::default();
+    assert!(!offload::backup_on(&settings, Some(dir.path())));
+    settings.backup = true;
+    assert!(offload::backup_on(&settings, Some(dir.path())));
+    assert!(offload::backup_on(&settings, None));
+    offload::remember_backup_on(dir.path(), false).unwrap();
+    assert!(!offload::backup_on(&settings, Some(dir.path())));
+    settings.backup = false;
+    offload::remember_backup_on(dir.path(), true).unwrap();
+    assert!(offload::backup_on(&settings, Some(dir.path())));
+}
