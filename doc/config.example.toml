@@ -643,6 +643,18 @@ split_pause_minutes = 120
 #
 # Au-delà, seuls les changements de jour puis les plus longues pauses coupent.
 max_sessions = 30
+# Copier aussi une sauvegarde de chaque fichier déchargé.
+#
+# Dans `backup_destination`, juste après la copie de chaque fichier et vérifiée comme
+# elle. Case « Sauvegarde » de la boîte de déchargement, `--backup <racine>` en ligne de
+# commande. Rien n'est supprimé de la carte sans sa sauvegarde.
+backup = false
+# Dossier racine des sauvegardes.
+#
+# Comme `destination` : le dossier de la séance est ajouté dessous, `~` accepté, et la
+# racine du dernier déchargement est retenue. Il doit exister : avec un partage non
+# monté, le déchargement est refusé tant que la sauvegarde est activée.
+backup_destination = ""
 
 [purge]
 # Historique des déchargements : garder les entrées des photos de moins de…

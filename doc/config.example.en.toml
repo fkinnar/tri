@@ -637,6 +637,18 @@ split_pause_minutes = 120
 #
 # Beyond that, only day changes then the longest pauses cut.
 max_sessions = 30
+# Also copy a backup of every offloaded file.
+#
+# Into `backup_destination`, right after the copy of each file and verified like it.
+# "Backup" checkbox of the offload dialog, `--backup <root>` on the command line.
+# Nothing is deleted from the card without its backup.
+backup = false
+# Root folder of the backups.
+#
+# Like `destination`: the session folder is added below it, `~` is accepted, and the
+# root of the last offload is remembered. It must exist: with a share that is not
+# mounted, the offload is refused while the backup is on.
+backup_destination = ""
 
 [purge]
 # Offload history: keep the entries of photos younger than…

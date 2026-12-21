@@ -88,6 +88,7 @@ fn a_card_is_copied_flat_verified_and_remembered() {
     let report = offload::run(
         &plan,
         &dst,
+        None,
         &settings(),
         &mut history,
         &AtomicBool::new(false),
@@ -138,6 +139,7 @@ fn a_card_is_copied_flat_verified_and_remembered() {
     let report = offload::run(
         &again,
         &other,
+        None,
         &with_history(),
         &mut history,
         &stop,
@@ -163,6 +165,7 @@ fn a_card_is_copied_flat_verified_and_remembered() {
     let report = offload::run(
         &again,
         &other,
+        None,
         &settings(),
         &mut history,
         &stop,
@@ -174,6 +177,7 @@ fn a_card_is_copied_flat_verified_and_remembered() {
     let report = offload::run(
         &again,
         &dst,
+        None,
         &settings(),
         &mut history,
         &stop,
@@ -200,6 +204,7 @@ fn name_clashes_and_identical_copies() {
     let report = offload::run(
         &plan,
         &dst,
+        None,
         &settings(),
         &mut history,
         &AtomicBool::new(false),
@@ -235,6 +240,7 @@ fn only_verified_copies_are_deleted_from_the_card() {
     let report = offload::run(
         &plan,
         &dst,
+        None,
         &settings(),
         &mut history,
         &AtomicBool::new(false),
@@ -262,6 +268,7 @@ fn verified_duplicates_are_deleted_too_but_not_history_only_ones() {
     offload::run(
         &plan,
         &dst,
+        None,
         &settings(),
         &mut history,
         &stop,
@@ -274,6 +281,7 @@ fn verified_duplicates_are_deleted_too_but_not_history_only_ones() {
     let report = offload::run(
         &plan,
         &dst,
+        None,
         &settings(),
         &mut history,
         &stop,
@@ -299,6 +307,7 @@ fn verified_duplicates_are_deleted_too_but_not_history_only_ones() {
     let report = offload::run(
         &plan,
         &other,
+        None,
         &with_history(),
         &mut history,
         &stop,
@@ -325,6 +334,7 @@ fn cancelling_copies_nothing() {
     let report = offload::run(
         &plan,
         &dst,
+        None,
         &settings(),
         &mut history,
         &AtomicBool::new(true),
@@ -357,6 +367,7 @@ fn raw_only_leaves_the_jpegs_on_the_card() {
     let report = offload::run(
         &plan,
         &dst,
+        None,
         &raw_only,
         &mut history,
         &AtomicBool::new(false),
@@ -406,6 +417,7 @@ fn a_left_jpeg_without_a_copied_raw_stays_on_the_card() {
         offload::run(
             &plan,
             &dst,
+            None,
             &raw_only,
             history,
             &AtomicBool::new(false),
@@ -447,6 +459,7 @@ fn an_unverified_copy_is_compared_before_its_original_is_deleted() {
     let report = offload::run(
         &plan,
         &dst,
+        None,
         &unverified,
         &mut history,
         &AtomicBool::new(false),
@@ -495,6 +508,7 @@ fn the_root_is_remembered_and_a_known_card_still_gets_a_name() {
     offload::run(
         &plan,
         &tmp.path().join("d"),
+        None,
         &global,
         &mut history,
         &stop,
@@ -540,6 +554,7 @@ fn the_session_is_named_after_the_newest_image_to_copy() {
     offload::run(
         &one,
         &tmp.path().join("d"),
+        None,
         &with_history(),
         &mut history,
         &AtomicBool::new(false),
@@ -568,5 +583,166 @@ fn destination_names_are_checked() {
     assert_eq!(
         offload::destination(&root, " 2026/2026-10-16_ ").unwrap(),
         root.join("2026/2026-10-16")
+    );
+}
+
+/// Déchargement de `plan` dans `dst`, sauvegardé dans `backup`.
+fn run_with_backup(
+    plan: &offload::Plan,
+    dst: &Path,
+    backup: Option<&Path>,
+    history: &mut History,
+) -> offload::Report {
+    offload::run(
+        plan,
+        dst,
+        backup,
+        &settings(),
+        history,
+        &AtomicBool::new(false),
+        |_| {},
+        |_, _| {},
+        |_| false,
+    )
+}
+
+#[test]
+fn a_backup_gets_every_file_right_after_its_copy() {
+    // #735 : la sauvegarde reçoit les mêmes fichiers, sous les mêmes noms, vérifiés.
+    let tmp = tempfile::tempdir().unwrap();
+    let (src, dst) = (tmp.path().join("carte"), tmp.path().join("photos/séance"));
+    let nas = tmp.path().join("nas");
+    fs::create_dir(&nas).unwrap();
+    card(&src);
+    let mut history = History::in_memory();
+    let plan = offload::plan(&src, &history).unwrap();
+    let backup = offload::backup_destination(&nas, "séance").unwrap();
+    assert_eq!(backup, nas.join("séance"));
+    let mut last = offload::Progress::default();
+    let mut during_backup = 0;
+    let report = offload::run(
+        &plan,
+        &dst,
+        Some(&backup),
+        &settings(),
+        &mut history,
+        &AtomicBool::new(false),
+        |p| {
+            during_backup += usize::from(p.backup);
+            last = p.clone();
+        },
+        |_, _| {},
+        |_| false,
+    );
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert_eq!(report.backup.as_deref(), Some(backup.as_path()));
+    assert_eq!(report.copied.len(), 3);
+    assert_eq!(report.backed_up.len(), 3);
+    assert_eq!(names(&backup), names(&dst));
+    for (source, saved) in &report.backed_up {
+        assert_eq!(fs::read(source).unwrap(), fs::read(saved).unwrap());
+        assert_eq!(report.backup_of(source), Some(saved.as_path()));
+        // La date de l'original suit, comme pour la copie.
+        assert_eq!(
+            fs::metadata(source).unwrap().modified().unwrap(),
+            fs::metadata(saved).unwrap().modified().unwrap()
+        );
+    }
+    // L'avancement compte les deux écritures, et dit quand la sauvegarde se fait.
+    assert!(during_backup > 0);
+    assert_eq!(last.bytes_total, 2 * (5 + 5 + 12));
+    assert_eq!(last.bytes_done, last.bytes_total);
+    // Tout est supprimable de la carte : copie et sauvegarde vérifiées.
+    assert!(offload::delete_sources(&report).is_empty());
+    assert!(!src.join("DCIM/100_FUJI/DSCF0001.RAF").exists());
+}
+
+#[test]
+fn a_backup_root_that_is_missing_is_refused_and_never_created() {
+    // Décidé le 21/12/2026 : partage non monté, pas de déchargement avec sauvegarde ; le
+    // point de montage ne devient pas un dossier local qui se remplit à sa place.
+    let tmp = tempfile::tempdir().unwrap();
+    let nas = tmp.path().join("nas/Imports");
+    let error = offload::backup_destination(&nas, "séance").unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    assert!(!nas.exists());
+    assert!(offload::backup_destination(Path::new(""), "séance").is_err());
+    // La sauvegarde ne peut pas être la destination elle-même.
+    let (src, dst) = (tmp.path().join("carte"), tmp.path().join("photos"));
+    card(&src);
+    let mut history = History::in_memory();
+    let plan = offload::plan(&src, &history).unwrap();
+    let report = run_with_backup(&plan, &dst, Some(&dst), &mut history);
+    assert!(report.copied.is_empty());
+    assert_eq!(report.errors.len(), 1);
+}
+
+#[test]
+fn a_file_without_its_backup_stays_on_the_card() {
+    // La suppression de la carte demande la copie ET la sauvegarde.
+    let tmp = tempfile::tempdir().unwrap();
+    let (src, dst) = (tmp.path().join("carte"), tmp.path().join("photos/séance"));
+    let backup = tmp.path().join("nas/séance");
+    card(&src);
+    // La sauvegarde de ce fichier échoue : son fichier temporaire est pris par un dossier.
+    fs::create_dir_all(backup.join(".DSCF0002.RAF.tri-tmp")).unwrap();
+    let mut history = History::in_memory();
+    let plan = offload::plan(&src, &history).unwrap();
+    let report = run_with_backup(&plan, &dst, Some(&backup), &mut history);
+    assert_eq!(report.copied.len(), 3, "les copies sont faites");
+    assert_eq!(report.backed_up.len(), 2);
+    assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+    let failed = offload::delete_sources(&report);
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    let kept = src.join("DCIM/101_FUJI/DSCF0002.RAF");
+    assert_eq!(failed[0].0, kept);
+    assert!(kept.exists(), "sans sauvegarde, l'original reste");
+    assert!(!src.join("DCIM/100_FUJI/DSCF0001.RAF").exists());
+
+    // Redécharger rattrape la sauvegarde manquée (copie déjà là, à l'identique).
+    fs::remove_dir(backup.join(".DSCF0002.RAF.tri-tmp")).unwrap();
+    let plan = offload::plan(&src, &history).unwrap();
+    let report = run_with_backup(&plan, &dst, Some(&backup), &mut history);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert!(report.copied.is_empty());
+    assert_eq!(report.already_there.len(), 1);
+    assert_eq!(report.backed_up.len(), 1);
+    assert_eq!(
+        fs::read(backup.join("DSCF0002.RAF")).unwrap(),
+        b"raw-2-longer"
+    );
+    assert!(offload::delete_sources(&report).is_empty());
+    assert!(!kept.exists());
+}
+
+#[test]
+fn a_jpeg_left_on_the_card_goes_only_if_its_raw_is_backed_up() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (src, dst) = (tmp.path().join("carte"), tmp.path().join("photos/séance"));
+    let backup = tmp.path().join("nas/séance");
+    card(&src);
+    fs::create_dir_all(backup.join(".DSCF0001.RAF.tri-tmp")).unwrap();
+    let raw_only = OffloadSettings {
+        raw_only: true,
+        ..settings()
+    };
+    let mut history = History::in_memory();
+    let plan = offload::plan(&src, &history).unwrap();
+    let report = offload::run(
+        &plan,
+        &dst,
+        Some(&backup),
+        &raw_only,
+        &mut history,
+        &AtomicBool::new(false),
+        |_| {},
+        |_, _| {},
+        |_| false,
+    );
+    assert_eq!(report.left.len(), 1);
+    assert!(offload::delete_left(&report).is_empty());
+    assert!(
+        src.join("DCIM/100_FUJI/DSCF0001.JPG").exists(),
+        "le RAW n'a pas de sauvegarde : son JPEG reste"
     );
 }

@@ -156,6 +156,32 @@ fn targets(
         .collect()
 }
 
+/// Dossier de sauvegarde de chaque déchargement de `runs` (#735) : sous `backup`, le même
+/// dossier de séance que sous la racine `root` ; `None` partout sans sauvegarde. Erreur si
+/// la racine des sauvegardes n'existe pas, ou si elle est celle des déchargements.
+fn backup_targets(
+    runs: &[(Plan, PathBuf)],
+    root: &str,
+    backup: Option<&String>,
+) -> Result<Vec<Option<PathBuf>>, String> {
+    let Some(backup) = backup else {
+        return Ok(vec![None; runs.len()]);
+    };
+    let root = tri::settings::expand_home(root.trim());
+    let backup = tri::settings::expand_home(backup.trim());
+    if backup == root {
+        return Err(tri::t!("offload-backup-same"));
+    }
+    runs.iter()
+        .map(|(_, dest)| {
+            let folder = dest.strip_prefix(&root).unwrap_or(Path::new(""));
+            offload::backup_destination(&backup, &folder.to_string_lossy())
+                .map(Some)
+                .map_err(|e| e.to_string())
+        })
+        .collect()
+}
+
 /// Galerie de toute la carte (« Séances… », #600), à la place du rang d'une séance dans
 /// [`OffloadDialog::picker`].
 pub(crate) const WHOLE_CARD: usize = usize::MAX;
@@ -324,6 +350,12 @@ enum Stage {
         root: String,
         /// Champ de la racine (complétion par Tab).
         root_field: Box<crate::path_field::PathField>,
+        /// Racine des sauvegardes (#735), copiées si `settings.backup` est coché.
+        backup_root: String,
+        backup_field: Box<crate::path_field::PathField>,
+        /// La racine des sauvegardes existe-t-elle : (racine, oui ou non), relue quand
+        /// elle change et au survol du bouton (un partage monté entre-temps).
+        backup_there: Option<(String, bool)>,
         folder: String,
         error: Option<String>,
         /// Place libre dans la destination : (destination, octets), relue quand elle
@@ -744,6 +776,12 @@ impl OffloadDialog {
                                     offload::root(&self.settings, self.data.as_deref())
                                 }),
                                 root_field: Default::default(),
+                                backup_root: offload::backup_root(
+                                    &self.settings,
+                                    self.data.as_deref(),
+                                ),
+                                backup_field: Default::default(),
+                                backup_there: None,
                                 folder,
                                 error: None,
                                 free: None,
@@ -794,11 +832,13 @@ impl OffloadDialog {
         }
     }
 
-    fn start(&mut self, ctx: &egui::Context) {
+    pub(crate) fn start(&mut self, ctx: &egui::Context) {
         let Stage::Ready {
             plan,
             history,
             root,
+            backup_root,
+            backup_there,
             folder,
             error,
             sessions,
@@ -819,10 +859,24 @@ impl OffloadDialog {
                 return;
             }
         };
+        // Sauvegarde cochée (#735) : un dossier par séance sous sa racine, qui doit
+        // exister (partage non monté : pas de déchargement, décidé le 21/12/2026).
+        let backups = match backup_targets(&runs, root, self.settings.backup.then_some(backup_root))
+        {
+            Ok(backups) => backups,
+            Err(e) => {
+                *backup_there = None;
+                *error = Some(e);
+                return;
+            }
+        };
         // Racine retenue pour les prochains déchargements (pas celle d'un « décharger
         // ici », choisie pour cette fois).
         if let Some(data) = self.data.as_ref().filter(|_| self.root_here.is_none()) {
             let _ = offload::remember_root(data, root);
+        }
+        if let Some(data) = self.data.as_ref().filter(|_| self.settings.backup) {
+            let _ = offload::remember_backup_root(data, backup_root);
         }
         let (tx, rx) = mpsc::channel();
         let (answer, answers) = mpsc::channel();
@@ -853,7 +907,8 @@ impl OffloadDialog {
         std::thread::spawn(move || {
             let mut all: Option<Report> = None;
             let count = runs.len();
-            for (k, ((plan, destination), keep_at)) in runs.into_iter().zip(keeps).enumerate() {
+            let runs = runs.into_iter().zip(keeps).zip(backups);
+            for (k, (((plan, destination), keep_at), backup)) in runs.enumerate() {
                 if stop.load(Ordering::Relaxed) {
                     break;
                 }
@@ -876,6 +931,7 @@ impl OffloadDialog {
                 let report = offload::run(
                     &plan,
                     &destination,
+                    backup.as_deref(),
                     &settings,
                     &mut history,
                     &stop,
@@ -1142,6 +1198,9 @@ impl OffloadDialog {
                         plan,
                         root,
                         root_field,
+                        backup_root,
+                        backup_field,
+                        backup_there,
                         folder,
                         error,
                         free,
@@ -1259,6 +1318,13 @@ impl OffloadDialog {
                                 ui.label(t!("offload-root"));
                                 ui.vertical(|ui| {
                                     root_field.show(ui, root_field_id(), root, 300.0);
+                                });
+                                ui.end_row();
+                                // Sauvegarde (#735) : sa racine, et la case qui l'active.
+                                ui.checkbox(&mut settings.backup, t!("offload-backup"))
+                                    .on_hover_text(t!("offload-backup-tip"));
+                                ui.vertical(|ui| {
+                                    backup_field.show(ui, backup_field_id(), backup_root, 300.0);
                                 });
                                 ui.end_row();
                                 if sessions.len() <= 1 {
@@ -1411,6 +1477,20 @@ impl OffloadDialog {
                                         size = size_text(needed),
                                         free = size_text(*room)
                                     ),
+                                );
+                            }
+                        }
+                        // Sauvegarde cochée dont la racine manque (partage non monté) :
+                        // dit ici, et refusé au bouton.
+                        if settings.backup {
+                            if backup_there.as_ref().is_none_or(|(r, _)| r != backup_root) {
+                                let there = backup_exists(backup_root);
+                                *backup_there = Some((backup_root.clone(), there));
+                            }
+                            if matches!(backup_there, Some((_, false))) {
+                                ui.colored_label(
+                                    ui.visuals().warn_fg_color,
+                                    t!("offload-backup-not-found"),
                                 );
                             }
                         }
@@ -1567,6 +1647,13 @@ impl OffloadDialog {
                             } else {
                                 button
                             };
+                            // Un partage monté depuis : relu en venant sur le bouton.
+                            if button.hovered()
+                                && settings.backup
+                                && matches!(backup_there, Some((_, false)))
+                            {
+                                *backup_there = None;
+                            }
                             start = button.clicked();
                             if ui.button(t!("cancel")).clicked() {
                                 request = Some(Request::Close);
@@ -1640,7 +1727,11 @@ impl OffloadDialog {
                             .unwrap_or_default();
                         ui.weak(t!(
                             "offload-activity",
-                            phase = phase_name(progress.phase),
+                            phase = if progress.backup {
+                                t!("offload-phase-backup", phase = phase_name(progress.phase))
+                            } else {
+                                phase_name(progress.phase)
+                            },
                             file = file,
                             rate = format!("{rate:.1}")
                         ));
@@ -1692,6 +1783,13 @@ impl OffloadDialog {
                             "offload-destination",
                             path = report.destination.display().to_string()
                         ));
+                        if let Some(backup) = &report.backup {
+                            ui.weak(t!(
+                                "offload-backed-up",
+                                n = report.backed_up.len(),
+                                path = backup.display().to_string()
+                            ));
+                        }
                         let shown = crate::app::dialog_settings(ui.ctx()).max_errors;
                         for (file, e) in report.errors.iter().take(shown) {
                             ui.colored_label(
@@ -1804,6 +1902,17 @@ fn megabytes(bytes: u64) -> String {
 }
 
 /// Identifiant du champ de la racine du déchargement.
+/// Champ de la racine des sauvegardes (#735).
+pub fn backup_field_id() -> egui::Id {
+    egui::Id::unique("offload_backup_field")
+}
+
+/// La racine des sauvegardes `root` existe (un partage non monté n'en a pas).
+fn backup_exists(root: &str) -> bool {
+    let root = root.trim();
+    !root.is_empty() && tri::settings::expand_home(root).is_dir()
+}
+
 fn root_field_id() -> egui::Id {
     egui::Id::unique("offload_root_field")
 }

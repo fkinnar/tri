@@ -250,13 +250,45 @@ grouping, as when a folder is opened.
 - Known limit: in the background, while another folder is viewed, two LibRaw workers may
   run at once (the displayed folder's and the session's).
 
+## Backup (2026-12-21, #735)
+
+Idea from the user: syncing the offloaded folder to a NAS through a sync tool was far too
+slow (not finished after 24 h, the NAS overloaded); the offload already copies and
+verifies each file, it can write a second copy straight into a mount.
+
+- **Settings** `[offload] backup` (off by default) and `backup_destination`: a root like
+  `destination`, the same session folder below it. In the dialog, the "Backup" checkbox
+  and its field (completion, "Browse…") under "Root folder"; the root is remembered from
+  one offload to the next (`backup_root`, `remember_backup_root`, file
+  `offload-backup-root` of the data folder). A card of several sessions: one backup
+  folder per session.
+- **The root must exist** (decided on 2026-12-21, "keep it simple"): with a share that is
+  not mounted, the offload cannot start while the box is ticked; no backup "to catch up".
+  `backup_destination(root, name)` refuses it and never creates the root (on Linux an
+  empty mount point exists: it is the folder chosen *inside* the share that is missing),
+  only the session folder. The dialog says so as soon as the box is ticked (read again
+  when the field changes and when the pointer comes over the button), and the button
+  refuses. The backup cannot be the destination folder.
+- **File by file**: `run(…, backup, …)` backs up each file right after its copy, from it
+  (the card is read once; the copy has just been verified), with the same BLAKE3 check
+  and the same "destination full" question. An interruption leaves both sides at the same
+  point. The progress counts both writes (`Progress::backup`: "Backup, copying…").
+- **Catching up**: a file already in the destination (identical) is backed up anyway;
+  offloading the card again completes a missed backup. Not those only the global history
+  knows (they are not copied here).
+- **Deleting from the card**: `Report::backup` and `Report::backed_up`; with a backup
+  asked for, `delete_sources` and `delete_left` only delete what has both its copy
+  **and** its backup (a failed backup: the original stays, "no backup: kept").
+- The backup is **frozen**: `tri` never comes back to it (no ratings, no deletions).
+  Resuming a cull on another machine is another piece of work (#736).
+
 ## API
 
 - `History::open(fichier)`, `History::open_configured(&réglages)`, `History::in_memory()`;
 - `plan(carte, &historique) -> Plan`: images (`Item`: source, size, date, `known`),
   other files; `Plan::to_copy`, `Plan::bytes`;
-- `suggest_folder(&plan, &settings)`, `destination(racine, nom)`;
-- `run(&plan, destination, &réglages, &mut historique, &annulation, progression,
+- `suggest_folder(&plan, &settings)`, `destination(racine, nom)`, `backup_destination(racine, nom)`;
+- `run(&plan, destination, sauvegarde, &réglages, &mut historique, &annulation, progression,
   copie) -> Report` (`copie`: each copy as soon as it is made, for the previews) (copied, skipped, errors, interrupted, duration); `Progress`: files (without those left on the card) and bytes (a skipped file, already offloaded or already there, counts at once: the bar follows the files), and the current step (`Phase`: preparing, copying, writing to the disk `sync_all`, verifying; #470, to tell a slow copy from a stuck one). The dialog shows the step, the file, the throughput, and "Nothing has moved for n s" after 3 s without progress;
 - `Plan::shots`, `Plan::proposed_cuts`, `Plan::sessions`, `Plan::sessions_at`, `Plan::sessions_of` (`Cut`, `CutReason`, `Session`), `History::forget`;
 - `delete_sources(&report)`.
@@ -264,12 +296,13 @@ grouping, as when a folder is opened.
 ## Command line
 
 ```
-tri --offload <carte> [--to <racine>] [--folder <nom>] [--raw-only] [--dry-run] [--previews] [--delete-copied] [--eject] [--session <name>] [--forget]
+tri --offload <carte> [--to <racine>] [--folder <nom>] [--backup <racine>] [--raw-only] [--dry-run] [--previews] [--delete-copied] [--eject] [--session <name>] [--forget]
 ```
 
 On the command line, nothing happens on the card without an explicit option (`--eject`,
 `--delete-copied`; `open_after`, `eject_after`, `delete_after` only apply to the
-interface). `--dry-run` lists what would be copied; `--previews` computes the session's
+interface). `--backup <root>` also backs up the offload (#735; without the option,
+`[offload] backup` and its root apply). `--dry-run` lists what would be copied; `--previews` computes the session's
 thumbnails, previews and analyses during the copy, then waits for the end of the
 computations. Measured (2026-10-17, local disk image,
 Apple Silicon Mac): 4 RAFs (109 MB) copied and verified in 0.23 s; second pass: "nothing

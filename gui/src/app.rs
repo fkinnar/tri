@@ -54559,6 +54559,87 @@ mod tests {
     }
 
     #[test]
+    fn an_offload_with_a_backup_needs_its_folder_then_fills_it() {
+        // #735 : case « Sauvegarde » cochée ; sans le dossier (partage non monté), rien
+        // n'est déchargé ; une fois là, chaque fichier y est copié aussi.
+        let (mut h, dir) = harness();
+        let shots = dir.path().join("CARTE/DCIM/100_TEST");
+        std::fs::create_dir_all(&shots).unwrap();
+        for name in ["A", "B"] {
+            image::RgbImage::from_pixel(32, 24, image::Rgb([90, 90, 90]))
+                .save(shots.join(format!("{name}.JPG")))
+                .unwrap();
+        }
+        let (imports, nas) = (dir.path().join("Imports"), dir.path().join("nas/Imports"));
+        let ctx = h.ctx.clone();
+        let data = h.state().settings.data_dir();
+        let mut settings = h.state().settings.offload.clone();
+        settings.destination = imports.to_string_lossy().into_owned();
+        settings.backup = true;
+        settings.backup_destination = nas.to_string_lossy().into_owned();
+        settings.previews = false;
+        settings.open_after = false;
+        settings.eject_after = false;
+        let dialog = OffloadDialog::new(dir.path().join("CARTE"), CENTRED, settings, data, &ctx);
+        h.state_mut().offload = Some(dialog);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while h.query_by_label("Décharger").is_none() {
+            assert!(Instant::now() < deadline, "boîte jamais prête");
+            h.run_steps(1);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        settle_dialog(&mut h);
+        // Le dossier de sauvegarde manque : dit, et le déchargement refusé.
+        h.get_by_label(&t!("offload-backup-not-found"));
+        h.get_by_label("Décharger").click();
+        h.run_steps(5);
+        assert!(
+            h.query_by_label("Décharger").is_some(),
+            "toujours à choisir"
+        );
+        assert!(!imports.exists(), "rien n'est déchargé sans la sauvegarde");
+        assert!(
+            !nas.exists(),
+            "la racine des sauvegardes n'est jamais créée"
+        );
+        // Le partage monté : le même bouton décharge, et sauvegarde.
+        // (Le bouton existe ; l'action est lancée directement : un second clic simulé
+        // n'est pas toujours vu.)
+        std::fs::create_dir_all(&nas).unwrap();
+        h.get_by_label("Décharger");
+        h.state_mut().offload.as_mut().unwrap().start(&ctx);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while h.query_by_label_contains("2 fichiers copiés").is_none() {
+            assert!(Instant::now() < deadline, "jamais copié");
+            h.run_steps(1);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let folders = |root: &Path| -> Vec<PathBuf> {
+            std::fs::read_dir(root)
+                .unwrap()
+                .flatten()
+                .map(|e| e.path())
+                .collect()
+        };
+        let (session, saved) = (folders(&imports), folders(&nas));
+        assert_eq!((session.len(), saved.len()), (1, 1));
+        assert_eq!(session[0].file_name(), saved[0].file_name(), "même dossier");
+        for name in ["A.JPG", "B.JPG"] {
+            assert_eq!(
+                std::fs::read(saved[0].join(name)).unwrap(),
+                std::fs::read(shots.join(name)).unwrap()
+            );
+        }
+        // Le bilan le dit, et la racine est retenue pour la prochaine fois.
+        h.get_by_label_contains(&nas.to_string_lossy());
+        let data = h.state().settings.data_dir().unwrap();
+        assert_eq!(
+            tri::offload::backup_root(&h.state().settings.offload, Some(&data)),
+            nas.to_string_lossy()
+        );
+    }
+
+    #[test]
     fn raws_offloaded_alone_are_known_in_the_gallery() {
         // Retour du 26/11/2026 : RAW seuls déchargés, la galerie les cochait encore.
         let (mut h, dir) = harness();

@@ -2124,6 +2124,11 @@ offload-ignored = { $n ->
    *[other] { $n } autres fichiers (vidéos, fichiers du boîtier) ne sont pas copiés.
 }
 offload-root = Dossier racine
+offload-backup = Sauvegarde
+offload-backup-tip = Copie aussi chaque fichier dans ce dossier (un NAS monté, un second disque), vérifié comme la copie. Le dossier doit exister. Rien n'est supprimé de la carte sans sa sauvegarde.
+offload-backup-not-found = Dossier de sauvegarde introuvable.
+offload-backed-up = Sauvegarde : { $n } dans { $path }
+offload-phase-backup = Sauvegarde, { $phase }
 offload-session = Dossier de la séance
 offload-session-tip = Proposé : AAAA-MM-JJ_ (date de la plus récente image à copier), à compléter (« _Self ») ou à remplacer entièrement ; l'année, si on la veut, va dans le dossier racine. Vide : directement dans le dossier racine.
 offload-destination = Destination : { $path }

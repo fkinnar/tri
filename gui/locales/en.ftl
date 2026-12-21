@@ -2118,6 +2118,11 @@ offload-ignored = { $n ->
    *[other] { $n } other files (videos, camera files) are not copied.
 }
 offload-root = Root folder
+offload-backup = Backup
+offload-backup-tip = Also copies every file into this folder (a mounted NAS, a second disk), verified like the copy. The folder must exist. Nothing is deleted from the card without its backup.
+offload-backup-not-found = Backup folder not found.
+offload-backed-up = Backup: { $n } in { $path }
+offload-phase-backup = Backup, { $phase }
 offload-session = Session folder
 offload-session-tip = Suggested: YYYY-MM-DD_ (date of the newest image to copy), to complete ("_Self") or replace entirely; the year, if wanted, goes in the root folder. Empty: straight into the root folder.
 offload-destination = Destination: { $path }
