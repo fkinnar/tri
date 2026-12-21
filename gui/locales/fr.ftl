@@ -2129,6 +2129,7 @@ offload-backup-tip = Copie aussi chaque fichier dans ce dossier (un NAS monté, 
 offload-backup-not-found = Dossier de sauvegarde introuvable.
 offload-backup-going = Sauvegarde en tâche de fond vers { $path }
 offload-backup-then-delete = La carte sera vidée une fois la sauvegarde finie.
+offload-backup-progress = Sauvegarde · { $done } / { $total } fichiers
 offload-backup-status = sauvegarde de « { $name } » { $done }/{ $total }
 offload-backup-summary = Sauvegarde de « { $name } » : { $n } fichiers, { $errors } erreurs
 offload-backup-summary-deleted = , carte vidée

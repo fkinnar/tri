@@ -101,6 +101,8 @@ pub struct BackupJob {
     /// Bilan des copies (posé quand elles sont finies), complété par celui de la
     /// sauvegarde.
     report: Option<Report>,
+    /// Bilan de la sauvegarde, reçu (parfois avant celui des copies).
+    saved: Option<offload::Saved>,
     settings: OffloadSettings,
     /// À faire une fois tout sauvegardé : supprimer de la carte, puis l'éjecter.
     delete: bool,
@@ -142,18 +144,16 @@ impl BackupJob {
         self.cancel.store(true, Ordering::Relaxed);
     }
 
-    /// Suit la sauvegarde ; à sa fin (une seule fois), la carte est vidée si c'était
-    /// demandé et que tout est sauvegardé, et le bilan rendu.
-    pub fn tick(&mut self) -> Option<BackupEnd> {
-        let mut saved = None;
+    /// Lit ce que le fil a dit depuis la dernière fois.
+    fn poll(&mut self) {
         loop {
             match self.rx.try_recv() {
                 Ok(Saving::Progress(p)) => self.progress = p,
-                Ok(Saving::Done(done)) => saved = Some(done),
+                Ok(Saving::Done(done)) => self.saved = Some(done),
                 Err(mpsc::TryRecvError::Empty) => break,
                 // Fil perdu sans bilan : rien n'est tenu pour sauvegardé.
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    saved.get_or_insert(offload::Saved {
+                    self.saved.get_or_insert(offload::Saved {
                         cancelled: true,
                         ..Default::default()
                     });
@@ -161,7 +161,33 @@ impl BackupJob {
                 }
             }
         }
-        let saved = saved?;
+    }
+
+    /// Avancement pour la boîte, sous celui des copies : (fraction, texte).
+    fn bar(&mut self) -> (f32, String) {
+        self.poll();
+        let p = &self.progress;
+        let fraction = if p.bytes_total > 0 {
+            p.bytes_done as f32 / p.bytes_total as f32
+        } else {
+            0.0
+        };
+        (
+            fraction,
+            t!(
+                "offload-backup-progress",
+                done = p.files_done,
+                total = p.files_total
+            ),
+        )
+    }
+
+    /// Suit la sauvegarde ; à sa fin (une seule fois), la carte est vidée si c'était
+    /// demandé et que tout est sauvegardé, et le bilan rendu.
+    pub fn tick(&mut self) -> Option<BackupEnd> {
+        self.poll();
+        self.report.as_ref()?;
+        let saved = self.saved.take()?;
         let mut report = self.report.take()?;
         let errors = saved.errors.len();
         report.absorb_backup(saved);
@@ -1092,6 +1118,7 @@ impl OffloadDialog {
                 progress: Progress::default(),
                 cancel: cancel.clone(),
                 report: None,
+                saved: None,
                 settings: settings.clone(),
                 delete: false,
                 eject: false,
@@ -1351,6 +1378,8 @@ impl OffloadDialog {
         let mut background = false;
         let mut new_source = None;
         let saving_note = self.saving_note;
+        // La sauvegarde avance derrière les copies : sa barre sous la leur.
+        let saving_bar = self.saving.as_mut().map(BackupJob::bar);
         let source = self.source.clone();
         let name = source.file_name().map_or_else(
             || source.display().to_string(),
@@ -1925,6 +1954,9 @@ impl OffloadDialog {
                             mb = megabytes(progress.bytes_done),
                             total_mb = megabytes(progress.bytes_total)
                         )));
+                        if let Some((fraction, text)) = &saving_bar {
+                            ui.add(egui::ProgressBar::new(*fraction).text(text.as_str()));
+                        }
                         // Ce qui se fait, le débit, et depuis quand rien ne bouge (#470) :
                         // lent ou bloqué, et où.
                         let elapsed = started.elapsed().as_secs_f64();
@@ -2169,6 +2201,42 @@ fn session_cache(previews: &SessionPreviews, destination: &Path) {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn a_backup_shows_its_progress_and_keeps_an_early_outcome() {
+        // La barre de la sauvegarde sous celle des copies (retour du 21/12/2026) ; un
+        // bilan de sauvegarde arrivé avant celui des copies n'est pas perdu.
+        let (tx, rx) = mpsc::channel();
+        let mut job = BackupJob {
+            source: PathBuf::from("/CARTE"),
+            rx,
+            progress: Progress::default(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            report: None,
+            saved: None,
+            settings: OffloadSettings::default(),
+            delete: false,
+            eject: false,
+        };
+        let _ = tx.send(Saving::Progress(Progress {
+            files_done: 58,
+            files_total: 316,
+            bytes_done: 1,
+            bytes_total: 4,
+            backup: true,
+            ..Progress::default()
+        }));
+        let (fraction, text) = job.bar();
+        assert_eq!(fraction, 0.25);
+        assert_eq!(text, t!("offload-backup-progress", done = 58, total = 316));
+        let _ = tx.send(Saving::Done(offload::Saved::default()));
+        let _ = job.bar();
+        assert!(job.tick().is_none(), "les copies ne sont pas finies");
+        job.report = Some(Report::default());
+        let end = job.tick().expect("fini");
+        assert!(!end.failed, "{}", end.summary);
+        assert!(job.tick().is_none(), "une seule fois");
+    }
 
     /// Une carte de trois jours, les deux premiers déjà déchargés si `known`.
     fn rows(known: [bool; 3]) -> Vec<SessionRow> {

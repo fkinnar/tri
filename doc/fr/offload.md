@@ -297,7 +297,8 @@ directement dans un montage.
   celui des copies (`Report::absorb_backup`) ; d'ici là, rien n'est tenu pour sauvegardé.
   L'avancement de la sauvegarde est à part (`Progress::backup`). Faute de place dans la
   sauvegarde, elle s'arrête sans question (erreur au bilan).
-- **Dans l'interface** : le bilan s'affiche et la séance s'ouvre dès la fin des copies ;
+- **Dans l'interface** : pendant les copies, la sauvegarde a sa barre sous la leur
+  (`BackupJob::bar`) ; le bilan s'affiche et la séance s'ouvre dès la fin des copies ;
   la sauvegarde passe à l'application (`BackupJob`, `OffloadDialog::take_backup`), avec
   sa barre parmi les tâches de fond (« × » : l'arrêter) et son bilan dans la barre d'état.
   La boîte est libre pour la carte suivante. **Vider la carte attend la sauvegarde**, et

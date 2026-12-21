@@ -54662,6 +54662,9 @@ mod tests {
                 .map(|e| e.path())
                 .collect()
         };
+        // Pendant les copies, la sauvegarde avait sa barre sous la leur ; elle n'est plus
+        // dans le bilan.
+        assert!(h.query_by_label_contains("Sauvegarde · ").is_none());
         // Les copies faites, le bilan est là ; la sauvegarde finit en tâche de fond
         // (retour du 21/12/2026), suivie par l'application, et la carte n'est vidée
         // qu'après elle.

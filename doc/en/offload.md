@@ -282,7 +282,8 @@ verifies each file, it can write a second copy straight into a mount.
   (`Report::absorb_backup`); until then, nothing counts as backed up. The progress of the
   backup is separate (`Progress::backup`). When the backup runs out of space, it stops
   without asking (error in the outcome).
-- **In the interface**: the summary shows and the session opens as soon as the copies are
+- **In the interface**: during the copies, the backup has its bar under theirs
+  (`BackupJob::bar`); the summary shows and the session opens as soon as the copies are
   done; the backup moves to the application (`BackupJob`, `OffloadDialog::take_backup`),
   with its bar among the background tasks ("×": stop it) and its outcome in the status
   bar. The dialog is free for the next card. **Emptying the card waits for the backup**,
