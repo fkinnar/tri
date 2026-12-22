@@ -78,6 +78,9 @@ besoins de tous, pas seulement les siens.
   - **éjecter la carte à la fin** (`eject_after`, oui), sauf si la copie a été
     interrompue ;
   - **supprimer de la carte les fichiers copiés et vérifiés** (`delete_after`, non) :
+    la case n'est **proposée que si le réglage est activé** (décidé le 21/12/2026 :
+    vider la carte au déchargement est une mauvaise habitude, la case n'a pas à être
+    sous la main ; `OffloadDialog::offer_delete`), cochée alors par défaut ;
     `delete_sources` — ceux copiés pendant ce déchargement **et** ceux déjà présents à
     l'identique dans la destination (`Report::already_there`, empreinte comparée : carte
     déchargée une seconde fois au même endroit ; ajouté le 17/10/2026, ils restaient

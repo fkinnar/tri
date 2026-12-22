@@ -1,0 +1,1 @@
+- **Changed**: in the offload dialog, "Delete the copied and verified files from the card" is now hidden unless `[offload] delete_after` is enabled in the settings (it is then offered, ticked). Emptying a card at offload is not a habit to encourage; the command line still has `--delete-copied`.

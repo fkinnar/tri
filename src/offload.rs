@@ -44,7 +44,8 @@ pub struct OffloadSettings {
     pub open_after: bool,
     /// À la fin : éjecter la carte.
     pub eject_after: bool,
-    /// À la fin : supprimer de la carte les fichiers copiés et vérifiés.
+    /// À la fin : supprimer de la carte les fichiers copiés et vérifiés. Dans l'interface,
+    /// la case n'est proposée (et cochée) que si ce réglage est activé.
     pub delete_after: bool,
     /// Avec `raw_only` et `delete_after` : supprimer aussi les images laissées sur la
     /// carte (les JPEG du boîtier, non copiés).
