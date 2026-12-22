@@ -23,7 +23,7 @@
 //!       saturation, pixels saturés et bouchés, voir `tri::exposure` ;
 //!   tri <dossier> --metadata [--raw|--flat] [--depth N]
 //!       métadonnées de prise de vue de chaque image, voir `tri::metadata` ;
-//!   tri --offload <carte> [--session <AAAA-MM-JJ[_HHMM]>] [--to <racine>] [--folder <nom>] [--raw-only] [--dry-run] [--previews] [--delete-copied [--delete-left]] [--eject] [--forget]
+//!   tri --offload <carte> [--session <AAAA-MM-JJ[_HHMM]>] [--to <racine>] [--folder <nom>] [--backup <racine>] [--raw-only] [--dry-run] [--previews] [--delete-copied [--delete-left]] [--eject] [--forget]
 //!       décharge une carte : copie vérifiée des images vers <racine>/<nom> (défauts :
 //!       `[offload] destination`, nom proposé AAAA/AAAA-MM-JJ), sans les fichiers déjà
 //!       déchargés ; `--raw-only` laisse les JPEG sur la carte ; `--previews` calcule
@@ -188,6 +188,8 @@ struct Args {
     offload: Option<PathBuf>,
     to: Option<PathBuf>,
     folder: Option<String>,
+    /// `--backup <racine>` : sauvegarde du déchargement (#735).
+    backup: Option<PathBuf>,
     /// `--session AAAA-MM-JJ` : décharger une seule séance de la carte (#507).
     session: Option<String>,
     /// Gabarit des noms d'export (`--name`), à la place de celui du préréglage.
@@ -569,6 +571,7 @@ fn parse() -> AnyResult<Args> {
             "--offload" => args.offload = Some(value()?.into()),
             "--to" => args.to = Some(value()?.into()),
             "--folder" => args.folder = Some(value()?),
+            "--backup" => args.backup = Some(value()?.into()),
             "--session" => args.session = Some(value()?),
             "--name" => args.name = Some(value()?),
             "--raw-only" => args.raw_only = true,
@@ -1026,6 +1029,23 @@ fn offload(settings: &EngineSettings, args: &Args, card: &std::path::Path) -> An
         "{}",
         t!("cli-destination", path = dest.display().to_string())
     );
+    // Sauvegarde (#735) : `--backup <racine>`, sinon celle des réglages si elle est
+    // activée. Sa racine doit exister (partage non monté : rien n'est déchargé).
+    let backup_root = args.backup.clone().or_else(|| {
+        s.backup.then(|| {
+            settings::expand_home(&offload::backup_root(s, settings.data_dir().as_deref()))
+        })
+    });
+    let backup = match &backup_root {
+        Some(root) => Some(offload::backup_destination(root, &folder)?),
+        None => None,
+    };
+    if let Some(backup) = &backup {
+        println!(
+            "{}",
+            t!("cli-offload-backup", path = backup.display().to_string())
+        );
+    }
     let (there, _) = offload::already_in(&plan, s, &dest);
     if there > 0 {
         println!("{}", t!("cli-already-there", n = there));
@@ -1036,7 +1056,38 @@ fn offload(settings: &EngineSettings, args: &Args, card: &std::path::Path) -> An
         }
         return Ok(());
     }
-    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // La sauvegarde se fait en tâche de fond, derrière les copies ; son avancement ne
+    // s'affiche qu'une fois les copies finies (une seule ligne à la fois).
+    let waiting = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let saver = backup.as_ref().map(|_| {
+        let shown = waiting.clone();
+        offload::Backup::start(
+            plan.to_copy(s).count(),
+            plan.bytes(s),
+            s.verify,
+            cancel.clone(),
+            // Interrompu avant la fin : l'interface reprend la sauvegarde à son prochain
+            // lancement, à partir des copies.
+            settings
+                .data_dir()
+                .as_deref()
+                .map(offload::Pending::in_data),
+            move |p| {
+                if shown.load(std::sync::atomic::Ordering::Relaxed) {
+                    print!(
+                        "\r  {}",
+                        t!(
+                            "cli-offload-backup-progress",
+                            done = p.files_done,
+                            total = p.files_total
+                        )
+                    );
+                    let _ = std::io::stdout().flush();
+                }
+            },
+        )
+    });
     // Aperçus pendant la copie (issue n° 40) : chaque photo copiée rejoint le calcul.
     let work = match args.previews {
         true => Some(start_previews(settings, &dest)?),
@@ -1046,9 +1097,10 @@ fn offload(settings: &EngineSettings, args: &Args, card: &std::path::Path) -> An
         work.scheduler.set_folder(Vec::new());
     }
     let mut copies = Vec::new();
-    let report = offload::run(
+    let mut report = offload::run(
         &plan,
         &dest,
+        saver.as_ref().zip(backup.as_deref()),
         s,
         &mut history,
         &cancel,
@@ -1095,6 +1147,13 @@ fn offload(settings: &EngineSettings, args: &Args, card: &std::path::Path) -> An
         },
     );
     println!();
+    // Les sauvegardes encore en file : attendues ici, avant le bilan et toute
+    // suppression de la carte.
+    if let Some(saver) = saver {
+        waiting.store(true, std::sync::atomic::Ordering::Relaxed);
+        report.absorb_backup(saver.finish());
+        println!();
+    }
     for (file, error) in &report.errors {
         eprintln!("{}\t{} : {error}", t!("cli-error"), file.display());
     }
@@ -1110,6 +1169,12 @@ fn offload(settings: &EngineSettings, args: &Args, card: &std::path::Path) -> An
             time = format!("{:.1?}", report.elapsed)
         )
     );
+    if report.backup.is_some() {
+        println!(
+            "{}",
+            t!("cli-offload-backed-up", n = report.backed_up.len())
+        );
+    }
     // En ligne de commande, rien ne se fait sur la carte sans option explicite.
     // Ni après un déchargement arrêté (faute de place, interrompu) : la carte garde tout
     // (revue du 14/12/2026 : l'interface s'en gardait, pas la ligne de commande).

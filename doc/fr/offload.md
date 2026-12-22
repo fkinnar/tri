@@ -264,13 +264,73 @@ histogrammes, netteté, regroupement, comme à l'ouverture d'un dossier.
 - Limite connue : en arrière-plan, pendant qu'on regarde un autre dossier, deux workers
   LibRaw peuvent tourner en même temps (celui du dossier affiché, celui de la séance).
 
+## Sauvegarde (21/12/2026, #735)
+
+Idée de l'utilisateur : synchroniser le dossier déchargé vers un NAS par un outil de
+synchronisation était beaucoup trop lent (pas fini après 24 h, le NAS à genoux) ; le
+déchargement copie et vérifie déjà chaque fichier, il peut en écrire une seconde copie
+directement dans un montage.
+
+- **Réglages** `[offload] backup` (non par défaut) et `backup_destination` : une racine
+  comme `destination`, le même dossier de séance dessous. Dans la boîte, la case
+  « Sauvegarde » et son champ (complétion, « Parcourir… ») sous « Dossier racine » ; la
+  racine est retenue d'un déchargement à l'autre (`backup_root`, `remember_backup_root`,
+  fichier `offload-backup-root` du dossier de données), la case aussi (`backup_on`,
+  `remember_backup_on`, fichier `offload-backup-on` ; la ligne de commande, elle, ne suit
+  que le réglage). Désigner un dossier dans le champ vide coche la case, le vider la
+  décoche (retour du 21/12/2026 : un dossier choisi, la case oubliée). Carte de plusieurs séances : un
+  dossier de sauvegarde par séance.
+- **La racine doit exister** (décidé le 21/12/2026, « ne pas se prendre la tête ») :
+  avec un partage non monté, on ne peut pas décharger tant que la case est cochée ; pas
+  de sauvegarde « à rattraper ». `backup_destination(racine, nom)` le refuse et ne crée
+  jamais la racine (sous Linux, un point de montage vide existe : c'est le dossier choisi
+  *dans* le partage qui manque), seulement le dossier de la séance. La boîte le dit dès
+  que la case est cochée (relu quand le champ change et en venant sur le bouton), et le
+  bouton le refuse. La sauvegarde ne peut pas être le dossier de destination.
+- **En tâche de fond** (retour du 21/12/2026 : vers un NAS, la sauvegarde ralentissait
+  le déchargement et la boîte disait « Rien n'a bougé… » pendant ses écritures) :
+  `Backup::start` lance un fil qui sauvegarde chaque fichier à partir de sa copie (la
+  carte n'est lue qu'une fois ; la copie vient d'être vérifiée), avec la même
+  vérification BLAKE3, pendant que `run(…, Some((&sauvegarde, dossier)), …)` copie le
+  suivant. `run` rend la main dès que les copies sont faites : la séance est utilisable.
+  `Backup::finish` attend la fin de la file et rend son bilan (`Saved`), à verser dans
+  celui des copies (`Report::absorb_backup`) ; d'ici là, rien n'est tenu pour sauvegardé.
+  L'avancement de la sauvegarde est à part (`Progress::backup`). Faute de place dans la
+  sauvegarde, elle s'arrête sans question (erreur au bilan).
+- **Dans l'interface** : pendant les copies, la sauvegarde a sa barre sous la leur
+  (`BackupJob::bar`) ; le bilan s'affiche et la séance s'ouvre dès la fin des copies ;
+  la sauvegarde passe à l'application (`BackupJob`, `OffloadDialog::take_backup`), avec
+  sa barre parmi les tâches de fond (« × » : l'arrêter) et son bilan dans la barre d'état.
+  La boîte est libre pour la carte suivante. **Vider la carte attend la sauvegarde**, et
+  son éjection aussi dans ce cas ; sans suppression demandée, la carte est éjectée dès
+  les copies faites (la sauvegarde ne la lit pas).
+- **Reprise** (retour du 21/12/2026 : une sauvegarde de plusieurs heures en Wi-Fi) : ce
+  qui reste à sauvegarder est tenu dans un journal du dossier de données (`Pending`,
+  `offload-backup-pending.tsv` : `+` demandé, `-` fait). Quitter `tri`, arrêter la
+  sauvegarde ou une erreur laissent le reste en attente ; au lancement suivant de
+  l'interface, `resume` (`BackupJob::resume`) le reprend **à partir des copies locales**,
+  sans la carte, avec sa barre et son bilan. Une copie supprimée depuis est oubliée ; un
+  partage non monté laisse tout en attente (dit dans la barre d'état), jamais créé à sa
+  place. Une séance renommée ou déplacée avant la fin n'est pas suivie. Rien n'est
+  supprimé de la carte à une reprise.
+- **En ligne de commande** : la sauvegarde est attendue avant le bilan.
+- **Rattrapage** : un fichier déjà dans la destination (à l'identique) est sauvegardé
+  quand même ; redécharger la carte complète une sauvegarde manquée. Pas ceux que seul
+  l'historique global connaît (ils ne sont pas copiés ici).
+- **Suppression de la carte** : `Report::backup` et `Report::backed_up` ; avec une
+  sauvegarde demandée, `delete_sources` et `delete_left` ne suppriment que ce dont la
+  copie **et** la sauvegarde sont faites (une sauvegarde échouée : l'original reste,
+  « pas de sauvegarde : conservé »).
+- La sauvegarde est **figée** : `tri` n'y revient jamais (ni notes, ni suppressions).
+  Reprendre un tri sur une autre machine est un autre chantier (#736).
+
 ## API
 
 - `History::open(fichier)`, `History::open_configured(&réglages)`, `History::in_memory()` ;
 - `plan(carte, &historique) -> Plan` : images (`Item` : source, taille, date, `known`),
   autres fichiers ; `Plan::to_copy`, `Plan::bytes` ;
-- `suggest_folder(&plan, &réglages)`, `destination(racine, nom)` ;
-- `run(&plan, destination, &réglages, &mut historique, &annulation, progression,
+- `suggest_folder(&plan, &réglages)`, `destination(racine, nom)`, `backup_destination(racine, nom)` ;
+- `run(&plan, destination, sauvegarde, &réglages, &mut historique, &annulation, progression,
   copie) -> Report` (`copie` : chaque copie dès qu'elle est faite, pour les aperçus) (copiés, ignorés, erreurs, interrompu, durée) ; `Progress` : fichiers (sans ceux laissés sur la carte) et octets (un fichier passé, déjà déchargé ou déjà présent, compte d'un coup : la barre suit les fichiers), et l'étape en cours (`Phase` : préparation, copie, écriture sur le disque `sync_all`, vérification ; #470, pour distinguer une copie lente d'une copie bloquée). La boîte montre l'étape, le fichier, le débit, et « Rien n'a bougé depuis n s » au-delà de 3 s sans avancement ;
 - `Plan::shots`, `Plan::proposed_cuts`, `Plan::sessions`, `Plan::sessions_at`, `Plan::sessions_of` (`Cut`, `CutReason`, `Session`), `History::forget` ;
 - `delete_sources(&report)`.
@@ -278,12 +338,13 @@ histogrammes, netteté, regroupement, comme à l'ouverture d'un dossier.
 ## Ligne de commande
 
 ```
-tri --offload <carte> [--to <racine>] [--folder <nom>] [--raw-only] [--dry-run] [--previews] [--delete-copied] [--eject] [--session <nom>] [--forget]
+tri --offload <carte> [--to <racine>] [--folder <nom>] [--backup <racine>] [--raw-only] [--dry-run] [--previews] [--delete-copied] [--eject] [--session <nom>] [--forget]
 ```
 
 En ligne de commande, rien ne se fait sur la carte sans option explicite (`--eject`,
 `--delete-copied` ; `open_after`, `eject_after`, `delete_after` ne valent que pour
-l'interface). `--dry-run` liste ce qui serait copié ; `--previews` calcule vignettes, aperçus et
+l'interface). `--backup <racine>` sauvegarde aussi le déchargement (#735 ; sans
+l'option, `[offload] backup` et sa racine valent). `--dry-run` liste ce qui serait copié ; `--previews` calcule vignettes, aperçus et
 analyses de la séance pendant la copie, puis attend la fin des calculs. Mesuré (17/10/2026, image disque locale, Mac Apple Silicon) :
 4 RAF (109 Mo) copiés et vérifiés en 0,23 s ; second passage : « rien à copier ».
 

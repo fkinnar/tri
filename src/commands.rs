@@ -266,12 +266,13 @@ pub const COMMANDS: &[Command] = &[
     Command {
         id: "offload",
         theme: Theme::Offload,
-        syntax: "tri --offload <card> [--session <day>] [--to <root>] [--folder <name>] [--raw-only] [--dry-run] [--previews] [--delete-copied [--delete-left]] [--eject] [--forget]",
+        syntax: "tri --offload <card> [--session <day>] [--to <root>] [--folder <name>] [--backup <root>] [--raw-only] [--dry-run] [--previews] [--delete-copied [--delete-left]] [--eject] [--forget]",
         main: &["--offload"],
         options: opts![
             "--session",
             "--to",
             "--folder",
+            "--backup",
             "--raw-only",
             "--dry-run",
             "--previews",
