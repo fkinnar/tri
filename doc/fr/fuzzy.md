@@ -12,7 +12,8 @@ servir aussi :
 
 - **`NameFilter`** : filtre de la grille par nom de fichier (`/` ou Ctrl+F), sur le même
   trait `Filter` que les autres filtres (combinable avec étoiles, couleurs…) ; porte sur le
-  nom seul, pas le dossier ;
+  nom seul, pas le dossier ; une liste (« 1234,2345 », champ `separator`) garde les images
+  qui correspondent à l'un de ses éléments, les éléments vides ignorés ;
 - la **recherche de dossiers** (`places::DirSearch`, voir `places.md`) ;
 - l'aide et la fenêtre de réglages, par **`find(requête, champs)`** (22/10/2026) :
   chaque mot dans un des champs d'une entrée (libellé, identifiant, description,

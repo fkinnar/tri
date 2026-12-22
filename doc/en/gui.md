@@ -757,7 +757,7 @@ system one ("cold" measurements, experiments).
   line, and stay there while the width does not change; with no result, the rating bar
   stays, its buttons greyed (feedback of 2026-11-23: it disappeared); widths measured on the previous
   frame), live filter by file name (`tri::fuzzy::NameFilter`,
-  combined with the other filters, "Clear" empties it too); Enter keeps the filter and
+  combined with the other filters, "Clear" empties it too); a **list** ("1234,2345", separator `[gui.grid] search_separator`) keeps the photos matching any of its items (the numbers a client picked, #739); Enter keeps the filter and
   gives the keyboard back to the grid, Esc clears it. **Folders**: field under the title;
   during the search, the results replace the tree (see `places.md`: `~/…`, `/…`,
   otherwise from the pointed folder); ↑ ↓ choose, Enter or a click opens (and shows the
