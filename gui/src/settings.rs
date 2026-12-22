@@ -764,6 +764,9 @@ pub struct GridSettings {
     /// Largeur minimale de ce champ quand la barre manque de place (le tri et le nombre
     /// d'images passent alors dans un menu « … », issue n° 71).
     pub search_min_width: f32,
+    /// Ce qui sépare les éléments d'une liste dans ce champ (« 1234,2345 » : l'un ou
+    /// l'autre) : un caractère.
+    pub search_separator: char,
     /// Rendu des vignettes (#114) : JPEG boîtier, dernier développement, un logiciel, ou
     /// LibRaw ; un développement absent retombe sur le rendu LibRaw. Changé à la volée
     /// dans la barre des filtres (`f d`), retenu d'une session à l'autre.
@@ -818,6 +821,7 @@ impl Default for GridSettings {
             render_wait_ms: 2000,
             search_width: 200.0,
             search_min_width: 80.0,
+            search_separator: ',',
             render: crate::grid_render::GridRender::Embedded,
             cover_default: crate::grid_render::CoverDefault::Latest,
             version: tri::versions::Shown::Original,

@@ -1620,6 +1620,10 @@ pub struct TriApp {
     /// Copies et déplacements mis en arrière-plan (issue n° 72), suivis jusqu'à leur fin ;
     /// la boîte des fichiers reste libre pour le reste.
     background_transfers: Vec<crate::files::FileDialog>,
+    /// Sauvegardes de déchargements qui finissent en tâche de fond (#735).
+    backups: Vec<crate::offload::BackupJob>,
+    /// Les sauvegardes inachevées d'un lancement précédent ont été reprises.
+    backups_resumed: bool,
     /// Recadrage en cours (plein écran, `r`) : une version de l'image.
     crop: Option<crate::crop::Crop>,
     /// Version commencée depuis la grille : on y revient en la quittant (retour du
@@ -3325,6 +3329,8 @@ impl TriApp {
             mark_picker: None,
             file_dialog: None,
             background_transfers: Vec::new(),
+            backups: Vec::new(),
+            backups_resumed: false,
             crop: None,
             crop_from_grid: false,
             version_shown: None,
@@ -12442,6 +12448,34 @@ impl TriApp {
     /// Boîte de déchargement : affichage, et suites (ouvrir la séance, éjecter la carte),
     /// choisies avant la copie et enchaînées à la fin.
     fn offload_dialog(&mut self, ctx: &egui::Context) {
+        // Sauvegardes qu'un lancement précédent n'a pas finies : reprises d'elles-mêmes, à
+        // partir des copies locales.
+        if !std::mem::replace(&mut self.backups_resumed, true)
+            && let Some(data) = self.settings.data_dir()
+        {
+            let (job, waiting) =
+                crate::offload::BackupJob::resume(&data, &self.settings.offload, ctx);
+            self.backups.extend(job);
+            if waiting > 0 {
+                self.notice = Some((t!("offload-backup-waiting", n = waiting), false));
+            }
+        }
+        // Sauvegardes en tâche de fond (#735) : à leur fin, le bilan dans la barre d'état,
+        // et la carte vidée est éjectée si c'était demandé.
+        let mut ended = Vec::new();
+        self.backups.retain_mut(|job| match job.tick() {
+            Some(end) => {
+                ended.push(end);
+                false
+            }
+            None => true,
+        });
+        for end in ended {
+            self.notice = Some((end.summary, end.failed));
+            if let Some(volume) = end.eject {
+                self.start_eject(ctx, volume);
+            }
+        }
         // Plus de copie, et plus rien à calculer : les schedulers des séances s'arrêtent.
         if self.offload.is_none() {
             self.session_previews
@@ -12456,6 +12490,10 @@ impl TriApp {
         } else {
             dialog.show(ctx)
         };
+        // Copies finies : la sauvegarde continue ici, la boîte est libre.
+        if let Some(job) = dialog.take_backup() {
+            self.backups.push(job);
+        }
         if matches!(request, Some(OffloadRequest::Finished { .. }))
             && let Some(session) = dialog.destination()
         {
@@ -13925,8 +13963,10 @@ impl TriApp {
         } else {
             self.filter
         };
+        let separator = self.gui.grid.search_separator.to_string();
         let base = tri::fuzzy::NameFilter {
             query: &self.name_query,
+            separator: &separator,
         }
         .apply(
             tri::developments::ActiveEngines(&engines)
@@ -25555,6 +25595,16 @@ impl TriApp {
                 cancel: None,
             });
         }
+        for (i, job) in self.backups.iter().enumerate() {
+            let (text, fraction) = job.status();
+            tasks.push(Task {
+                text,
+                fraction,
+                tip: None,
+                click: None,
+                cancel: Some((t!("status-stop-backup"), StatusClick::CancelBackup(i))),
+            });
+        }
         tasks
     }
 
@@ -33928,6 +33978,11 @@ impl eframe::App for TriApp {
                     task.cancel();
                 }
             }
+            Some(StatusClick::CancelBackup(i)) => {
+                if let Some(job) = self.backups.get(i) {
+                    job.cancel();
+                }
+            }
             Some(StatusClick::Action(action)) => self.perform(&ctx, action),
             Some(StatusClick::RevealOffload) => {
                 if let Some(dialog) = &mut self.offload {
@@ -34754,6 +34809,8 @@ enum StatusClick {
     CancelRootsWalk,
     /// Progression d'une copie en arrière-plan : réafficher sa boîte.
     RevealTransfer,
+    /// Arrêter une sauvegarde de déchargement (#735), par son rang.
+    CancelBackup(usize),
     /// Ouvrir la séance déchargée en arrière-plan.
     OpenOffloaded,
     /// Ne plus la proposer.
@@ -47672,6 +47729,45 @@ mod tests {
     }
 
     #[test]
+    fn a_list_in_the_search_field_keeps_each_of_its_photos() {
+        // Idée de l'utilisateur, 21/12/2026 (#739) : les numéros choisis par un client,
+        // d'un coup, « 1234,2345 ».
+        let (mut h, _dir) = harness_files(
+            &[
+                "DSCF0305.jpg",
+                "DSCF0306.jpg",
+                "DSCF0412.jpg",
+                "DSCF0520.jpg",
+            ],
+            32,
+            24,
+        );
+        run_until(&mut h, |app| app.files.len() == 4);
+        let shown = |app: &TriApp| -> Vec<String> {
+            let mut names: Vec<String> = app
+                .files
+                .iter()
+                .map(|f| f.path.file_name().unwrap().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            names
+        };
+        h.state_mut().name_query = "0305, 0520".into();
+        h.state_mut().apply_filter();
+        h.run_steps(2);
+        assert_eq!(shown(h.state()), ["DSCF0305.jpg", "DSCF0520.jpg"]);
+        // Le séparateur des réglages.
+        h.state_mut().gui.grid.search_separator = ';';
+        h.state_mut().apply_filter();
+        h.run_steps(2);
+        assert!(shown(h.state()).is_empty());
+        h.state_mut().name_query = "0306;0412".into();
+        h.state_mut().apply_filter();
+        h.run_steps(2);
+        assert_eq!(shown(h.state()), ["DSCF0306.jpg", "DSCF0412.jpg"]);
+    }
+
+    #[test]
     fn a_filter_change_shows_the_image_count_for_a_moment() {
         // Idée de l'utilisateur, 27/10/2026 : « JPEG » seul dans un dossier de RAW ne
         // laissait rien, sans qu'on le remarque.
@@ -54557,6 +54653,191 @@ mod tests {
             .and_then(|o| o.picker.as_ref())
             .map(|(_, p)| p.checked.len());
         assert_eq!(photos, Some(2), "toute la carte");
+    }
+
+    #[test]
+    fn an_offload_with_a_backup_needs_its_folder_then_fills_it() {
+        // #735 : case « Sauvegarde » cochée ; sans le dossier (partage non monté), rien
+        // n'est déchargé ; une fois là, chaque fichier y est copié aussi.
+        let (mut h, dir) = harness();
+        let shots = dir.path().join("CARTE/DCIM/100_TEST");
+        std::fs::create_dir_all(&shots).unwrap();
+        for name in ["A", "B"] {
+            image::RgbImage::from_pixel(32, 24, image::Rgb([90, 90, 90]))
+                .save(shots.join(format!("{name}.JPG")))
+                .unwrap();
+        }
+        let (imports, nas) = (dir.path().join("Imports"), dir.path().join("nas/Imports"));
+        let ctx = h.ctx.clone();
+        let data = h.state().settings.data_dir();
+        let mut settings = h.state().settings.offload.clone();
+        settings.destination = imports.to_string_lossy().into_owned();
+        settings.backup = true;
+        settings.backup_destination = nas.to_string_lossy().into_owned();
+        settings.delete_after = true;
+        settings.previews = false;
+        settings.open_after = false;
+        settings.eject_after = false;
+        let dialog = OffloadDialog::new(dir.path().join("CARTE"), CENTRED, settings, data, &ctx);
+        h.state_mut().offload = Some(dialog);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while h.query_by_label("Décharger").is_none() {
+            assert!(Instant::now() < deadline, "boîte jamais prête");
+            h.run_steps(1);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        settle_dialog(&mut h);
+        // Le dossier de sauvegarde manque : dit, et le déchargement refusé.
+        h.get_by_label(&t!("offload-backup-not-found"));
+        h.get_by_label("Décharger").click();
+        h.run_steps(5);
+        assert!(
+            h.query_by_label("Décharger").is_some(),
+            "toujours à choisir"
+        );
+        assert!(!imports.exists(), "rien n'est déchargé sans la sauvegarde");
+        assert!(
+            !nas.exists(),
+            "la racine des sauvegardes n'est jamais créée"
+        );
+        // Le partage monté : le même bouton décharge, et sauvegarde.
+        // (Le bouton existe ; l'action est lancée directement : un second clic simulé
+        // n'est pas toujours vu.)
+        std::fs::create_dir_all(&nas).unwrap();
+        h.get_by_label("Décharger");
+        h.state_mut().offload.as_mut().unwrap().start(&ctx);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while h.query_by_label_contains("2 fichiers copiés").is_none() {
+            assert!(Instant::now() < deadline, "jamais copié");
+            h.run_steps(1);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let folders = |root: &Path| -> Vec<PathBuf> {
+            std::fs::read_dir(root)
+                .unwrap()
+                .flatten()
+                .map(|e| e.path())
+                .collect()
+        };
+        // Pendant les copies, la sauvegarde avait sa barre sous la leur ; elle n'est plus
+        // dans le bilan.
+        assert!(h.query_by_label_contains("Sauvegarde · ").is_none());
+        // Les copies faites, le bilan est là ; la sauvegarde finit en tâche de fond
+        // (retour du 21/12/2026), suivie par l'application, et la carte n'est vidée
+        // qu'après elle.
+        h.get_by_label_contains(&t!("offload-backup-then-delete"));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while h.state().notice.is_none() {
+            assert!(Instant::now() < deadline, "jamais sauvegardé");
+            h.run_steps(1);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(h.state().backups.is_empty());
+        let (summary, failed) = h.state().notice.clone().unwrap();
+        assert!(!failed, "{summary}");
+        assert!(summary.contains("2 fichiers"), "{summary}");
+        assert!(summary.contains("carte vidée"), "{summary}");
+        assert!(
+            !shots.join("A.JPG").exists(),
+            "carte vidée après la sauvegarde"
+        );
+        let (session, saved) = (folders(&imports), folders(&nas));
+        assert_eq!((session.len(), saved.len()), (1, 1));
+        assert_eq!(session[0].file_name(), saved[0].file_name(), "même dossier");
+        for name in ["A.JPG", "B.JPG"] {
+            assert_eq!(
+                std::fs::read(saved[0].join(name)).unwrap(),
+                std::fs::read(session[0].join(name)).unwrap()
+            );
+        }
+        // Le bilan le dit, et la racine est retenue pour la prochaine fois.
+        h.get_by_label_contains(&nas.to_string_lossy());
+        let data = h.state().settings.data_dir().unwrap();
+        assert_eq!(
+            tri::offload::backup_root(&h.state().settings.offload, Some(&data)),
+            nas.to_string_lossy()
+        );
+        // La case aussi : cochée d'office à la prochaine carte, sans le réglage.
+        assert!(!h.state().settings.offload.backup);
+        assert!(tri::offload::backup_on(
+            &h.state().settings.offload,
+            Some(&data)
+        ));
+    }
+
+    #[test]
+    fn a_backup_left_unfinished_resumes_at_the_next_launch() {
+        // Retour du 21/12/2026 : quitter avant la fin d'une sauvegarde ; au lancement
+        // suivant elle reprend seule, à partir des copies locales.
+        let (mut h, dir) = harness();
+        let (session, nas) = (dir.path().join("Imports/séance"), dir.path().join("nas"));
+        std::fs::create_dir_all(&session).unwrap();
+        std::fs::create_dir_all(&nas).unwrap();
+        std::fs::write(session.join("A.JPG"), b"photo").unwrap();
+        let data = h.state().settings.data_dir().unwrap();
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(
+            data.join("offload-backup-pending.tsv"),
+            format!(
+                "+\t{}\t{}\n",
+                session.join("A.JPG").display(),
+                nas.join("séance").display()
+            ),
+        )
+        .unwrap();
+        // Comme à un nouveau lancement.
+        h.state_mut().backups_resumed = false;
+        h.state_mut().notice = None;
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while h.state().notice.is_none() {
+            assert!(Instant::now() < deadline, "jamais reprise");
+            h.run_steps(1);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let (summary, failed) = h.state().notice.clone().unwrap();
+        assert!(!failed, "{summary}");
+        assert!(summary.contains("séance"), "{summary}");
+        assert_eq!(std::fs::read(nas.join("séance/A.JPG")).unwrap(), b"photo");
+        assert!(tri::offload::Pending::in_data(&data).load().is_empty());
+    }
+
+    #[test]
+    fn naming_a_backup_folder_ticks_the_backup() {
+        // Retour du 21/12/2026 : désigner un dossier dans le champ vide coche la case ;
+        // le vider la décoche.
+        let (mut h, dir) = harness();
+        let shots = dir.path().join("CARTE/DCIM/100TEST");
+        std::fs::create_dir_all(&shots).unwrap();
+        image::RgbImage::from_pixel(8, 8, image::Rgb([9, 9, 9]))
+            .save(shots.join("A.JPG"))
+            .unwrap();
+        let nas = dir.path().join("nas");
+        std::fs::create_dir_all(&nas).unwrap();
+        let ctx = h.ctx.clone();
+        let data = h.state().settings.data_dir();
+        let mut settings = h.state().settings.offload.clone();
+        settings.destination = dir.path().join("Imports").to_string_lossy().into_owned();
+        let dialog = OffloadDialog::new(dir.path().join("CARTE"), CENTRED, settings, data, &ctx);
+        h.state_mut().offload = Some(dialog);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while h.query_by_label("Décharger").is_none() {
+            assert!(Instant::now() < deadline, "boîte jamais prête");
+            h.run_steps(1);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let backup =
+            |h: &Harness<'_, TriApp>| h.state().offload.as_ref().unwrap().settings().backup;
+        assert!(!backup(&h));
+        h.state_mut()
+            .offload
+            .as_mut()
+            .unwrap()
+            .set_backup_root(&nas.to_string_lossy());
+        h.run_steps(2);
+        assert!(backup(&h), "un dossier désigné : case cochée");
+        h.state_mut().offload.as_mut().unwrap().set_backup_root("");
+        h.run_steps(2);
+        assert!(!backup(&h), "champ vidé : case décochée");
     }
 
     #[test]

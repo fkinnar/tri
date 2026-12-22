@@ -1535,6 +1535,7 @@ mod tests {
         tri::offload::run(
             &plan,
             &dest,
+            None,
             &tri::offload::OffloadSettings::default(),
             &mut tri::offload::History::in_memory(),
             &stop,

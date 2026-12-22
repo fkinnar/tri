@@ -278,19 +278,41 @@ pub fn relevant<T>(mut found: Vec<(T, Match)>) -> Vec<(T, Match)> {
 
 /// Filtre de la grille par nom de fichier (recherche `/`), sur le trait commun des
 /// filtres : les images dont le nom correspond à `query`. Requête vide : tout.
+///
+/// Une liste (`1234,2345`, séparée par `separator`) garde les images qui correspondent à
+/// l'un de ses éléments au moins : les numéros choisis par un client, d'un coup (#739).
 pub struct NameFilter<'a> {
     /// Ce qui est tapé.
     pub query: &'a str,
+    /// Ce qui sépare les éléments d'une liste (`,`) ; vide : pas de liste.
+    pub separator: &'a str,
+}
+
+impl NameFilter<'_> {
+    /// Les éléments de la requête : un seul sans séparateur ; les vides (« 1234, » en
+    /// cours de frappe) ne comptent pas.
+    fn terms(&self) -> Vec<&str> {
+        let terms: Vec<&str> = if self.separator.is_empty() {
+            vec![self.query]
+        } else {
+            self.query.split(self.separator).collect()
+        };
+        terms
+            .into_iter()
+            .filter(|term| !term.trim().is_empty())
+            .collect()
+    }
 }
 
 impl crate::filter::Filter for NameFilter<'_> {
     fn apply(&self, groups: crate::filter::Groups) -> crate::filter::Groups {
-        if self.query.trim().is_empty() {
+        let terms = self.terms();
+        if terms.is_empty() {
             return groups;
         }
         crate::filter::retain(groups, |file| {
             let name = file.path.file_name().unwrap_or_default().to_string_lossy();
-            score(self.query, &name).is_some()
+            terms.iter().any(|term| score(term, &name).is_some())
         })
     }
 }
@@ -342,20 +364,66 @@ mod tests {
             vec![file("DSCF0305.RAF"), file("DSCF0306.RAF")],
             vec![file("IMG_1.jpg")],
         ];
-        let kept = NameFilter { query: "0306" }.apply(groups.clone());
+        let kept = NameFilter {
+            query: "0306",
+            separator: ",",
+        }
+        .apply(groups.clone());
         assert_eq!(kept.len(), 1, "groupe vidé retiré");
         assert_eq!(kept[0][0].path.file_name().unwrap(), "DSCF0306.RAF");
         // Sur le nom seul, pas le dossier (« photos » ne correspond pas à tout).
         assert!(
-            NameFilter { query: "photos" }
-                .apply(groups.clone())
-                .is_empty()
+            NameFilter {
+                query: "photos",
+                separator: ","
+            }
+            .apply(groups.clone())
+            .is_empty()
         );
         assert_eq!(
-            NameFilter { query: " " }.apply(groups).len(),
+            NameFilter {
+                query: " ",
+                separator: ","
+            }
+            .apply(groups)
+            .len(),
             2,
             "vide : tout"
         );
+    }
+
+    #[test]
+    fn a_list_keeps_the_files_matching_any_of_its_items() {
+        let file = |name: &str| MediaFile {
+            path: std::path::PathBuf::from("/photos").join(name),
+            kind: MediaKind::Raw,
+        };
+        let groups = vec![vec![
+            file("DSCF0305.RAF"),
+            file("DSCF0306.RAF"),
+            file("DSCF0412.RAF"),
+        ]];
+        let names = |query: &str, separator: &str| -> Vec<String> {
+            NameFilter { query, separator }
+                .apply(groups.clone())
+                .into_iter()
+                .flatten()
+                .map(|f| f.path.file_name().unwrap().to_string_lossy().into_owned())
+                .collect()
+        };
+        assert_eq!(names("0305,0412", ","), ["DSCF0305.RAF", "DSCF0412.RAF"]);
+        // Espaces autour, élément vide en cours de frappe, élément introuvable.
+        assert_eq!(
+            names(" 0305 , 0412 ", ","),
+            ["DSCF0305.RAF", "DSCF0412.RAF"]
+        );
+        assert_eq!(names("0306,", ","), ["DSCF0306.RAF"]);
+        assert_eq!(names("0306,9999", ","), ["DSCF0306.RAF"]);
+        assert_eq!(names(",", ",").len(), 3, "que des vides : tout");
+        // Autre séparateur ; sans séparateur, pas de liste.
+        assert_eq!(names("0305;0412", ";"), ["DSCF0305.RAF", "DSCF0412.RAF"]);
+        assert!(names("0305,0412", "").is_empty());
+        assert!(names("0305,0412", ";").is_empty());
     }
 
     #[test]

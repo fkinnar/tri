@@ -11,7 +11,8 @@ serve:
 
 - **`NameFilter`**: grid filter by file name (`/` or Ctrl+F), on the same `Filter` trait
   as the other filters (combinable with stars, colours…); applies to the name only, not
-  the folder;
+  the folder; a list ("1234,2345", field `separator`) keeps the images matching any of
+  its items, empty items ignored;
 - **folder search** (`places::DirSearch`, see `places.md`);
 - the help and the settings window, through **`find(query, fields)`** (2026-10-22): each
   word within one of an entry's fields (label, identifier, description, keywords…), and

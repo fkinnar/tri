@@ -13,6 +13,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
@@ -65,6 +66,13 @@ pub struct OffloadSettings {
     /// Nombre de séances au plus d'une carte (#600) : au-delà, seules les plus longues
     /// pauses coupent.
     pub max_sessions: usize,
+    /// Copier aussi une sauvegarde de chaque fichier déchargé dans `backup_destination`
+    /// (#735 : un NAS monté, un second disque), vérifiée comme la copie.
+    pub backup: bool,
+    /// Dossier racine des sauvegardes (`~` accepté), comme `destination` : le dossier de
+    /// la séance est ajouté dessous. Il doit exister (un partage non monté : pas de
+    /// déchargement avec sauvegarde).
+    pub backup_destination: String,
 }
 
 impl Default for OffloadSettings {
@@ -84,6 +92,8 @@ impl Default for OffloadSettings {
             split_days: true,
             split_pause_minutes: 120,
             max_sessions: 30,
+            backup: false,
+            backup_destination: String::new(),
         }
     }
 }
@@ -751,6 +761,50 @@ pub fn remember_root(data: &Path, root: &str) -> io::Result<()> {
     fs::write(data.join("offload-root"), root.trim())
 }
 
+/// Racine des sauvegardes (#735), comme [`root`] : celle du dernier déchargement (fichier
+/// `offload-backup-root` du dossier de données `data`), sinon
+/// `[offload] backup_destination`.
+pub fn backup_root(settings: &OffloadSettings, data: Option<&Path>) -> String {
+    data.and_then(|d| fs::read_to_string(d.join("offload-backup-root")).ok())
+        .map(|r| r.trim().to_string())
+        .filter(|r| !r.is_empty())
+        .unwrap_or_else(|| settings.backup_destination.clone())
+}
+
+/// Mémorise `root` comme racine des prochaines sauvegardes (voir [`backup_root`]).
+pub fn remember_backup_root(data: &Path, root: &str) -> io::Result<()> {
+    fs::create_dir_all(data)?;
+    fs::write(data.join("offload-backup-root"), root.trim())
+}
+
+/// La sauvegarde est-elle demandée ? Le choix du dernier déchargement fait depuis
+/// l'interface (fichier `offload-backup-on` du dossier de données `data`), sinon
+/// `[offload] backup`.
+pub fn backup_on(settings: &OffloadSettings, data: Option<&Path>) -> bool {
+    data.and_then(|d| fs::read_to_string(d.join("offload-backup-on")).ok())
+        .map_or(settings.backup, |on| on.trim() == "1")
+}
+
+/// Mémorise le choix de sauvegarder ou non (voir [`backup_on`]).
+pub fn remember_backup_on(data: &Path, on: bool) -> io::Result<()> {
+    fs::create_dir_all(data)?;
+    fs::write(data.join("offload-backup-on"), if on { "1" } else { "0" })
+}
+
+/// Dossier de sauvegarde d'une séance : `root` / `folder`, comme [`destination`]. Erreur
+/// si `root` n'existe pas : une racine de sauvegarde n'est jamais créée (décidé le
+/// 21/12/2026 : un partage non monté ne doit pas devenir un dossier local qui se remplit
+/// à sa place), seul le dossier de la séance l'est, dessous.
+pub fn backup_destination(root: &Path, folder: &str) -> io::Result<PathBuf> {
+    if root.as_os_str().is_empty() || !root.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            crate::t!("offload-backup-missing", path = root.display().to_string()),
+        ));
+    }
+    destination(root, folder)
+}
+
 /// Date UTC « AAAA-MM-JJ » (calendrier grégorien, sans dépendance de dates).
 fn utc_date(t: SystemTime) -> String {
     let days = (t.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() / 86_400) as i64;
@@ -809,6 +863,8 @@ pub struct Progress {
     /// Ce qui se fait (#470 : une copie vers une clé USB restée à 0 % ; dire où elle en
     /// est permet de savoir si c'est lent ou bloqué, et où).
     pub phase: Phase,
+    /// La sauvegarde du fichier est en cours (#735), sa copie étant faite.
+    pub backup: bool,
 }
 
 /// Étape en cours d'un déchargement ([`Progress::phase`]).
@@ -850,16 +906,47 @@ pub struct Report {
     /// Copies relues et comparées pendant ce déchargement (`[offload] verify`) : sinon
     /// [`delete_sources`] compare lui-même les contenus avant de supprimer.
     pub verified: bool,
+    /// Dossier de sauvegarde (#735), si une sauvegarde était demandée.
+    pub backup: Option<PathBuf>,
+    /// Sauvegardes faites (et vérifiées si demandé), ou déjà là à l'identique :
+    /// (original, sauvegarde). Avec une sauvegarde demandée, seuls ces originaux sont
+    /// supprimables de la carte.
+    pub backed_up: Vec<(PathBuf, PathBuf)>,
     /// Durée.
     pub elapsed: Duration,
 }
 
 impl Report {
+    /// Sauvegarde de l'original `source`, si elle est faite ; `None` aussi sans
+    /// sauvegarde demandée.
+    pub fn backup_of(&self, source: &Path) -> Option<&Path> {
+        self.backed_up
+            .iter()
+            .find(|(s, _)| s == source)
+            .map(|(_, b)| b.as_path())
+    }
+
+    /// Vrai si l'original `source` peut manquer de sauvegarde : aucune n'était demandée,
+    /// ou la sienne est faite.
+    /// Verse au bilan celui de la sauvegarde ([`Backup::finish`]) : ce qui est sauvegardé,
+    /// ses erreurs, son interruption. Sans cela, rien n'est tenu pour sauvegardé.
+    pub fn absorb_backup(&mut self, saved: Saved) {
+        self.backed_up.extend(saved.backed_up);
+        self.errors.extend(saved.errors);
+        self.cancelled |= saved.cancelled;
+    }
+
+    fn backup_safe(&self, source: &Path) -> bool {
+        self.backup.is_none() || self.backup_of(source).is_some()
+    }
+
     /// Ajoute le bilan `other` d'une autre séance de la même carte (#507 : un dossier par
     /// séance, copiées l'une après l'autre) : listes mises bout à bout, durées additionnées ;
     /// la destination devient la sienne (la dernière séance, la plus récente).
     pub fn absorb(&mut self, other: Report) {
         self.destination = other.destination;
+        self.backup = other.backup.or(self.backup.take());
+        self.backed_up.extend(other.backed_up);
         self.copied.extend(other.copied);
         self.skipped.extend(other.skipped);
         self.already_there.extend(other.already_there);
@@ -956,10 +1043,21 @@ fn free_space_of(path: &Path) -> io::Result<u64> {
 /// Destination pleine : `full` est appelé (il peut attendre la réponse de
 /// l'utilisateur) ; `true` réessaie le même fichier (de la place a été faite), `false`
 /// arrête là ([`Report::out_of_space`]).
+///
+/// `backup` (#735) : la sauvegarde ([`Backup`]) et le dossier où elle écrit aussi chaque
+/// fichier, à partir de sa copie (la carte n'est lue qu'une fois), vérifié de la même
+/// façon. Elle se fait **en tâche de fond** (retour du 21/12/2026 : un NAS lent ne doit
+/// pas ralentir le déchargement) : `run` rend la main dès que les copies sont faites,
+/// [`Backup::finish`] attend la fin des sauvegardes, à verser au bilan
+/// ([`Report::absorb_backup`]) avant toute suppression de la carte. Un fichier déjà dans
+/// la destination y est sauvegardé aussi (une sauvegarde manquée se rattrape en
+/// redéchargeant la carte) ; pas ceux que seul l'historique global connaît. La racine des
+/// sauvegardes doit exister ([`backup_destination`]).
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     plan: &Plan,
     destination: &Path,
+    backup: Option<(&Backup, &Path)>,
     settings: &OffloadSettings,
     history: &mut History,
     cancel: &AtomicBool,
@@ -971,6 +1069,7 @@ pub fn run(
     let mut report = Report {
         destination: destination.to_path_buf(),
         verified: settings.verify,
+        backup: backup.map(|(_, dir)| dir.to_path_buf()),
         ..Report::default()
     };
     // Les images laissées sur la carte (`raw_only`) ne comptent pas dans l'avancement.
@@ -979,7 +1078,7 @@ pub fn run(
     report.left = left.into_iter().map(|i| i.source.clone()).collect();
     let mut p = Progress {
         files_total: todo.len(),
-        bytes_total: todo.iter().map(|i| i.size).sum(),
+        bytes_total: todo.iter().map(|i| i.size).sum::<u64>(),
         ..Progress::default()
     };
     // Octets des fichiers déjà traités : la barre repart de là après chaque fichier,
@@ -991,6 +1090,18 @@ pub fn run(
             .push((destination.to_path_buf(), e.to_string()));
         report.elapsed = start.elapsed();
         return report;
+    }
+    if let Some((_, dir)) = backup {
+        let made = if dir == destination {
+            Err(io::Error::other(crate::t!("offload-backup-same")))
+        } else {
+            fs::create_dir_all(dir)
+        };
+        if let Err(e) = made {
+            report.errors.push((dir.to_path_buf(), e.to_string()));
+            report.elapsed = start.elapsed();
+            return report;
+        }
     }
     let to_copy = |i: &&&Item| !(settings.skip_known && i.known);
     for (at, item) in todo.iter().enumerate() {
@@ -1004,41 +1115,26 @@ pub fn run(
         if settings.skip_known && item.known {
             report.skipped.push(item.source.clone());
         } else {
-            // Faute de place : on demande, puis le même fichier est réessayé, ou c'est fini.
-            let outcome = loop {
-                let result = copy_one(
-                    item,
-                    destination,
-                    settings.verify,
-                    cancel,
-                    &mut p,
-                    &mut progress,
-                );
-                match result {
-                    Err(e) if is_out_of_space(&e) && !cancel.load(Ordering::Relaxed) => {
-                        p.bytes_done = processed;
-                        progress(&p);
-                        let rest = todo[at..].iter().filter(to_copy);
-                        let stop = OutOfSpace {
-                            destination: destination.to_path_buf(),
-                            file: item.source.clone(),
-                            copied: report.copied.len() + report.already_there.len(),
-                            left: rest.clone().count(),
-                            needed: rest.map(|i| i.size).sum(),
-                            free: free_space(destination).ok(),
-                        };
-                        if !full(&stop) {
-                            break None;
-                        }
-                    }
-                    other => break Some(other),
-                }
-            };
+            let rest = todo[at..].iter().filter(to_copy);
+            let rest = (rest.clone().count(), rest.map(|i| i.size).sum::<u64>());
+            let done = report.copied.len() + report.already_there.len();
+            let outcome = copy_or_ask(
+                item,
+                destination,
+                settings.verify,
+                cancel,
+                &mut p,
+                &mut progress,
+                &mut full,
+                processed,
+                done,
+                rest,
+            );
             let Some(outcome) = outcome else {
                 report.out_of_space = true;
                 break;
             };
-            match outcome {
+            let copy = match outcome {
                 Ok(Outcome::Copied(copy)) => {
                     if let Err(e) = history.record(item, &copy) {
                         report
@@ -1046,20 +1142,32 @@ pub fn run(
                             .push((item.source.clone(), format!("historique : {e}")));
                     }
                     copied(&item.source, &copy);
-                    report.copied.push((item.source.clone(), copy));
+                    report.copied.push((item.source.clone(), copy.clone()));
+                    Some(copy)
                 }
                 Ok(Outcome::AlreadyThere(copy)) => {
                     let _ = history.record(item, &copy);
                     copied(&item.source, &copy);
                     report.skipped.push(item.source.clone());
-                    report.already_there.push((item.source.clone(), copy));
+                    report
+                        .already_there
+                        .push((item.source.clone(), copy.clone()));
+                    Some(copy)
                 }
                 Err(e) if cancel.load(Ordering::Relaxed) => {
                     let _ = e;
                     report.cancelled = true;
                     break;
                 }
-                Err(e) => report.errors.push((item.source.clone(), e.to_string())),
+                Err(e) => {
+                    report.errors.push((item.source.clone(), e.to_string()));
+                    None
+                }
+            };
+            // Sa sauvegarde, à partir de la copie (vérifiée) : la carte n'est pas relue,
+            // et la copie suivante n'attend pas.
+            if let (Some((worker, dir)), Some(copy)) = (backup, copy) {
+                worker.queue(item, &copy, dir);
             }
         }
         p.files_done += 1;
@@ -1072,9 +1180,314 @@ pub fn run(
     report
 }
 
+/// Une sauvegarde à faire : le fichier de la carte, sa copie, le dossier de sauvegarde.
+struct Job {
+    item: Item,
+    copy: PathBuf,
+    dir: PathBuf,
+}
+
+/// Sauvegardes restant à faire, gardées d'un lancement à l'autre (retour du 21/12/2026 :
+/// quitter avant la fin d'une longue sauvegarde, et qu'elle reprenne seule à partir des
+/// copies locales, sans la carte). Un journal dans le dossier de données
+/// (`offload-backup-pending.tsv`) : une ligne `+` par sauvegarde demandée, une ligne `-`
+/// par sauvegarde faite ; ce qui reste est à reprendre ([`resume`]).
+#[derive(Clone, Debug)]
+pub struct Pending(PathBuf);
+
+impl Pending {
+    /// Le journal du dossier de données `data`.
+    pub fn in_data(data: &Path) -> Pending {
+        Pending(data.join("offload-backup-pending.tsv"))
+    }
+
+    fn note(&self, sign: char, copy: &Path, dir: &Path) {
+        // Chemins non UTF-8 ou à tabulation : pas de reprise pour eux, rien de plus.
+        let (Some(copy), Some(dir)) = (copy.to_str(), dir.to_str()) else {
+            return;
+        };
+        if copy.contains(['\t', '\n']) || dir.contains(['\t', '\n']) {
+            return;
+        }
+        if let Some(parent) = self.0.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if let Ok(mut file) = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.0)
+        {
+            let _ = file.write_all(format!("{sign}\t{copy}\t{dir}\n").as_bytes());
+        }
+    }
+
+    /// Ce qui reste à sauvegarder : (copie locale, dossier de sauvegarde), dans l'ordre
+    /// des demandes. Le journal est réécrit sans ce qui est fait.
+    pub fn load(&self) -> Vec<(PathBuf, PathBuf)> {
+        let Ok(text) = fs::read_to_string(&self.0) else {
+            return Vec::new();
+        };
+        let mut left: Vec<(PathBuf, PathBuf)> = Vec::new();
+        for line in text.lines() {
+            let mut parts = line.splitn(3, '\t');
+            let (Some(sign), Some(copy), Some(dir)) = (parts.next(), parts.next(), parts.next())
+            else {
+                continue;
+            };
+            let entry = (PathBuf::from(copy), PathBuf::from(dir));
+            left.retain(|e| *e != entry);
+            if sign == "+" {
+                left.push(entry);
+            }
+        }
+        if left.is_empty() {
+            let _ = fs::remove_file(&self.0);
+        } else {
+            let lines: String = left
+                .iter()
+                .map(|(copy, dir)| format!("+\t{}\t{}\n", copy.display(), dir.display()))
+                .collect();
+            let _ = crate::store::write_atomic(&self.0, lines.as_bytes());
+        }
+        left
+    }
+}
+
+/// Reprise des sauvegardes restées en attente ([`resume`]).
+pub struct Resumed {
+    /// La sauvegarde relancée, s'il y a quelque chose à faire maintenant.
+    pub backup: Option<Backup>,
+    /// Fichiers qu'elle va sauvegarder.
+    pub files: usize,
+    /// Fichiers qui attendent encore : leur dossier de sauvegarde n'est pas là (partage
+    /// non monté) ; repris à un prochain lancement.
+    pub waiting: usize,
+    /// Premier dossier de sauvegarde repris (pour le nommer).
+    pub folder: Option<PathBuf>,
+}
+
+/// Reprend les sauvegardes de `pending` à partir des copies locales. Une copie qui
+/// n'existe plus dans son dossier (photo supprimée depuis) est oubliée ; un dossier de
+/// sauvegarde dont la racine manque attend, et n'est jamais créé à sa place.
+pub fn resume(
+    pending: &Pending,
+    verify: bool,
+    cancel: Arc<AtomicBool>,
+    progress: impl FnMut(&Progress) + Send + 'static,
+) -> Resumed {
+    let mut jobs = Vec::new();
+    let mut waiting = 0;
+    for (copy, dir) in pending.load() {
+        let Ok(meta) = fs::metadata(&copy) else {
+            // Son dossier est là sans elle : supprimée ou déplacée, plus rien à faire.
+            // Dossier absent (disque non branché ?) : elle attend.
+            if copy.parent().is_some_and(Path::is_dir) {
+                pending.note('-', &copy, &dir);
+            }
+            continue;
+        };
+        if !dir.parent().is_some_and(Path::is_dir) || fs::create_dir_all(&dir).is_err() {
+            waiting += 1;
+            continue;
+        }
+        jobs.push(Job {
+            item: Item {
+                source: copy.clone(),
+                size: meta.len(),
+                modified: meta.modified().unwrap_or(UNIX_EPOCH),
+                kind: crate::media::kind_of(&copy).unwrap_or(MediaKind::Flat),
+                known: false,
+            },
+            copy,
+            dir,
+        });
+    }
+    let files = jobs.len();
+    let folder = jobs.first().map(|j| j.dir.clone());
+    let backup = (files > 0).then(|| {
+        let bytes = jobs.iter().map(|j| j.item.size).sum();
+        let backup = Backup::start(
+            files,
+            bytes,
+            verify,
+            cancel,
+            Some(pending.clone()),
+            progress,
+        );
+        for job in jobs {
+            let _ = backup.jobs.send(job);
+        }
+        backup
+    });
+    Resumed {
+        backup,
+        files,
+        waiting,
+        folder,
+    }
+}
+
+/// Bilan d'une sauvegarde ([`Backup::finish`]).
+#[derive(Debug, Default)]
+pub struct Saved {
+    /// (fichier de la carte, sa sauvegarde), vérifiée comme la copie.
+    pub backed_up: Vec<(PathBuf, PathBuf)>,
+    /// (fichier de la carte, erreur) : sauvegardes manquées.
+    pub errors: Vec<(PathBuf, String)>,
+    /// Interrompue avant la fin.
+    pub cancelled: bool,
+}
+
+/// Sauvegarde en tâche de fond d'un déchargement (#735) : un fil qui copie dans le
+/// dossier de sauvegarde chaque fichier que [`run`] vient de copier, pendant que `run`
+/// passe au suivant. Sert à plusieurs `run` de suite (carte de plusieurs séances).
+pub struct Backup {
+    jobs: mpsc::Sender<Job>,
+    worker: std::thread::JoinHandle<Saved>,
+    pending: Option<Pending>,
+}
+
+impl Backup {
+    /// Lance le fil. `files` et `bytes` : ce qui est attendu (l'avancement en part) ;
+    /// `progress` est appelé depuis le fil, avec [`Progress::backup`] vrai. `cancel`
+    /// arrête la sauvegarde au fichier en cours (rien de partiel ne reste). Faute de
+    /// place, elle s'arrête là, sans question : l'erreur est au bilan. `pending` : le
+    /// journal où noter ce qui est demandé et ce qui est fait ([`Pending`]) ; ce qu'une
+    /// interruption ou une erreur laisse est repris plus tard ([`resume`]).
+    pub fn start(
+        files: usize,
+        bytes: u64,
+        verify: bool,
+        cancel: Arc<AtomicBool>,
+        pending: Option<Pending>,
+        mut progress: impl FnMut(&Progress) + Send + 'static,
+    ) -> Backup {
+        let journal = pending.clone();
+        let (jobs, queue) = mpsc::channel::<Job>();
+        let worker = std::thread::spawn(move || {
+            let mut saved = Saved::default();
+            let mut p = Progress {
+                files_total: files,
+                bytes_total: bytes,
+                backup: true,
+                ..Progress::default()
+            };
+            let mut processed = 0;
+            for job in queue {
+                if cancel.load(Ordering::Relaxed) {
+                    saved.cancelled = true;
+                    break;
+                }
+                p.current = Some(job.copy.clone());
+                p.phase = Phase::Writing;
+                progress(&p);
+                let twin = Item {
+                    source: job.copy.clone(),
+                    ..job.item.clone()
+                };
+                let source = job.item.source;
+                match copy_one(&twin, &job.dir, verify, &cancel, &mut p, &mut progress) {
+                    Ok(Outcome::Copied(to) | Outcome::AlreadyThere(to)) => {
+                        if let Some(journal) = &journal {
+                            journal.note('-', &job.copy, &job.dir);
+                        }
+                        saved.backed_up.push((source, to));
+                    }
+                    Err(_) if cancel.load(Ordering::Relaxed) => {
+                        saved.cancelled = true;
+                        break;
+                    }
+                    Err(e) => {
+                        let full = is_out_of_space(&e);
+                        saved.errors.push((
+                            source,
+                            crate::t!("offload-backup-failed", error = e.to_string()),
+                        ));
+                        if full {
+                            break;
+                        }
+                    }
+                }
+                p.files_done += 1;
+                processed += job.item.size;
+                p.bytes_done = processed;
+            }
+            p.current = None;
+            p.bytes_done = processed;
+            progress(&p);
+            saved
+        });
+        Backup {
+            jobs,
+            worker,
+            pending,
+        }
+    }
+
+    /// Ajoute la sauvegarde de `item`, à partir de sa copie `copy`, dans `dir`.
+    fn queue(&self, item: &Item, copy: &Path, dir: &Path) {
+        if let Some(pending) = &self.pending {
+            pending.note('+', copy, dir);
+        }
+        // Fil arrêté (interruption, plus de place) : rien à faire de plus.
+        let _ = self.jobs.send(Job {
+            item: item.clone(),
+            copy: copy.to_path_buf(),
+            dir: dir.to_path_buf(),
+        });
+    }
+
+    /// Attend la fin des sauvegardes en file, et rend leur bilan.
+    pub fn finish(self) -> Saved {
+        drop(self.jobs);
+        self.worker.join().unwrap_or_else(|_| Saved {
+            cancelled: true,
+            ..Saved::default()
+        })
+    }
+}
+
 enum Outcome {
     Copied(PathBuf),
     AlreadyThere(PathBuf),
+}
+
+/// [`copy_one`] dans `dir` ; faute de place, `full` est interrogé : le même fichier est
+/// réessayé, ou c'est fini (`None`). `restart` : octets où la barre repart, `done` et
+/// `rest` (nombre, octets) : ce qui est fait et ce qui reste, pour la question.
+#[allow(clippy::too_many_arguments)]
+fn copy_or_ask(
+    item: &Item,
+    dir: &Path,
+    verify: bool,
+    cancel: &AtomicBool,
+    p: &mut Progress,
+    progress: &mut impl FnMut(&Progress),
+    full: &mut impl FnMut(&OutOfSpace) -> bool,
+    restart: u64,
+    done: usize,
+    rest: (usize, u64),
+) -> Option<io::Result<Outcome>> {
+    loop {
+        match copy_one(item, dir, verify, cancel, p, progress) {
+            Err(e) if is_out_of_space(&e) && !cancel.load(Ordering::Relaxed) => {
+                p.bytes_done = restart;
+                progress(p);
+                let stop = OutOfSpace {
+                    destination: dir.to_path_buf(),
+                    file: item.source.clone(),
+                    copied: done,
+                    left: rest.0,
+                    needed: rest.1,
+                    free: free_space(dir).ok(),
+                };
+                if !full(&stop) {
+                    return None;
+                }
+            }
+            other => return Some(other),
+        }
+    }
 }
 
 /// Taille des lectures.
@@ -1196,6 +1609,7 @@ pub fn delete_left(report: &Report) -> Vec<(PathBuf, String)> {
         .copied
         .iter()
         .chain(&report.already_there)
+        .filter(|(source, _)| report.backup_safe(source))
         .filter_map(|(source, _)| shot(source))
         .collect();
     report
@@ -1229,6 +1643,18 @@ pub fn delete_sources(report: &Report) -> Vec<(PathBuf, String)> {
     copied
         .chain(there)
         .filter_map(|((source, copy), compare)| {
+            // Sauvegarde demandée (#735) : l'original reste tant que la sienne n'est pas
+            // faite, et toujours là, de même taille.
+            let saved = match (&report.backup, report.backup_of(source)) {
+                (None, _) => true,
+                (Some(_), None) => false,
+                (Some(_), Some(backup)) => fs::metadata(source)
+                    .and_then(|s| fs::metadata(backup).map(|b| s.len() == b.len()))
+                    .unwrap_or(false),
+            };
+            if !saved {
+                return Some((source.clone(), crate::t!("offload-backup-not-done")));
+            }
             // Dernière sécurité : la copie doit toujours être là, de même taille.
             let same = fs::metadata(source)
                 .and_then(|s| fs::metadata(copy).map(|c| s.len() == c.len()))
@@ -1586,6 +2012,7 @@ mod tests {
         let report = run(
             &plan,
             &dest,
+            None,
             &settings,
             &mut History::in_memory(),
             &AtomicBool::new(false),
@@ -1623,6 +2050,7 @@ mod tests {
         run(
             &plan,
             &dir.path().join("dest"),
+            None,
             &OffloadSettings::default(),
             &mut History::in_memory(),
             &AtomicBool::new(false),
@@ -1648,6 +2076,7 @@ mod tests {
         let report = run(
             &plan,
             &dest,
+            None,
             &OffloadSettings::default(),
             &mut History::in_memory(),
             &AtomicBool::new(false),

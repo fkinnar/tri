@@ -638,6 +638,19 @@ split_pause_minutes = 120
 #
 # Beyond that, only day changes then the longest pauses cut.
 max_sessions = 30
+# Also copy a backup of every offloaded file.
+#
+# Into `backup_destination`, in the background behind the copies, verified like them.
+# "Backup" checkbox of the offload dialog, `--backup <root>` on the command line.
+# The dialog then remembers the box of the last offload. Nothing is deleted from the
+# card without its backup.
+backup = false
+# Root folder of the backups.
+#
+# Like `destination`: the session folder is added below it, `~` is accepted, and the
+# root of the last offload is remembered. It must exist: with a share that is not
+# mounted, the offload is refused while the backup is on.
+backup_destination = ""
 
 [purge]
 # Offload history: keep the entries of photos younger than…
@@ -1416,6 +1429,11 @@ search_width = 200.0
 # Minimum width of this field when the bar lacks room (narrow window: the sort and the
 # number of images then go into a "…" menu).
 search_min_width = 80.0
+# Search by name: what separates the items of a list ("1234,2345").
+#
+# The grid then keeps the photos matching at least one of the items (the numbers a client
+# picked, in one go). A single character.
+search_separator = ","
 # Shown render of a folder never set: camera JPEG, cover, a software or LibRaw.
 #
 # Shown render, the same in the grid and full screen (<core.view.source> / <core.grid.render>), kept per folder (this is the
