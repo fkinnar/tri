@@ -2156,10 +2156,23 @@ screenshot). A refilter (a filter slider, ratings, analyses coming in) while the
 is out of view (scrolled with the wheel without moving it) keeps the **region shown**
 (`Reveal::Anchor`, `TriApp::grid_anchor`): the first visible image, or the next one still
 in the list, stays at the top, at the same offset (issue #100: the grid went back to the
-start). Except **"clear the filters"** (feedback from 2026-11-18): the grid goes back to
-the start, on the first image, in a single jump (`Reveal::Start`); the image kept at the
-top ended up in the middle of the full list, and the grid settled in several steps with
-the stacks.
+start).
+
+A **filter change** keeps what was chosen in sight (feedback of 2026-12-23): the first
+marked photo left in the list, otherwise the current photo, does not move on screen
+(`TriApp::selection_on_screen` notes where it was, `Reveal::Anchor` puts it back). A marked
+photo already on screen comes first: nothing jumps when marked photos come back above it.
+None on screen: the row of the first marked one comes to the top. A stricter filter
+combines with the selection: the marked photos it hides no longer count
+(`Selection::visible`), and come back with it; when the current photo leaves the list, the
+first marked one left replaces it. **"Clear the filters"** follows the same rule; with
+nothing chosen (cursor hidden, no marked photo), the grid goes back to the start, on the
+first image, in a single jump (`Reveal::Start`, feedback of 2026-11-18).
+
+A forced scroll is done without egui's rubber band, for one frame: past the end of the
+previous, shorter list, egui took the position for an overscroll, pulled the grid back
+with momentum, and it slid all the way to the start (the grid that "settled in several
+steps" on 2026-11-18).
 
 ### Settings (`settings.rs`)
 
