@@ -120,6 +120,18 @@ pub struct BackupEnd {
 }
 
 impl BackupJob {
+    /// Nom montré : le dossier de la séance dès qu'il est connu (les copies finies),
+    /// sinon la carte (retour du 23/12/2026 : « disk », le nom de la carte, ne disait
+    /// rien de ce qui était sauvegardé).
+    fn name(&self) -> String {
+        let session = self
+            .report
+            .as_ref()
+            .map(|r| r.destination.as_path())
+            .filter(|d| d.file_name().is_some());
+        file_name(session.unwrap_or(&self.source))
+    }
+
     /// Avancement, pour la barre d'état : (texte, fraction).
     pub fn status(&self) -> (String, f32) {
         let p = &self.progress;
@@ -131,7 +143,7 @@ impl BackupJob {
         (
             t!(
                 "offload-backup-status",
-                name = file_name(&self.source),
+                name = self.name(),
                 done = p.files_done,
                 total = p.files_total
             ),
@@ -237,12 +249,13 @@ impl BackupJob {
         self.poll();
         self.report.as_ref()?;
         let saved = self.saved.take()?;
+        let name = self.name();
         let mut report = self.report.take()?;
         let errors = saved.errors.len();
         report.absorb_backup(saved);
         let mut summary = t!(
             "offload-backup-summary",
-            name = file_name(&self.source),
+            name = name,
             n = report.backed_up.len(),
             errors = errors
         );
@@ -2308,8 +2321,16 @@ mod tests {
         let _ = tx.send(Saving::Done(offload::Saved::default()));
         let _ = job.bar();
         assert!(job.tick().is_none(), "les copies ne sont pas finies");
-        job.report = Some(Report::default());
+        // Nommée par la carte, puis par la séance dès qu'elle est connue (retour du
+        // 23/12/2026 : « disk »).
+        assert!(job.status().0.contains("CARTE"), "{}", job.status().0);
+        job.report = Some(Report {
+            destination: PathBuf::from("/Imports/2026-12-22_Séance"),
+            ..Report::default()
+        });
+        assert!(job.status().0.contains("2026-12-22_Séance"));
         let end = job.tick().expect("fini");
+        assert!(end.summary.contains("2026-12-22_Séance"), "{}", end.summary);
         assert!(!end.failed, "{}", end.summary);
         assert!(job.tick().is_none(), "une seule fois");
     }
