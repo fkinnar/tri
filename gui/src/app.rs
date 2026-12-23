@@ -13979,6 +13979,12 @@ impl TriApp {
         let anchor = (reveal == Reveal::Minimal && self.mode == Mode::Grid)
             .then(|| self.grid_anchor())
             .flatten();
+        // Filtre changé : les photos choisies (marquées, ou la courante) à l'écran, et où.
+        let seen = if reveal == Reveal::Top && self.mode == Mode::Grid {
+            self.selection_on_screen()
+        } else {
+            HashMap::new()
+        };
         // Type de fichier et recherche par nom (`/`) : la base, jamais inversée. Sans les
         // développements des logiciels absents ou désactivés (07/11/2026).
         let engines = self.developers.engines();
@@ -14242,13 +14248,50 @@ impl TriApp {
         let delay = Duration::from_millis(self.gui.progress_delay_ms);
         self.progress_hidden_until = Some(Instant::now() + delay);
         // Garder la même image sélectionnée si elle reste visible.
-        if let Some(path) = selected_path
-            && let Some(index) = self.files.iter().position(|f| f.path == path)
-        {
+        let kept = selected_path.and_then(|path| self.files.iter().position(|f| f.path == path));
+        let cursor_kept = kept.is_some();
+        if let Some(index) = kept {
             self.selected = index;
         }
         self.selected = self.selected.min(self.files.len().saturating_sub(1));
         self.reveal = Some(reveal);
+        // Filtre changé (retour du 23/12/2026) : la première photo choisie qui reste, marquée
+        // sinon la courante, ne bouge pas à l'écran (d'abord celle qui y était déjà) ; hors
+        // de l'écran, sa rangée en haut. La
+        // photo courante sortie de la liste : la première marquée la remplace.
+        if reveal == Reveal::Top && self.mode == Mode::Grid {
+            let marked = self
+                .files
+                .iter()
+                .position(|f| self.selection.contains(&f.path));
+            if let Some(first) = marked
+                && !cursor_kept
+                && !self.selection.is_visual()
+            {
+                self.selected = first;
+            }
+            // De préférence une photo marquée déjà à l'écran : rien ne saute.
+            let in_view = self
+                .files
+                .iter()
+                .position(|f| self.selection.contains(&f.path) && seen.contains_key(&f.path));
+            let target = in_view
+                .or(marked)
+                .or((!self.cursor_hidden).then_some(self.selected));
+            if let Some(path) = target.and_then(|i| self.files.get(i)).map(|f| &f.path) {
+                match seen.get(path) {
+                    Some(&shift) => {
+                        self.scroll_anchor = Some((path.clone(), shift));
+                        self.reveal = Some(Reveal::Anchor);
+                    }
+                    None if marked.is_some() => {
+                        self.scroll_anchor = Some((path.clone(), 0.0));
+                        self.reveal = Some(Reveal::Anchor);
+                    }
+                    None => {}
+                }
+            }
+        }
         // L'image gardée en haut : la première visible, ou la suivante restée dans la liste.
         if let Some((candidates, shift)) = anchor
             && let Some(path) = candidates
@@ -14284,6 +14327,41 @@ impl TriApp {
         }
         self.stacks_dirty = true;
         self.tell_shown();
+    }
+
+    /// Photos choisies (marquées, ou la courante si elle est montrée) dans les rangées
+    /// affichées de la grille, chacune avec le décalage de la vue sous le haut de sa rangée
+    /// (négatif : la rangée est plus bas que le haut de la vue), pour les y remettre après
+    /// un changement de filtre ([`Reveal::Anchor`]).
+    fn selection_on_screen(&self) -> HashMap<PathBuf, f32> {
+        let pitch = self.layout.row_pitch();
+        let columns = self.layout.columns;
+        if pitch <= 0.0 || self.view_height <= 0.0 || columns == 0 {
+            return HashMap::new();
+        }
+        let stale = self.stacks_dirty || self.stacks.shown.iter().any(|&i| i >= self.files.len());
+        let all: Vec<usize>;
+        let shown: &[usize] = if self.stacks.shown.is_empty() || stale {
+            all = (0..self.files.len()).collect();
+            &all
+        } else {
+            &self.stacks.shown
+        };
+        let top = self.scroll_offset;
+        let first_row = (top / pitch).floor() as usize;
+        let last_row = ((top + self.view_height) / pitch).ceil() as usize;
+        let cursor = (!self.cursor_hidden).then(|| self.stacks.visible(self.selected));
+        shown
+            .iter()
+            .enumerate()
+            .skip(first_row * columns)
+            .take((last_row - first_row) * columns)
+            .filter_map(|(at, &i)| {
+                let path = &self.files.get(i)?.path;
+                (cursor == Some(i) || self.selection.contains(path))
+                    .then(|| (path.clone(), top - (at / columns) as f32 * pitch))
+            })
+            .collect()
     }
 
     /// Région de la grille à garder au prochain refiltrage, si la sélection n'y est pas :
@@ -18782,10 +18860,13 @@ impl TriApp {
                 self.palette_like = None;
                 self.palette_colour = None;
                 self.apply_filter();
-                // Tout effacé : la grille repart du début, en un saut (retour du 18/11/2026 :
-                // elle gardait la première image visible, au milieu de la liste complète,
-                // puis se recalait en plusieurs fois avec les piles).
-                if self.mode == Mode::Grid && !self.files.is_empty() {
+                // Tout effacé, rien de choisi (ni curseur montré ni photo marquée) : la grille
+                // repart du début, en un saut (retour du 18/11/2026 : elle gardait la première
+                // image visible, au milieu de la liste complète, puis se recalait en plusieurs
+                // fois avec les piles). Sinon la photo choisie reste où elle est à l'écran
+                // (retour du 23/12/2026, voir `refilter`).
+                let chosen = !self.cursor_hidden || self.selection.visible(&self.files) > 0;
+                if self.mode == Mode::Grid && !self.files.is_empty() && !chosen {
                     let hint = self.hint.take();
                     self.perform_action(ctx, Action::NavFirst);
                     self.hint = hint;
@@ -30190,8 +30271,13 @@ impl TriApp {
             }
             None => None,
         };
+        // Défilement imposé : sans l'élastique d'egui pour cette image. Au-delà de la fin de
+        // l'ancienne liste, plus courte (filtres effacés), il prenait la position pour un
+        // dépassement, y ramenait la grille avec de l'élan, et elle glissait jusqu'au début.
+        let rubber_band = ui.spacing().scroll.kinetic.rubber_band;
         if let Some(offset) = offset {
-            area = area.vertical_scroll_offset(offset);
+            area = area.vertical_scroll_offset(offset.max(0.0));
+            ui.spacing_mut().scroll.kinetic.rubber_band = false;
         }
         // Grille centrée : la marge restante est répartie des deux côtés.
         let margin = (ui.available_width() - self.layout.width()) / 2.0;
@@ -30235,6 +30321,7 @@ impl TriApp {
             engine.scheduler.set_visible(range.0, range.1);
             self.visible_sent = Some(range);
         }
+        ui.spacing_mut().scroll.kinetic.rubber_band = rubber_band;
         self.scroll_offset = output.state.clamped_offset().y;
         self.view_height = output.inner_rect.height();
         if self.grid_fit_pending {
@@ -45841,6 +45928,8 @@ mod tests {
     fn clearing_the_filters_goes_back_to_the_start_of_the_grid_at_once() {
         // Retour du 18/11/2026 : la grille gardait en haut la première image visible sous
         // le filtre (au milieu de la liste complète), puis se recalait en plusieurs fois.
+        // Depuis le 23/12/2026 : seulement quand rien n'est choisi (curseur masqué, aucune
+        // photo marquée).
         let names: Vec<String> = (0..120).map(|i| format!("img{i:03}.jpg")).collect();
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
         let (mut h, _dir) = harness_files(&refs, 32, 24);
@@ -45854,6 +45943,7 @@ mod tests {
         h.run_steps(3);
         let filtered_offset = h.state().scroll_offset;
         assert!(filtered_offset > 0.0, "scrolled down under the filter");
+        h.state_mut().cursor_hidden = true;
         h.state_mut().perform(&ctx, Action::FilterClear);
         assert_eq!(h.state().files.len(), 120);
         assert_eq!(h.state().selected, 0, "the first image");
@@ -45865,6 +45955,81 @@ mod tests {
         );
         h.run_steps(5);
         assert_eq!(h.state().scroll_offset, 0.0, "and it stays there");
+    }
+
+    /// Distance entre le haut de la vue et la rangée de la photo `name` dans la grille.
+    #[cfg(test)]
+    fn screen_y(h: &Harness<'_, TriApp>, name: &str) -> f32 {
+        let app = h.state();
+        let index = app
+            .files
+            .iter()
+            .position(|f| f.path.file_name().unwrap() == name)
+            .unwrap();
+        (index / app.layout.columns) as f32 * app.layout.row_pitch() - app.scroll_offset
+    }
+
+    #[test]
+    fn clearing_the_filters_leaves_the_chosen_photo_where_it_is_on_screen() {
+        // Retour du 23/12/2026 : filtres effacés, la photo choisie (ici la courante) reste
+        // choisie et ne bouge pas à l'écran.
+        let names: Vec<String> = (0..120).map(|i| format!("img{i:03}.jpg")).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (mut h, _dir) = harness_files(&refs, 32, 24);
+        run_until(&mut h, |app| app.files.len() == 120);
+        h.state_mut().name_query = "img1".into();
+        h.state_mut().apply_filter();
+        h.run_steps(3);
+        let ctx = h.ctx.clone();
+        h.state_mut().perform(&ctx, Action::NavLast);
+        h.run_steps(3);
+        let on = h.state().files[h.state().selected].path.clone();
+        let name = on.file_name().unwrap().to_string_lossy().into_owned();
+        let before = screen_y(&h, &name);
+        assert!(before > 0.0, "not on the first row of the view");
+        h.state_mut().perform(&ctx, Action::FilterClear);
+        assert_eq!(h.state().files.len(), 120);
+        assert_eq!(h.state().files[h.state().selected].path, on, "same photo");
+        h.run_steps(1);
+        assert_eq!(screen_y(&h, &name), before, "same place, at once");
+        h.run_steps(5);
+        assert_eq!(screen_y(&h, &name), before, "and it stays there");
+    }
+
+    #[test]
+    fn a_stricter_filter_narrows_the_selection_and_shows_the_first_photo_left() {
+        // Retour du 23/12/2026 : un filtre plus strict se combine à la sélection (moins de
+        // photos marquées), et la grille va à la première photo marquée qui reste.
+        let names: Vec<String> = (0..120).map(|i| format!("img{i:03}.jpg")).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (mut h, _dir) = harness_files(&refs, 32, 24);
+        run_until(&mut h, |app| app.files.len() == 120);
+        h.run_steps(3);
+        // Trois photos marquées : une au début, deux loin plus bas ; la courante au début.
+        for i in [2, 100, 110] {
+            let path = h.state().files[i].path.clone();
+            h.state_mut().selection.toggle(&path);
+        }
+        h.state_mut().selected = 2;
+        h.run_steps(2);
+        assert_eq!(h.state().scroll_offset, 0.0);
+        let marked = |h: &Harness<'_, TriApp>| h.state().selection.visible(&h.state().files);
+        assert_eq!(marked(&h), 3);
+        h.state_mut().name_query = "img1".into();
+        h.state_mut().apply_filter();
+        assert_eq!(marked(&h), 2, "img002 left with the filter");
+        let on = h.state().files[h.state().selected].path.clone();
+        assert_eq!(on.file_name().unwrap(), "img100.jpg", "the first one left");
+        h.run_steps(3);
+        assert_eq!(screen_y(&h, "img100.jpg"), 0.0, "its row at the top");
+        // Filtre effacé : la sélection entière revient, img100 ne bouge pas.
+        let ctx = h.ctx.clone();
+        h.state_mut().perform(&ctx, Action::FilterClear);
+        assert_eq!(marked(&h), 3, "nothing lost");
+        h.run_steps(3);
+        // img002 revient au-dessus, hors de l'écran : img100, à l'écran, ne bouge pas.
+        assert_eq!(screen_y(&h, "img100.jpg"), 0.0);
+        assert!(h.state().scroll_offset > 0.0);
     }
 
     #[test]

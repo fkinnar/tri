@@ -2292,9 +2292,22 @@ analyses qui arrivent) alors que la sélection est hors de la vue — on a défi
 molette sans la déplacer — garde la **région affichée** (`Reveal::Anchor`,
 `TriApp::grid_anchor`) : la première image visible, ou la suivante restée dans la liste,
 reste en haut, au même décalage (issue n° 100 : la grille repartait au début).
-Sauf **« effacer les filtres »** (retour du 18/11/2026) : la grille repart du début, sur la
-première image, d'un seul saut (`Reveal::Start`) ; l'image gardée en haut se retrouvait au
-milieu de la liste complète, et la grille se recalait en plusieurs fois avec les piles.
+
+Un **changement de filtre** garde ce qu'on a choisi sous les yeux (retour du 23/12/2026) :
+la première photo marquée qui reste dans la liste, sinon la photo courante, ne bouge pas à
+l'écran (`TriApp::selection_on_screen` note où elle était, `Reveal::Anchor` l'y remet). De
+préférence une photo marquée déjà à l'écran : rien ne saute quand des photos marquées
+reviennent au-dessus. Aucune à l'écran : la rangée de la première marquée vient en haut.
+Un filtre plus strict se combine à la sélection : les photos marquées qu'il masque ne
+comptent plus (`Selection::visible`), et reviennent avec lui ; la photo courante sortie de
+la liste, la première marquée qui reste la remplace. **« Effacer les filtres »** suit la
+même règle ; sans rien de choisi (curseur masqué, aucune photo marquée), la grille repart
+du début, sur la première image, d'un seul saut (`Reveal::Start`, retour du 18/11/2026).
+
+Un défilement imposé se fait sans l'élastique d'egui, le temps d'une image : au-delà de la
+fin de l'ancienne liste, plus courte, egui prenait la position pour un dépassement, y
+ramenait la grille avec de l'élan, et elle glissait jusqu'au début (la grille qui « se
+recalait en plusieurs fois » du 18/11/2026).
 
 ### Réglages (`settings.rs`)
 
