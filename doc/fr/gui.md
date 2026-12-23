@@ -1733,6 +1733,13 @@ classiques n'a que faire des touches de vim, et inversement ; ce qui est pareil 
 deux n'est écrit qu'une fois, dans la section commune, le propre de chaque jeu dans la
 sienne. Un test vérifie que chaque jeu couvre toutes les actions, sans conflit.
 
+**Passer de l'un à l'autre sans les réglages** (idée de l'utilisateur, 23/12/2026 : prêter
+sa machine à quelqu'un) : `<leader> k` (`core.app.key_profile`, `Action::KeyProfile`),
+ou un clic sur le nom du jeu, écrit à droite de la barre d'état (« vim » / « classique » :
+il change l'effet des touches, il est donc toujours dit). `TriApp::toggle_key_profile`
+écrit `[gui] profile` dans la configuration, puis l'applique comme la fenêtre de réglages
+(les raccourcis de `[keys]` restent).
+
 **Fichier des raccourcis par défaut** (06/11/2026, issue n° 280 : plus aucun raccourci
 dans le code) : `gui/resources/keys.toml`, sections `[common]`, `[classic]`, `[vim]` et
 `[after_leader]` (touches après le préfixe des panneaux ; le préfixe lui-même en tête,

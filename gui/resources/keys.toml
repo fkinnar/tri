@@ -661,6 +661,9 @@ loupe = "none"
 "core.view.rating_bar" = ["Shift+j", "Shift+Down"]
 # Space: auto-advance after a rating.
 "core.rate.auto_advance" = ["Space"]
+# k: the other key profile, vim or classic ("k" like "keys"): to lend the machine without
+# going through the settings. Written to [gui] profile.
+"core.app.key_profile" = ["k"]
 # ?: report a problem (prefilled GitHub form), next to the help.
 "core.app.report_issue" = ["?", "Shift+?"]
 # v v: the image's versions side by side (comparison, #393); v o: the same with the

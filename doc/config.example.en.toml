@@ -1136,7 +1136,8 @@ theme = "dark"
 # Shortcut set: "classic" (arrows, Home / End, Delete, like most programs) or "vim"
 # (hjkl, gg / G, x, y, u, like nvim). The rest (rating, filters, stacks, zoom…) is
 # shared. Every default shortcut: keys.toml, shipped with the program; the ones in use:
-# Shortcuts section [keys].
+# Shortcuts section [keys]. <core.app.key_profile> switches from one to the other (the
+# set in use is written in the status bar).
 profile = "classic"
 # Leader key, to move between panels with the keyboard as in tmux.
 #

@@ -1628,6 +1628,13 @@ keys, and vice versa; what is the same for both is written only once, in the com
 in the common section, what is specific to each set in its own. A test checks that each
 set covers all actions, without conflict.
 
+**Switching from one to the other without the settings** (owner's idea, 2026-12-23:
+lending the machine to someone): `<leader> k` (`core.app.key_profile`,
+`Action::KeyProfile`), or a click on the name of the set, written on the right of the
+status bar ("vim" / "classic": it changes what the keys do, so it is always shown).
+`TriApp::toggle_key_profile` writes `[gui] profile` to the configuration, then applies it
+like the settings window (the shortcuts of `[keys]` stay).
+
 **Default shortcuts file** (2026-11-06, issue #280: no shortcut left in the code):
 `gui/resources/keys.toml`: the panel prefix (`leader = "Ctrl+b"`, at the top; `[gui] leader`
 replaces it for oneself, empty by default), then sections `[common]`, `[classic]`, `[vim]`

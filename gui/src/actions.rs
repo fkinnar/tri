@@ -690,6 +690,10 @@ pub enum Action {
     /// l'écoute de la touche ou de la séquence tapée, sans la déclencher (idée de
     /// l'utilisateur, 28/11/2026).
     WhichKey,
+    /// Passe du profil de raccourcis vim au classique, et retour (`[gui] profile`, écrit
+    /// dans la configuration) : prêter sa machine sans passer par les réglages (idée de
+    /// l'utilisateur, 23/12/2026).
+    KeyProfile,
     /// Rechercher une nouvelle version (sur demande, page Releases).
     CheckUpdate,
     /// Signaler un problème : formulaire de GitHub prérempli (issue n° 7), leader puis `b`.
@@ -714,7 +718,7 @@ pub enum Action {
 
 impl Action {
     /// Toutes les actions, pour les listes (aide, fichier de raccourcis).
-    pub const ALL: [Action; 343] = [
+    pub const ALL: [Action; 344] = [
         Action::NavPrev,
         Action::NavNext,
         Action::NavUp,
@@ -1070,6 +1074,7 @@ impl Action {
         Action::OpenFolder,
         Action::Settings,
         Action::WhichKey,
+        Action::KeyProfile,
         Action::CheckUpdate,
         Action::ReportIssue,
         Action::Log,
@@ -1370,8 +1375,8 @@ impl Action {
             SelectToggle | SelectVisual | SelectAll | SelectClear | Compare | OffloadCut => {
                 Group::Selection
             }
-            Help | HelpHere | Palette | OpenFolder | Settings | WhichKey | CheckUpdate
-            | ReportIssue | Log | Quit => Group::App,
+            Help | HelpHere | Palette | OpenFolder | Settings | WhichKey | KeyProfile
+            | CheckUpdate | ReportIssue | Log | Quit => Group::App,
         }
     }
 
@@ -1819,6 +1824,7 @@ impl Action {
             Action::OpenFolder => "core.app.open_folder",
             Action::Settings => "core.app.settings",
             Action::WhichKey => "core.app.which_key",
+            Action::KeyProfile => "core.app.key_profile",
             Action::CheckUpdate => "core.app.check_update",
             Action::ReportIssue => "core.app.report_issue",
             Action::Log => "core.app.log",

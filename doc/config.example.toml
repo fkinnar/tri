@@ -1152,7 +1152,8 @@ theme = "dark"
 # Jeu de raccourcis : "classic" (flèches, Début / Fin, Suppr, comme la plupart des
 # logiciels) ou "vim" (hjkl, gg / G, x, y, u, comme nvim). Le reste (notation, filtres,
 # piles, zoom…) est commun. Tous les raccourcis par défaut : keys.toml, livré avec le
-# programme ; ceux en vigueur : section Raccourcis [keys].
+# programme ; ceux en vigueur : section Raccourcis [keys]. <core.app.key_profile> passe de
+# l'un à l'autre (le jeu en cours est écrit dans la barre d'état).
 profile = "classic"
 # Touche leader, pour passer d'un panneau à l'autre au clavier comme dans tmux.
 #
