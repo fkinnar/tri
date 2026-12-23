@@ -783,6 +783,12 @@ impl ExportDialog {
         self.render
     }
 
+    /// Les images à exporter.
+    #[cfg(test)]
+    pub fn images(&self) -> &[PathBuf] {
+        &self.images
+    }
+
     /// « JPEG tel quel » proposé.
     #[cfg(test)]
     pub fn lists_as_is(&self) -> bool {

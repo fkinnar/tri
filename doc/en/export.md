@@ -229,6 +229,7 @@ User's rule (2026-10-19): the exported image is the one being looked at.
 | Full screen, developed (`Shift+B`) | developed by the software shown |
 | Full screen, RAW render (`b`) | LibRaw render |
 | Full screen, camera JPEG | the camera JPEG (embedded preview, at its own size) |
+| Full screen, the "before" of a development (its camera JPEG on screen) | the photo, as camera JPEG (2026-12-23: the software's render was exported) |
 
 The export dialog offers **no choice**: you press `Ctrl+E` on the desired image (user
 feedback, 2026-10-19: no extra complexity in the dialog). `Render::of` decides, and a

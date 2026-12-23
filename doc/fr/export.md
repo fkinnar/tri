@@ -233,6 +233,7 @@ Règle de l'utilisateur (19/10/2026) : l'image exportée est celle qu'on regarde
 | Plein écran, développé (`Maj+B`) | développée par le logiciel affiché |
 | Plein écran, rendu RAW (`b`) | rendu LibRaw |
 | Plein écran, JPEG boîtier | le JPEG boîtier (aperçu embarqué, à sa taille) |
+| Plein écran, l'« avant » d'un développement (son JPEG boîtier à l'écran) | la photo, en JPEG boîtier (23/12/2026 : le rendu du logiciel partait) |
 
 La boîte d'export ne propose **pas de choix** : on fait `Ctrl+E` sur l'image voulue
 (retour de l'utilisateur, 19/10/2026 : pas de complexité de plus dans la boîte).
