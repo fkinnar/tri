@@ -321,6 +321,7 @@ pub fn navigate(
         | Action::OpenFolder
         | Action::Settings
         | Action::WhichKey
+        | Action::KeyProfile
         | Action::CheckUpdate
         | Action::ReportIssue
         | Action::Log

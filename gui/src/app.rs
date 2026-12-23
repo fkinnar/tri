@@ -8712,6 +8712,34 @@ impl TriApp {
         }
     }
 
+    /// Passe du profil de raccourcis vim au classique, ou l'inverse : `[gui] profile` écrit
+    /// dans la configuration, puis appliqué comme depuis la fenêtre de réglages (les
+    /// raccourcis de `[keys]` restent).
+    fn toggle_key_profile(&mut self, ctx: &egui::Context) {
+        use crate::actions::Profile;
+        let next = match self.gui.profile {
+            Profile::Vim => "classic",
+            Profile::Classic | Profile::Both => "vim",
+        };
+        if !self.write_setting("gui", "profile", tri::config_edit::Value::Str(next.into())) {
+            return;
+        }
+        let Some(path) = self
+            .config_path
+            .clone()
+            .or_else(tri::settings::default_path)
+        else {
+            return;
+        };
+        match std::fs::read_to_string(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|text| tri::settings::parse::<AppSettings>(&text))
+        {
+            Ok(new) => self.apply_settings(ctx, new),
+            Err(e) => self.notice = Some((e, true)),
+        }
+    }
+
     /// Écrit `key` de `[section]` dans le fichier de configuration (relu pour vérifier) ;
     /// faux, l'erreur dans la barre d'état, si c'est impossible.
     fn write_setting(&mut self, section: &str, key: &str, value: tri::config_edit::Value) -> bool {
@@ -17626,6 +17654,7 @@ impl TriApp {
                 }
             }
             Action::CheckUpdate => self.check_update(ctx),
+            Action::KeyProfile => self.toggle_key_profile(ctx),
             Action::ReportIssue => self.prepare_report(ctx),
             Action::AdjustBeforeAfter => self.toggle_before_after(),
             // Un collage en fond : ses réglages ne sont pas encore connus, on attend.
@@ -25975,6 +26004,23 @@ impl TriApp {
                     Action::ToggleMetadata,
                 ) {
                     clicked = Some(c);
+                }
+                // Profil de raccourcis (idée de l'utilisateur, 23/12/2026) : dit, puisqu'il
+                // change l'effet des touches ; un clic passe à l'autre.
+                let profile = match self.gui.profile {
+                    crate::actions::Profile::Vim => t!("status-profile-vim"),
+                    _ => t!("status-profile-classic"),
+                };
+                if ui
+                    .add(
+                        egui::Label::new(egui::RichText::new(profile).weak())
+                            .sense(egui::Sense::click()),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(self.action_tip(Action::KeyProfile))
+                    .clicked()
+                {
+                    clicked = Some(StatusClick::Action(Action::KeyProfile));
                 }
                 if self.eject_failed.is_some()
                     && self.ejecting.is_none()
@@ -55968,6 +56014,40 @@ mod tests {
         h.get_by_label("copie impossible").click();
         h.run_steps(2);
         assert!(h.state().notice.is_none() && h.state().file_error.is_none());
+    }
+
+    #[test]
+    fn the_key_profile_switches_from_the_keyboard_and_shows_in_the_status_bar() {
+        // Idée de l'utilisateur, 23/12/2026 : prêter sa machine sans passer par les
+        // réglages. `<leader> k`, et le profil dit dans la barre d'état.
+        use crate::actions::Profile;
+        let (mut h, dir) = harness();
+        let config = dir.path().join("config.toml");
+        std::fs::write(&config, "[keys]\n\"core.nav.next\" = [\"n\"]\n").unwrap();
+        h.state_mut().config_path = Some(config.clone());
+        h.run_steps(3);
+        assert_eq!(h.state().gui.profile, Profile::Classic);
+        h.get_by_label(&t!("status-profile-classic"));
+        // Le raccourci par défaut : après le leader.
+        let keys = h.state().keymap.keys_for(Action::KeyProfile).join(", ");
+        assert!(keys.contains('k'), "{keys}");
+        act(&mut h, Action::KeyProfile);
+        assert_eq!(h.state().gui.profile, Profile::Vim);
+        h.get_by_label(&t!("status-profile-vim"));
+        // Les touches du profil suivent, celles de `[keys]` restent.
+        let next = h.state().keymap.keys_for(Action::NavNext).join(", ");
+        assert_eq!(next, "n", "{next}");
+        let up = h.state().keymap.keys_for(Action::NavUp).join(", ");
+        assert!(up.contains('k'), "{up}");
+        // Écrit dans la configuration : gardé au prochain lancement.
+        let text = std::fs::read_to_string(&config).unwrap();
+        assert!(text.contains("profile = \"vim\""), "{text}");
+        // Et retour, par le clic de la barre d'état (l'action directement).
+        act(&mut h, Action::KeyProfile);
+        assert_eq!(h.state().gui.profile, Profile::Classic);
+        h.get_by_label(&t!("status-profile-classic"));
+        let text = std::fs::read_to_string(&config).unwrap();
+        assert!(text.contains("profile = \"classic\""), "{text}");
     }
 
     #[test]
