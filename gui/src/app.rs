@@ -13976,7 +13976,14 @@ impl TriApp {
         let selected_path = self.files.get(self.selected).map(|f| f.path.clone());
         // Sélection hors de la vue (on a défilé sans la déplacer) : on garde la région
         // affichée plutôt que d'y revenir.
-        let anchor = (reveal == Reveal::Minimal && self.mode == Mode::Grid)
+        // Un défilement demandé (filtre changé…) pas encore fait par la grille : un
+        // refiltrage de fond ne le remplace pas. La région « affichée » qu'il garderait est
+        // celle de l'ancienne liste, et la photo choisie se retrouvait loin sous la vue
+        // (retour du 23/12/2026).
+        let pending = self
+            .reveal
+            .filter(|&p| reveal == Reveal::Minimal && p != Reveal::Minimal);
+        let anchor = (reveal == Reveal::Minimal && self.mode == Mode::Grid && pending.is_none())
             .then(|| self.grid_anchor())
             .flatten();
         // Filtre changé : les photos choisies (marquées, ou la courante) à l'écran, et où.
@@ -14254,7 +14261,7 @@ impl TriApp {
             self.selected = index;
         }
         self.selected = self.selected.min(self.files.len().saturating_sub(1));
-        self.reveal = Some(reveal);
+        self.reveal = Some(pending.unwrap_or(reveal));
         // Filtre changé (retour du 23/12/2026) : la première photo choisie qui reste, marquée
         // sinon la courante, ne bouge pas à l'écran (d'abord celle qui y était déjà) ; hors
         // de l'écran, sa rangée en haut. La
@@ -45994,6 +46001,60 @@ mod tests {
         assert_eq!(screen_y(&h, &name), before, "same place, at once");
         h.run_steps(5);
         assert_eq!(screen_y(&h, &name), before, "and it stays there");
+    }
+
+    #[test]
+    fn removing_a_colour_filter_leaves_the_chosen_photo_where_it_is_on_screen() {
+        // Retour du 23/12/2026 : une trentaine de photos violettes, filtre « violet », une
+        // photo choisie ; le filtre retiré, elle se retrouvait bien plus bas que la vue. Un
+        // refiltrage de fond (analyses, tri, surveillance) arrivé avant le dessin de la
+        // grille remplaçait le défilement demandé par « garder la région affichée ».
+        use tri::xmp::Color;
+        let names: Vec<String> = (0..120).map(|i| format!("img{i:03}.jpg")).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (mut h, _dir) = harness_files(&refs, 32, 24);
+        run_until(&mut h, |app| app.files.len() == 120);
+        h.run_steps(3);
+        let files: Vec<PathBuf> = h.state().files.iter().map(|f| f.path.clone()).collect();
+        for path in files.iter().skip(2).step_by(4) {
+            h.state_mut()
+                .rate_path(path.clone(), Action::Color(Color::Purple));
+        }
+        let ctx = h.ctx.clone();
+        h.state_mut()
+            .perform(&ctx, Action::FilterColor(Color::Purple));
+        h.run_steps(3);
+        assert_eq!(h.state().files.len(), 30);
+        // Une photo choisie, loin dans la liste complète, à l'écran sous le filtre.
+        let chosen = "img102.jpg";
+        let index = h
+            .state()
+            .files
+            .iter()
+            .position(|f| f.path.file_name().unwrap() == chosen)
+            .unwrap();
+        h.state_mut().select(index);
+        h.run_steps(3);
+        let before = screen_y(&h, chosen);
+        for background in [false, true] {
+            h.state_mut()
+                .perform(&ctx, Action::FilterColor(Color::Purple));
+            assert_eq!(h.state().files.len(), 120);
+            if background {
+                h.state_mut().refilter(Reveal::Minimal);
+            }
+            h.run_steps(3);
+            assert_eq!(
+                screen_y(&h, chosen),
+                before,
+                "same place (background refilter: {background})"
+            );
+            // Le filtre remis, pour le second tour.
+            h.state_mut()
+                .perform(&ctx, Action::FilterColor(Color::Purple));
+            h.run_steps(3);
+            assert_eq!(screen_y(&h, chosen), before, "and back under the filter");
+        }
     }
 
     #[test]

@@ -2303,6 +2303,9 @@ comptent plus (`Selection::visible`), et reviennent avec lui ; la photo courante
 la liste, la première marquée qui reste la remplace. **« Effacer les filtres »** suit la
 même règle ; sans rien de choisi (curseur masqué, aucune photo marquée), la grille repart
 du début, sur la première image, d'un seul saut (`Reveal::Start`, retour du 18/11/2026).
+Un refiltrage de fond (analyses, tri, surveillance) arrivé avant que la grille ait fait ce
+défilement ne le remplace pas (`refilter`, `pending`) : il gardait la région « affichée »
+de l'ancienne liste, et la photo choisie se retrouvait loin sous la vue.
 
 Un défilement imposé se fait sans l'élastique d'egui, le temps d'une image : au-delà de la
 fin de l'ancienne liste, plus courte, egui prenait la position pour un dépassement, y
