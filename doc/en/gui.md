@@ -2174,7 +2174,10 @@ combines with the selection: the marked photos it hides no longer count
 (`Selection::visible`), and come back with it; when the current photo leaves the list, the
 first marked one left replaces it. **"Clear the filters"** follows the same rule; with
 nothing chosen (cursor hidden, no marked photo), the grid goes back to the start, on the
-first image, in a single jump (`Reveal::Start`, feedback of 2026-11-18).
+first image, in a single jump (`Reveal::Start`, feedback of 2026-11-18). A background
+refilter (analyses, sort, folder watch) coming before the grid has done that scroll does
+not replace it (`refilter`, `pending`): it kept the region "shown" of the previous list,
+and the chosen photo ended up far below the view.
 
 A forced scroll is done without egui's rubber band, for one frame: past the end of the
 previous, shorter list, egui took the position for an overscroll, pulled the grid back
