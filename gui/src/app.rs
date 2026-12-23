@@ -27595,6 +27595,20 @@ impl TriApp {
                     Some(f) => crate::export::Render::of(Some(self.source_for(f)), engine),
                     None => self.grid_export_render(),
                 };
+                // L'« avant » d'un développement (son JPEG boîtier à l'écran) : c'est la
+                // photo qui part, pas le développement (retour du 23/12/2026 : le rendu
+                // de darktable était exporté, chaque développement partant par son
+                // logiciel).
+                let before = shown
+                    .filter(|_| self.dev_before)
+                    .and_then(|f| Some((f.path.clone(), tri::developments::get(&f.path)?.photo)));
+                let paths: Vec<PathBuf> = match before {
+                    Some((development, photo)) => paths
+                        .into_iter()
+                        .map(|p| if p == development { photo.clone() } else { p })
+                        .collect(),
+                    None => paths,
+                };
                 // Un JPEG (boîtier ou d'origine) : « JPEG tel quel » proposé d'abord (retour
                 // du 19/10/2026) ; le choix de la séance est retenu à part de celui des rendus.
                 let jpeg = crate::export::exports_flat(render, &paths);
@@ -49044,6 +49058,58 @@ mod tests {
         h.run_steps(2);
         assert_eq!(h.state().palette_source_of(&file), Some(Source::Camera));
         assert!(h.state_mut().palette_view_key().is_some());
+    }
+
+    #[test]
+    fn exporting_the_before_of_a_development_exports_the_photo() {
+        // Retour du 23/12/2026 : JPEG boîtier à l'écran sur une photo développée dans
+        // darktable, Ctrl+E exportait le rendu de darktable.
+        let (mut h, dir) = harness();
+        h.run_steps(3);
+        let photos = dir.path().join("photos");
+        std::fs::write(
+            photos.join("img0.jpg.xmp"),
+            r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:darktable="http://darktable.sf.net/" darktable:xmp_version="5" darktable:history_end="1"/></rdf:RDF></x:xmpmeta>"#,
+        )
+        .unwrap();
+        h.state_mut().developers = fake_darktable();
+        h.state_mut().reload_folder(None);
+        run_until(&mut h, |app| app.loading.is_none() && app.files.len() == 4);
+        let developed = photos.join("img0@dt.jpg");
+        let dev = h
+            .state()
+            .files
+            .iter()
+            .position(|f| f.path == developed)
+            .unwrap();
+        h.state_mut().review_developments = true;
+        h.state_mut().select(0);
+        h.state_mut().open_view();
+        h.run_steps(3);
+        h.state_mut()
+            .show_render(crate::grid_render::GridRender::Engine(
+                tri::develop::Engine::Darktable,
+            ));
+        h.run_steps(3);
+        assert_eq!(h.state().selected, dev, "le développement à l'écran");
+        let exported = |h: &mut Harness<'_, TriApp>| -> (Vec<PathBuf>, crate::export::Render) {
+            act(h, Action::FileExport);
+            let Some(crate::files::FileDialog::Export(dialog)) = &h.state().file_dialog else {
+                panic!("pas de boîte d'export");
+            };
+            let found = (dialog.images().to_vec(), dialog.render());
+            h.state_mut().file_dialog = None;
+            h.run_steps(2);
+            found
+        };
+        // Le développement à l'écran : lui.
+        assert_eq!(exported(&mut h).0, std::slice::from_ref(&developed));
+        // Son « avant » : la photo, en JPEG boîtier.
+        act(&mut h, Action::ToggleSource);
+        assert!(h.state().dev_before);
+        let (images, render) = exported(&mut h);
+        assert_eq!(images, [photos.join("img0.jpg")]);
+        assert_eq!(render, crate::export::Render::Embedded);
     }
 
     #[test]
