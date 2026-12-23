@@ -10001,6 +10001,10 @@ impl TriApp {
             self.dev_before = true;
         } else {
             self.set_grid_render(choice);
+            // La liste a pu changer avec le rendu (filtre) : la photo y est retrouvée par
+            // son chemin (plantage du 23/12/2026 : son rang d'avant n'existait plus).
+            let photo_index =
+                photo_index.and_then(|_| self.files.iter().position(|f| f.path == photo));
             if let Some(i) = photo_index.filter(|&i| i != self.selected) {
                 self.show_development(i);
             }
@@ -10008,8 +10012,9 @@ impl TriApp {
             // RAW et le clic semblait ne rien faire. tri ne fait que rendre un
             // développement fait dans le logiciel (son sidecar) : rendu tout de suite
             // s'il existe, sinon dit.
-            if let GridRender::Engine(engine) = choice {
-                let path = self.files[self.selected].path.clone();
+            if let GridRender::Engine(engine) = choice
+                && let Some(path) = self.files.get(self.selected).map(|f| f.path.clone())
+            {
                 if engine.sidecar(&path).is_some() {
                     self.develop_current();
                 } else {
@@ -16226,7 +16231,9 @@ impl TriApp {
     /// Sélectionne l'image `index` d'une pile de développements ; dans la grille, une pile
     /// repliée la montre à la place de sa couverture.
     fn show_development(&mut self, index: usize) {
-        let path = self.files[index].path.clone();
+        let Some(path) = self.files.get(index).map(|f| f.path.clone()) else {
+            return;
+        };
         let photo = self.stack_photo(&path);
         self.dev_shown.insert(photo, path);
         self.select(index);
@@ -48991,6 +48998,48 @@ mod tests {
         h.run_steps(2);
         assert_eq!(h.state().palette_source_of(&file), Some(Source::Camera));
         assert!(h.state_mut().palette_view_key().is_some());
+    }
+
+    #[test]
+    fn choosing_a_render_survives_a_list_that_changes_with_it() {
+        // Plantage du 23/12/2026 : en plein écran, passer du rendu LibRaw au JPEG ; la
+        // liste change avec le rendu (filtre), et la photo était cherchée à son rang
+        // d'avant, qui n'existait plus.
+        use crate::grid_render::GridRender;
+        let (mut h, dir) = harness();
+        h.run_steps(3);
+        let photos = dir.path().join("photos");
+        std::fs::write(
+            photos.join("img2.jpg.xmp"),
+            r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:darktable="http://darktable.sf.net/" darktable:xmp_version="5" darktable:history_end="1"/></rdf:RDF></x:xmpmeta>"#,
+        )
+        .unwrap();
+        h.state_mut().developers = fake_darktable();
+        h.state_mut().reload_folder(None);
+        run_until(&mut h, |app| app.loading.is_none() && app.files.len() == 4);
+        let developed = photos.join("img2@dt.jpg");
+        let index = |app: &TriApp, path: &Path| app.files.iter().position(|f| f.path == path);
+        let photo = index(h.state(), &photos.join("img2.jpg")).unwrap();
+        h.state_mut().review_developments = true;
+        h.state_mut().select(photo);
+        h.state_mut().open_view();
+        h.run_steps(3);
+        h.state_mut()
+            .show_render(GridRender::Engine(tri::develop::Engine::Darktable));
+        h.run_steps(3);
+        assert_eq!(index(h.state(), &developed), Some(h.state().selected));
+        // Le rendu change, et la liste avec lui : plus courte que le rang de la photo.
+        h.state_mut().name_query = "img0".into();
+        let other = match h.state().grid_render {
+            GridRender::LibRaw => GridRender::Cover,
+            _ => GridRender::LibRaw,
+        };
+        h.state_mut().show_render(other);
+        h.run_steps(3);
+        assert_eq!(h.state().files.len(), 1, "la liste a changé");
+        // Un rang qui n'existe plus : rien, sans plantage.
+        h.state_mut().show_development(12);
+        h.run_steps(2);
     }
 
     #[test]
