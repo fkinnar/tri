@@ -1,10 +1,15 @@
-//! Synchronisation des notes de deux copies d'un dossier (#750).
+//! Synchronisation des notes et des développements de deux copies d'un dossier (#750).
 //!
 //! Les mêmes photos dans deux dossiers (un dossier local et un dossier monté, par
-//! exemple), notées d'un côté : on envoie les notes à l'autre copie, ou on les en reprend,
-//! sans recopier les photos. Trois façons ([`Mode`]) : fusionner champ par champ, ou
-//! désigner le dossier qui fait foi. Seules les notes (étoiles, drapeau, couleurs) sont
-//! écrites, comme une note posée dans `tri` : le reste des sidecars n'est pas touché.
+//! exemple), notées ou développées d'un côté : on envoie ce travail à l'autre copie, ou
+//! on l'en reprend, sans recopier les photos. Trois façons ([`Mode`]) : fusionner, ou
+//! désigner le dossier qui fait foi. Deux choses, indépendantes ([`What`]) :
+//!
+//! - les **notes** (étoiles, drapeau, couleurs), écrites comme une note posée dans
+//!   `tri` : le reste des sidecars n'est pas touché ;
+//! - les **développements** (darktable et ses clones, RapidRAW et ses copies virtuelles,
+//!   RawTherapee, ART, greycard) : le sidecar du logiciel copié en face, où les notes
+//!   restent celles d'en face. Jamais fusionnés, jamais supprimés.
 //!
 //! Les photos se retrouvent par leur nom dans le dossier, de même taille (sauf les images
 //! où `tri` inscrit les notes, que cela fait grossir). La fusion a
@@ -69,6 +74,78 @@ impl Mode {
     }
 }
 
+/// Ce qu'on synchronise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct What {
+    /// Les notes (étoiles, drapeau, couleurs).
+    pub notes: bool,
+    /// Les développements (sidecars des logiciels de développement).
+    pub developments: bool,
+}
+
+impl Default for What {
+    fn default() -> Self {
+        Self {
+            notes: true,
+            developments: false,
+        }
+    }
+}
+
+impl What {
+    /// Depuis une liste (`notes,developments`, ligne de commande) ; `None` : mot inconnu
+    /// ou liste vide.
+    pub fn from_list(list: &str) -> Option<What> {
+        let mut what = What {
+            notes: false,
+            developments: false,
+        };
+        for word in list.split(',').map(str::trim) {
+            match word {
+                "notes" => what.notes = true,
+                "developments" => what.developments = true,
+                _ => return None,
+            }
+        }
+        (what.notes || what.developments).then_some(what)
+    }
+}
+
+/// Un développement à copier : le sidecar `name`, vers ce dossier ou vers celui d'en face.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DevChange {
+    /// Nom du sidecar dans le dossier (`IMG_01.RAF.xmp`).
+    pub name: String,
+    /// Copié vers ce dossier ; sinon vers celui d'en face.
+    pub to_here: bool,
+    /// Un fichier de ce nom existe déjà à l'arrivée : remplacé (ses notes gardées).
+    pub replaces: bool,
+}
+
+/// État d'un sidecar de développement entre les deux copies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DevState {
+    OnlyHere,
+    OnlyThere,
+    /// Le même développement des deux côtés (aux notes près).
+    Same,
+    Different,
+}
+
+/// Un sidecar de développement d'une photo présente des deux côtés.
+#[derive(Clone, Debug)]
+struct DevFile {
+    /// Nom dans le dossier.
+    name: String,
+    /// La photo : indice dans `pairs`.
+    photo: usize,
+    /// Porte un développement principal : ses notes sont celles de la photo.
+    main: bool,
+    state: DevState,
+    /// Un fichier de ce nom existe des deux côtés.
+    both_exist: bool,
+}
+
 /// Une photo dont les notes changent : `notes` écrites ici, en face, ou des deux côtés
 /// (fusion de champs différents).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,6 +187,13 @@ pub struct Plan {
     pub only_there: Vec<String>,
     /// Photos de même nom mais de taille différente : pas le même fichier, laissées.
     pub different: Vec<String>,
+    /// Développements à copier.
+    pub developments: Vec<DevChange>,
+    /// Développements différents des deux côtés (fusion) : laissés, à trancher par un
+    /// dossier qui fait foi.
+    pub dev_clashes: Vec<String>,
+    /// Développements absents du dossier qui fait foi : laissés (rien n'est supprimé).
+    pub dev_left: Vec<String>,
 }
 
 impl Plan {
@@ -122,6 +206,21 @@ impl Plan {
     pub fn there(&self) -> usize {
         self.changes.iter().filter(|c| c.there).count()
     }
+
+    /// Développements à copier ici.
+    pub fn dev_here(&self) -> usize {
+        self.developments.iter().filter(|d| d.to_here).count()
+    }
+
+    /// Développements à copier en face.
+    pub fn dev_there(&self) -> usize {
+        self.developments.iter().filter(|d| !d.to_here).count()
+    }
+
+    /// Vrai s'il n'y a rien à écrire.
+    pub fn is_empty(&self) -> bool {
+        self.changes.is_empty() && self.developments.is_empty()
+    }
 }
 
 /// Bilan d'une synchronisation faite.
@@ -131,6 +230,10 @@ pub struct Report {
     pub here: usize,
     /// Photos écrites en face.
     pub there: usize,
+    /// Développements copiés ici.
+    pub dev_here: usize,
+    /// Développements copiés en face.
+    pub dev_there: usize,
     /// Écritures ratées : nom de la photo et erreur.
     pub errors: Vec<(String, String)>,
     /// Dossier où les sidecars d'avant ont été copiés, s'il y en avait.
@@ -222,6 +325,12 @@ pub struct Sync {
     data: Option<PathBuf>,
     /// Photos présentes des deux côtés : nom, chemin ici, chemin en face.
     pairs: Vec<(String, PathBuf, PathBuf)>,
+    /// Clones et copies virtuelles présents des deux côtés, de même : leurs notes sont à
+    /// eux (celles d'un développement principal sont celles de la photo).
+    clones: Vec<(String, PathBuf, PathBuf)>,
+    /// Sidecars de développement des photos de `pairs` ; `None` : pas encore comparés
+    /// ([`Sync::scan_developments`]).
+    developments: Option<Vec<DevFile>>,
     only_here: Vec<String>,
     only_there: Vec<String>,
     different: Vec<String>,
@@ -247,16 +356,28 @@ impl Sync {
                 crate::t!("sync-same-folder"),
             ));
         }
-        // Les photos seulement : un développement (clone) a son sidecar à lui, pour plus
-        // tard (#750, étape 2).
-        let photos = |folder: &Folder| -> Vec<(String, PathBuf)> {
+        let named = |folder: &Folder, developments: bool| -> Vec<(String, PathBuf)> {
             folder
                 .files
                 .iter()
-                .filter(|f| !crate::media::is_development(&f.path))
+                .filter(|f| match crate::developments::get(&f.path) {
+                    None => !developments,
+                    Some(d) => developments && own_notes(&d),
+                })
                 .filter_map(|f| Some((name_in(&folder.dir, &f.path)?, f.path.clone())))
                 .collect()
         };
+        let photos = |folder: &Folder| named(folder, false);
+        // Clones et copies des deux côtés : leurs notes suivent celles des photos. D'un
+        // seul côté : l'affaire des développements.
+        let mut clones_there: HashMap<String, PathBuf> = named(&there, true).into_iter().collect();
+        let clones = named(&here, true)
+            .into_iter()
+            .filter_map(|(name, path)| {
+                let other = clones_there.remove(&name)?;
+                Some((name, path, other))
+            })
+            .collect();
         let mut there_by_name: HashMap<String, PathBuf> = photos(&there).into_iter().collect();
         let size = |p: &Path| std::fs::metadata(p).map(|m| m.len()).ok();
         // Même taille : le même fichier. Sauf pour une image où `tri` inscrit les notes
@@ -287,6 +408,8 @@ impl Sync {
             there,
             data: data.map(Path::to_path_buf),
             pairs,
+            clones,
+            developments: None,
             only_here,
             only_there,
             different,
@@ -316,8 +439,83 @@ impl Sync {
         }
     }
 
-    /// Ce que ferait une synchronisation en mode `mode`, sans rien écrire.
-    pub fn plan(&self, mode: Mode) -> Plan {
+    /// Compare les développements des photos présentes des deux côtés : à faire avant un
+    /// [`Sync::plan`] qui les demande (lit les sidecars des deux copies). `stop` :
+    /// abandonner.
+    pub fn scan_developments(&mut self, stop: &AtomicBool) {
+        // Sidecars de développement d'un côté : nom → (photo, principal).
+        let side = |here: bool| {
+            let mut found: BTreeMap<String, (usize, bool)> = BTreeMap::new();
+            for (i, pair) in self.pairs.iter().enumerate() {
+                let (dir, photo) = match here {
+                    true => (&self.here.dir, &pair.1),
+                    false => (&self.there.dir, &pair.2),
+                };
+                for d in crate::developments::of(photo) {
+                    let Some(name) = name_in(dir, &d.sidecar) else {
+                        continue;
+                    };
+                    let main = d.copy == crate::developments::Copy::Main;
+                    let entry = found.entry(name).or_insert((i, main));
+                    entry.1 |= main;
+                }
+            }
+            found
+        };
+        let here = side(true);
+        let mut there = side(false);
+        let scratch = Scratch::new();
+        let mut files = Vec::new();
+        let mut add = |name: String, photo: usize, main: bool, on: (bool, bool)| {
+            let (a, b) = (
+                in_dir(&self.here.dir, &name),
+                in_dir(&self.there.dir, &name),
+            );
+            let state = match on {
+                (true, false) => DevState::OnlyHere,
+                (false, true) => DevState::OnlyThere,
+                _ if same_but_notes(&a, &b, &scratch) => DevState::Same,
+                _ => DevState::Different,
+            };
+            let both_exist = on == (true, true) || (a.exists() && b.exists());
+            files.push(DevFile {
+                name,
+                photo,
+                main,
+                state,
+                both_exist,
+            });
+        };
+        for (name, (photo, main)) in here {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            let other = there.remove(&name);
+            add(
+                name,
+                photo,
+                main || other.is_some_and(|o| o.1),
+                (true, other.is_some()),
+            );
+        }
+        for (name, (photo, main)) in there {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            add(name, photo, main, (false, true));
+        }
+        files.sort_by(|a, b| a.name.cmp(&b.name));
+        self.developments = Some(files);
+    }
+
+    /// Vrai si les développements ont été comparés ([`Sync::scan_developments`]).
+    pub fn has_developments(&self) -> bool {
+        self.developments.is_some()
+    }
+
+    /// Ce que ferait une synchronisation de `what` en mode `mode`, sans rien écrire. Les
+    /// développements : seulement s'ils ont été comparés ([`Sync::scan_developments`]).
+    pub fn plan(&self, mode: Mode, what: What) -> Plan {
         let mut plan = Plan {
             matched: self.pairs.len(),
             only_here: self.only_here.clone(),
@@ -325,7 +523,36 @@ impl Sync {
             different: self.different.clone(),
             ..Plan::default()
         };
-        for (name, here, there) in &self.pairs {
+        if what.developments {
+            for file in self.developments.iter().flatten() {
+                let copy = |to_here: bool| DevChange {
+                    name: file.name.clone(),
+                    to_here,
+                    replaces: file.both_exist,
+                };
+                match (file.state, mode) {
+                    (DevState::Same, _) => {}
+                    (DevState::OnlyHere, Mode::Merge | Mode::Here) => {
+                        plan.developments.push(copy(false))
+                    }
+                    (DevState::OnlyThere, Mode::Merge | Mode::There) => {
+                        plan.developments.push(copy(true))
+                    }
+                    // Absent du dossier qui fait foi : laissé, rien n'est supprimé.
+                    (DevState::OnlyHere | DevState::OnlyThere, _) => {
+                        plan.dev_left.push(file.name.clone())
+                    }
+                    (DevState::Different, Mode::Here) => plan.developments.push(copy(false)),
+                    (DevState::Different, Mode::There) => plan.developments.push(copy(true)),
+                    // Jamais fusionnés : à trancher par un dossier qui fait foi.
+                    (DevState::Different, Mode::Merge) => plan.dev_clashes.push(file.name.clone()),
+                }
+            }
+        }
+        if !what.notes {
+            return plan;
+        }
+        for (name, here, there) in self.pairs.iter().chain(&self.clones) {
             let h = self.here.notes.notes(here);
             let t = self.there.notes.notes(there);
             // Sources d'une copie qui se contredisent : ses notes ne sont pas sûres.
@@ -383,7 +610,7 @@ impl Sync {
     /// égales et sûres des deux côtés), et le dossier d'en face : la base des fusions
     /// suivantes. Une photo en désaccord garde ce qui était retenu.
     pub fn remember(&mut self) -> io::Result<()> {
-        for (name, here, there) in &self.pairs {
+        for (name, here, there) in self.pairs.iter().chain(&self.clones) {
             let h = self.here.notes.notes(here);
             let sure = self.here.notes.conflict(here).is_none()
                 && self.there.notes.conflict(there).is_none();
@@ -405,9 +632,10 @@ impl Sync {
     }
 
     /// Fait ce que `plan` annonce : les notes écrites comme une note posée dans `tri` (la
-    /// paire RAW+JPEG suit, le reste des sidecars n'est pas touché), après une copie des
-    /// sidecars d'avant (`settings.backups`). `progress` : photos faites, à faire ;
-    /// `stop` : s'arrêter après la photo en cours. Ce qui est commun est retenu à la fin
+    /// paire RAW+JPEG suit, le reste des sidecars n'est pas touché), puis les
+    /// développements copiés (les notes de l'arrivée gardées), après une copie des
+    /// sidecars d'avant (`settings.backups`). `progress` : écritures faites, à faire ;
+    /// `stop` : s'arrêter après celle en cours. Ce qui est commun est retenu à la fin
     /// ([`Sync::remember`]).
     pub fn apply(
         &mut self,
@@ -420,11 +648,12 @@ impl Sync {
         let paths: HashMap<&str, (&PathBuf, &PathBuf)> = self
             .pairs
             .iter()
+            .chain(&self.clones)
             .map(|(name, here, there)| (name.as_str(), (here, there)))
             .collect();
-        let backup = (settings.backups > 0 && !plan.changes.is_empty())
+        let backup = (settings.backups > 0 && !plan.is_empty())
             .then(|| backup_dir(self.data.as_deref(), &self.here.dir));
-        let total = plan.changes.len();
+        let total = plan.changes.len() + plan.developments.len();
         for (done, change) in plan.changes.iter().enumerate() {
             if stop.load(Ordering::Relaxed) {
                 report.stopped = true;
@@ -442,18 +671,62 @@ impl Sync {
                 if !wanted {
                     continue;
                 }
-                if let Some(root) = &backup {
-                    let kept =
-                        keep_sidecars(&root.join(side), &folder.dir, folder.notes.sidecars(image));
-                    if kept {
-                        report.backup = Some(root.clone());
-                    }
+                if let Some(root) = &backup
+                    && keep_sidecars(&root.join(side), &folder.dir, folder.notes.sidecars(image))
+                {
+                    report.backup = Some(root.clone());
                 }
                 match folder.notes.resolve(image, &change.notes) {
                     Ok(_) if side == "here" => report.here += 1,
                     Ok(_) => report.there += 1,
                     Err(e) => report.errors.push((change.name.clone(), e.to_string())),
                 }
+            }
+        }
+        // Les développements après les notes : une note écrite en face pourrait y créer
+        // un sidecar à la place de celui qui arrive.
+        let files: HashMap<&str, &DevFile> = self
+            .developments
+            .iter()
+            .flatten()
+            .map(|f| (f.name.as_str(), f))
+            .collect();
+        for (done, change) in plan.developments.iter().enumerate() {
+            if report.stopped || stop.load(Ordering::Relaxed) {
+                report.stopped = true;
+                break;
+            }
+            progress(plan.changes.len() + done, total);
+            let Some(file) = files.get(change.name.as_str()) else {
+                continue;
+            };
+            let (from, to, side) = match change.to_here {
+                true => (&self.there, &self.here, "here"),
+                false => (&self.here, &self.there, "there"),
+            };
+            let (source, target) = (in_dir(&from.dir, &file.name), in_dir(&to.dir, &file.name));
+            if let Some(root) = &backup
+                && target.exists()
+                && keep_sidecars(&root.join(side), &to.dir, std::slice::from_ref(&target))
+            {
+                report.backup = Some(root.clone());
+            }
+            // Les notes de l'arrivée restent : celles de son fichier, sinon (un
+            // développement principal) celles de sa photo.
+            let photo = self.pairs.get(file.photo).map(|p| match change.to_here {
+                true => &p.1,
+                false => &p.2,
+            });
+            let kept = match target.exists() {
+                true => crate::sidecars::of(&target).read(&target).ok(),
+                false => photo
+                    .filter(|_| file.main)
+                    .map(|photo| to.notes.notes(photo).clone()),
+            };
+            match copy_development(&source, &target, kept.as_ref()) {
+                Ok(()) if change.to_here => report.dev_here += 1,
+                Ok(()) => report.dev_there += 1,
+                Err(e) => report.errors.push((change.name.clone(), e)),
             }
         }
         progress(total, total);
@@ -468,9 +741,11 @@ impl Sync {
         crate::log::info(
             "sync",
             &format!(
-                "ratings synchronised: {} written here, {} written there, {} errors",
+                "synchronised: ratings {} here, {} there; developments {} here, {} there; {} errors",
                 report.here,
                 report.there,
+                report.dev_here,
+                report.dev_there,
                 report.errors.len()
             ),
             &format!(
@@ -481,6 +756,74 @@ impl Sync {
         );
         report
     }
+}
+
+/// Vrai si les notes de `development` sont à lui : un clone, une copie virtuelle. Celles
+/// d'un développement principal, et d'une version greycard, sont celles de la photo.
+fn own_notes(development: &crate::developments::Development) -> bool {
+    development.copy != crate::developments::Copy::Main
+        && development.engine != crate::develop::Engine::Greycard
+}
+
+/// Le fichier de nom `name` ([`name_in`]) dans `dir`.
+fn in_dir(dir: &Path, name: &str) -> PathBuf {
+    name.split('/')
+        .fold(dir.to_path_buf(), |p, part| p.join(part))
+}
+
+/// Dossier temporaire d'une comparaison, effacé à la fin.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Scratch {
+        use std::sync::atomic::AtomicUsize;
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        Scratch(std::env::temp_dir().join(format!("tri-sync-{}-{n}", std::process::id())))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Vrai si les sidecars `a` et `b` portent le même développement : identiques, ou `a`
+/// avec les notes de `b` identique à `b` (essayé sur une copie dans `scratch`).
+fn same_but_notes(a: &Path, b: &Path, scratch: &Scratch) -> bool {
+    let (Ok(x), Ok(y)) = (std::fs::read(a), std::fs::read(b)) else {
+        return false;
+    };
+    if x == y {
+        return true;
+    }
+    let format = crate::sidecars::of(b);
+    let (Ok(notes), Some(name)) = (format.read(b), b.file_name()) else {
+        return false;
+    };
+    let copy = scratch.0.join(name);
+    let same = std::fs::create_dir_all(&scratch.0).is_ok()
+        && std::fs::write(&copy, &x).is_ok()
+        && format.write(&copy, &notes).is_ok()
+        && std::fs::read(&copy).is_ok_and(|z| z == y);
+    crate::cache::forget_stamps([copy.as_path()]);
+    let _ = std::fs::remove_file(&copy);
+    same
+}
+
+/// Copie le sidecar de développement `source` en `target`, puis y remet les notes `kept`
+/// (celles de l'arrivée), s'il y en a.
+fn copy_development(source: &Path, target: &Path, kept: Option<&Notes>) -> Result<(), String> {
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::copy(source, target).map_err(|e| e.to_string())?;
+    crate::cache::forget_stamps([target]);
+    if let Some(notes) = kept {
+        crate::sidecars::of(target).write(target, notes)?;
+    }
+    Ok(())
 }
 
 /// Dossier des copies de secours.

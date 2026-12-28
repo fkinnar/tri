@@ -598,7 +598,7 @@ cli-opt-config = fichier de réglages (défaut : l'emplacement du système)
 
 ## Synchronisation des notes de deux copies d'un dossier (#750)
 sync-same-folder = les deux dossiers sont le même
-cli-cmd-sync-notes = Synchronise les notes de deux copies d'un dossier : fusion champ par champ, ou --trust pour dire laquelle fait foi. Les photos ne sont pas copiées.
+cli-cmd-sync-notes = Synchronise les notes de deux copies d'un dossier, et leurs développements avec --what : fusion, ou --trust pour dire laquelle fait foi. Les photos ne sont pas copiées, rien n'est supprimé.
 cli-opt-trust = la copie qui fait foi : here (le premier dossier) ou there (le second) ; sans elle, fusion
 cli-sync-here = écrite ici
 cli-sync-there = écrite en face
@@ -607,5 +607,11 @@ cli-sync-clash = désaccord
 cli-sync-missing = absente d'un côté
 cli-sync-different = autre fichier
 cli-sync-summary = { $matched } photos des deux côtés, { $here } à écrire ici, { $there } à écrire en face, { $clashes } en désaccord, { $missing } sans correspondance
+cli-opt-what = ce qui est synchronisé : notes, developments, ou les deux séparés par une virgule ; sans elle, les notes
+cli-sync-dev-here = développement copié ici
+cli-sync-dev-there = développement copié en face
+cli-sync-dev-clash = développements différents
+cli-sync-dev-left = développement laissé
+cli-sync-dev-summary = développements : { $here } à copier ici, { $there } à copier en face, { $clashes } différents, { $left } laissés
 cli-sync-backup = sidecars d'avant gardés dans { $path }
 cli-sync-some-failed = certaines notes n'ont pas pu être écrites

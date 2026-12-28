@@ -1,26 +1,66 @@
-# Module `sync_notes` : synchroniser les notes de deux copies d'un dossier
+# Module `sync_notes` : synchroniser les notes et les développements de deux copies d'un dossier
 
 `src/sync_notes.rs` (#750, idée de l'utilisateur du 28/12/2026).
 
 Les mêmes photos existent dans deux dossiers : une copie locale sur le portable, une
-autre sur le NAS, une troisième sur une autre machine. On note dans l'une ; les sidecars
-des autres sont en retard. Ce module envoie les notes à une autre copie, ou les en
-reprend, **sans recopier les photos** et sans attendre une sauvegarde. C'est un premier
+autre sur le NAS, une troisième sur une autre machine. On note ou on développe dans l'une ; les
+sidecars des autres sont en retard. Ce module envoie ce travail à une autre copie, ou
+l'en reprend, **sans recopier les photos** et sans attendre une sauvegarde. C'est un premier
 pas, déclenché à la main, vers la reprise d'un tri sur une autre machine (#736) : le NAS
 sert de point de rencontre, les machines ne se parlent jamais.
 
 ## Ce qui est synchronisé
 
-**Les notes seulement** dans cette première version : étoiles, drapeau (accepté /
-rejeté), couleurs. Elles sont écrites comme une note posée dans `tri`
+Deux choses, indépendantes : les notes, et les développements (plus bas).
+
+**Les notes** : étoiles, drapeau (accepté / rejeté), couleurs. Elles sont écrites comme une note posée dans `tri`
 (`NoteBook::resolve`) : seuls ces champs changent, tout le reste d'un sidecar est gardé
 (historique darktable, mots-clés…), la paire RAW+JPEG suit, et les règles habituelles
 s'appliquent aux deux copies (`Sync::configure` : sidecars créés selon `[sidecars]`,
 notes inscrites dans les images selon `[xmp] embed`).
 
-Pas encore : les développements (une seconde phase du travail, avec plusieurs sidecars
-par photo), les couvertures de piles, les versions. L'extension prévue est une liste de
-cases à cocher dans la boîte.
+Les notes d'un **clone** ou d'une copie virtuelle présents des deux côtés suivent comme
+celles d'une photo (ils ont leurs propres notes ; celles d'un développement principal
+sont celles de la photo).
+
+Pas encore : les couvertures de piles, les développements préférés. Deux cases dans la
+boîte disent ce qu'on synchronise (`What`) : « Notes », « Développements ».
+
+## Les développements
+
+Seconde phase du travail, seconde case (étape 2, 28/12/2026). `tri` connaît déjà chaque
+développement de chaque logiciel sous la même forme ([developments.md](developments.md)) :
+un logiciel, une copie (principal, clone darktable, copie virtuelle RapidRAW, version
+greycard) et un sidecar. Synchroniser un développement, c'est **copier ce sidecar** en
+face, au même nom : aucun code propre à un logiciel, darktable et ses clones, RapidRAW,
+RawTherapee, ART et greycard d'un coup.
+
+- **Les notes d'en face restent.** Notes et développements sont deux choses : après la
+  copie, les notes du fichier remplacé y sont remises (`Format::write`, comme une note
+  posée dans `tri`). Un développement principal qui n'existait pas en face reçoit les
+  notes de la photo d'en face ; un clone nouveau arrive tel quel (il n'y avait rien à
+  garder). Le sidecar entier part avec le développement : mots-clés, versions de `tri`.
+- **Le même, aux notes près** : deux sidecars identiques, ou identiques une fois les
+  notes de l'un mises dans l'autre, portent le même développement ; rien à faire
+  (`same_but_notes`, essayé sur une copie temporaire).
+- **Jamais fusionnés.** Un historique ne se fusionne pas. En mode « Fusionner », un
+  développement présent d'un seul côté est copié en face ; différent des deux côtés, il
+  est laissé (`Plan::dev_clashes`), à trancher par un dossier qui fait foi. Pas de
+  mémoire de « qui a changé » pour eux : rien n'est remplacé sans avoir désigné la
+  référence.
+- **Jamais supprimés.** Un développement absent du dossier qui fait foi reste en face,
+  seulement signalé (`Plan::dev_left`).
+- Seuls les développements des photos présentes des deux côtés comptent. Les sidecars
+  remplacés sont mis de côté comme ceux des notes.
+
+`Sync::scan_developments` lit et compare les sidecars des deux copies (à part : inutile
+quand seules les notes sont demandées) ; `Sync::plan(mode, what)` en tire le bilan. À
+l'écriture, les notes d'abord, les développements ensuite (une note écrite en face
+pourrait y créer un sidecar à la place de celui qui arrive).
+
+À savoir, hors de `tri` : sur la machine qui reçoit, darktable ne relit un `.xmp` modifié
+que si son option « rechercher les XMP mis à jour au démarrage » est active, et un clone
+nouveau n'y apparaît qu'en réimportant le dossier.
 
 ## Retrouver les photos
 
@@ -83,7 +123,8 @@ recopier ces fichiers à leur place. Les notes inscrites dans les images n'y son
 ```rust
 let mut sync = Sync::open(here, there, depth, convention, data)?;
 sync.configure(&settings, &installed);
-let plan = sync.plan(Mode::Merge);          // rien n'est écrit
+sync.scan_developments(&stop);              // si les développements sont demandés
+let plan = sync.plan(Mode::Merge, what);    // rien n'est écrit
 let report = sync.apply(&plan, &settings.sync, &stop, &|done, total| {});
 ```
 
@@ -95,18 +136,18 @@ fin, et consigne le bilan au journal.
 ## En ligne de commande
 
 ```
-tri <dossier> --sync-notes <autre dossier> [--trust here|there] [--dry-run] [--depth N]
+tri <dossier> --sync-notes <autre dossier> [--what notes,developments] [--trust here|there] [--dry-run] [--depth N]
 ```
 
-Sans `--trust` : fusion. `--dry-run` annonce sans rien écrire (ni la base).
+Sans `--what` : les notes seules. Sans `--trust` : fusion. `--dry-run` annonce sans rien écrire (ni la base).
 
 ## Dans l'interface
 
-« Synchroniser les notes avec une autre copie » (palette, clic droit sur le dossier
-ouvert > Notes ; sans raccourci par défaut, `core.file.sync_notes`). La boîte
+« Synchroniser avec une autre copie » (palette, clic droit sur le dossier
+ouvert > Dossier ; sans raccourci par défaut, `core.file.sync_notes`). La boîte
 (`gui/src/sync_dialog.rs`) : le chemin de l'autre copie (complétion, « Parcourir… »,
-repris de la dernière fois et alors lu aussitôt), les trois façons, puis le bilan avant
-d'écrire. Lecture et écriture se font en fond (lire 2800 sidecars sur un NAS prend du
-temps) ; changer de façon refait le bilan sans relire. À la fin : le bilan dans la barre
+repris de la dernière fois et alors lu aussitôt), les cases « Notes » et
+« Développements », les trois façons, puis le bilan avant d'écrire. Lecture et écriture se font en fond (lire 2800 sidecars sur un NAS prend du
+temps) ; changer de façon refait le bilan sans relire ; cocher « Développements » compare les sidecars la première fois. À la fin : le bilan dans la barre
 d'état, les notes du dossier relues si elles ont changé, et les photos laissées en
 désaccord **sélectionnées dans la grille**, pour les retrouver.

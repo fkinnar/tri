@@ -1,24 +1,64 @@
-# Module `sync_notes`: synchronising the ratings of two copies of a folder
+# Module `sync_notes`: synchronising the ratings and developments of two copies of a folder
 
 `src/sync_notes.rs` (#750, the user's idea of 2026-12-28).
 
 The same photos exist in two folders: a local copy on the laptop, another on the NAS, a
-third on another machine. One of them is rated; the sidecars of the others are behind.
-This module sends the ratings to another copy, or fetches them from it, **without
+third on another machine. One of them is rated or developed; the sidecars of the others
+are behind. This module sends that work to another copy, or fetches it from it, **without
 copying the photos** and without waiting for a backup. It is a first, manual step
 towards resuming a cull on another machine (#736): the NAS is the meeting point, the
 machines never talk to each other.
 
 ## What is synchronised
 
-**Ratings only** in this first version: stars, flag (accepted / rejected), colours. They
+Two things, independent: the ratings, and the developments (below).
+
+**The ratings**: stars, flag (accepted / rejected), colours. They
 are written like a rating set in `tri` (`NoteBook::resolve`): only these fields change,
 everything else in a sidecar is kept (darktable history, keywords…), the RAW+JPEG pair
 follows, and the usual rules apply to both copies (`Sync::configure`: sidecars created
 according to `[sidecars]`, ratings written into the images according to `[xmp] embed`).
 
-Not yet: developments (a second phase of the work, with several sidecars per photo),
-stack covers, versions. The planned extension is a list of checkboxes in the dialog.
+The ratings of a **clone** or a virtual copy present on both sides follow like those of
+a photo (they have their own ratings; those of a main development are the photo's).
+
+Not yet: stack covers, preferred developments. Two checkboxes in the dialog say what is
+synchronised (`What`): "Ratings", "Developments".
+
+## Developments
+
+Second phase of the work, second checkbox (step 2, 2026-12-28). `tri` already knows
+every development of every program in the same form ([developments.md](developments.md)):
+a program, a copy (main, darktable clone, RapidRAW virtual copy, greycard version) and a
+sidecar. Synchronising a development is **copying that sidecar** to the other side, under
+the same name: no code specific to a program, darktable and its clones, RapidRAW,
+RawTherapee, ART and greycard all at once.
+
+- **The ratings on the other side stay.** Ratings and developments are two things: after
+  the copy, the ratings of the replaced file are put back into it (`Format::write`, like
+  a rating set in `tri`). A main development that did not exist on the other side gets
+  the ratings of the photo there; a new clone arrives as it is (there was nothing to
+  keep). The whole sidecar goes with the development: keywords, `tri`'s versions.
+- **The same, but for the ratings**: two sidecars that are identical, or identical once
+  the ratings of one are put into the other, hold the same development; nothing to do
+  (`same_but_notes`, tried on a temporary copy).
+- **Never merged.** A history cannot be merged. In "Merge" mode, a development present
+  on one side only is copied to the other; different on both sides, it is left
+  (`Plan::dev_clashes`), to be settled by a reference folder. No memory of "who changed"
+  for them: nothing is replaced without naming the reference.
+- **Never deleted.** A development missing from the reference folder stays on the other
+  side, only reported (`Plan::dev_left`).
+- Only the developments of photos present on both sides count. Replaced sidecars are set
+  aside like those of the ratings.
+
+`Sync::scan_developments` reads and compares the sidecars of both copies (apart: useless
+when only the ratings are asked for); `Sync::plan(mode, what)` draws the summary from it.
+When writing, ratings first, developments next (a rating written on the other side could
+create a sidecar there in place of the one arriving).
+
+Good to know, outside `tri`: on the receiving machine, darktable reads a modified `.xmp`
+again only if its option "look for updated XMP files on startup" is on, and a new clone
+only shows up there after importing the folder again.
 
 ## Matching the photos
 
@@ -78,7 +118,8 @@ Ratings written into the images are not part of it.
 ```rust
 let mut sync = Sync::open(here, there, depth, convention, data)?;
 sync.configure(&settings, &installed);
-let plan = sync.plan(Mode::Merge);          // nothing is written
+sync.scan_developments(&stop);              // if developments are asked for
+let plan = sync.plan(Mode::Merge, what);    // nothing is written
 let report = sync.apply(&plan, &settings.sync, &stop, &|done, total| {});
 ```
 
@@ -89,18 +130,18 @@ folder, stop requested. `apply` remembers the base at the end, and logs the outc
 ## On the command line
 
 ```
-tri <folder> --sync-notes <other folder> [--trust here|there] [--dry-run] [--depth N]
+tri <folder> --sync-notes <other folder> [--what notes,developments] [--trust here|there] [--dry-run] [--depth N]
 ```
 
-Without `--trust`: merge. `--dry-run` announces without writing anything (nor the base).
+Without `--what`: ratings only. Without `--trust`: merge. `--dry-run` announces without writing anything (nor the base).
 
 ## In the interface
 
-"Synchronise the ratings with another copy" (palette, right-click on the open folder >
-Ratings; no default shortcut, `core.file.sync_notes`). The dialog
+"Synchronise with another copy" (palette, right-click on the open folder >
+Folder; no default shortcut, `core.file.sync_notes`). The dialog
 (`gui/src/sync_dialog.rs`): the path of the other copy (completion, "Browse…", picked up
-from the last time and then read at once), the three ways, then the summary before
-writing. Reading and writing run in the background (reading 2800 sidecars on a NAS takes
-time); changing the way redoes the summary without reading again. At the end: the
+from the last time and then read at once), the "Ratings" and "Developments"
+checkboxes, the three ways, then the summary before writing. Reading and writing run in the background (reading 2800 sidecars on a NAS takes
+time); changing the way redoes the summary without reading again; ticking "Developments" compares the sidecars the first time. At the end: the
 outcome in the status bar, the folder's ratings read again if they changed, and the
 photos left clashing **selected in the grid**, to find them.

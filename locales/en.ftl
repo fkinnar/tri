@@ -597,7 +597,7 @@ cli-opt-config = settings file (default: the system location)
 
 ## Synchronising the ratings of two copies of a folder (#750)
 sync-same-folder = both folders are the same
-cli-cmd-sync-notes = Synchronises the ratings of two copies of a folder: merged field by field, or --trust to say which one is the reference. Photos are not copied.
+cli-cmd-sync-notes = Synchronises the ratings of two copies of a folder, and their developments with --what: merged, or --trust to say which one is the reference. Photos are not copied, nothing is deleted.
 cli-opt-trust = the copy that is the reference: here (the first folder) or there (the second); without it, merge
 cli-sync-here = written here
 cli-sync-there = written there
@@ -606,5 +606,11 @@ cli-sync-clash = clash
 cli-sync-missing = missing on one side
 cli-sync-different = another file
 cli-sync-summary = { $matched } photos on both sides, { $here } to write here, { $there } to write there, { $clashes } clashing, { $missing } unmatched
+cli-opt-what = what is synchronised: notes, developments, or both separated by a comma; without it, the ratings
+cli-sync-dev-here = development copied here
+cli-sync-dev-there = development copied there
+cli-sync-dev-clash = different developments
+cli-sync-dev-left = development left
+cli-sync-dev-summary = developments: { $here } to copy here, { $there } to copy there, { $clashes } different, { $left } left
 cli-sync-backup = previous sidecars kept in { $path }
 cli-sync-some-failed = some ratings could not be written

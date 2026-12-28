@@ -2680,21 +2680,21 @@ status-profile-vim = vim
 status-profile-classic = classic
 
 ## Synchronising the ratings of two copies of a folder (#750)
-action-core-file-sync_notes = Synchronise the ratings with another copy
-kw-core-file-sync-notes = synchronise synchronize sync ratings stars colours copy folder nas laptop send fetch merge mirror backup
-folder-menu-sync-notes = Synchronise the ratings…
-sync-notes-title = Synchronise the ratings
+action-core-file-sync_notes = Synchronise with another copy
+kw-core-file-sync-notes = synchronise synchronize sync ratings stars colours developments darktable clones sidecars copy folder nas laptop send fetch merge mirror backup
+folder-menu-sync-notes = Synchronise with another copy…
+sync-notes-title = Synchronise with another copy
 sync-notes-other = Other copy of the folder
 sync-notes-same = This is the open folder
 sync-notes-no-folder = Open a folder present on the disk first
 sync-notes-failed = The folders could not be read
 sync-notes-merge = Merge
-sync-notes-merge-tip = What changed on one side only goes to the other. Changed on both sides: nothing is written for that photo.
+sync-notes-merge-tip = Ratings: what changed on one side only goes to the other; changed on both sides, nothing is written for that photo. Developments: those missing on one side are copied there; different on both sides, they are left.
 sync-notes-here = This folder is the reference
-sync-notes-here-tip = The ratings of the open folder replace those of the other copy.
+sync-notes-here-tip = What is ticked in the open folder replaces what is in the other copy. Nothing is deleted.
 sync-notes-there = The other folder is the reference
-sync-notes-there-tip = The ratings of the other copy replace those of the open folder.
-sync-notes-reading = Reading the ratings of both folders…
+sync-notes-there-tip = What is ticked in the other copy replaces what is in the open folder. Nothing is deleted.
+sync-notes-reading = Reading both folders…
 sync-notes-compare = Compare
 sync-notes-go = Synchronise
 sync-notes-matched = { $n ->
@@ -2720,7 +2720,7 @@ sync-notes-unmatched = { $n ->
    *[other] { $n } photos unmatched
 }
 sync-notes-unmatched-tip = Only here: { $here }. Only there: { $there }. Same name but another file: { $different }.
-sync-notes-writing = Writing the ratings: { $done } / { $total }
+sync-notes-writing = Writing: { $done } / { $total }
 sync-notes-done = Ratings synchronised: { $here } here, { $there } there.
 sync-notes-done-clashes = { $n ->
     [one] 1 photo clashing, selected.
@@ -2731,3 +2731,25 @@ sync-notes-done-errors = { $n ->
    *[other] { $n } errors
 } ({ $name }: { $error }).
 sync-notes-stopped = Stopped before the end.
+sync-notes-what-notes = Ratings
+sync-notes-what-developments = Developments
+sync-notes-what-developments-tip = The sidecars of the development programs (darktable and its clones, RapidRAW, RawTherapee, ART, greycard) are copied to the other side. The ratings there stay.
+sync-notes-dev-here = { $n ->
+    [one] 1 development to copy into this folder
+   *[other] { $n } developments to copy into this folder
+}
+sync-notes-dev-there = { $n ->
+    [one] 1 development to copy into the other folder
+   *[other] { $n } developments to copy into the other folder
+}
+sync-notes-dev-clashes = { $n ->
+    [one] 1 different development, left as it is
+   *[other] { $n } different developments, left as they are
+}
+sync-notes-dev-clashes-tip = Developed differently on both sides: a development cannot be merged. To settle them, choose the folder that is the reference.
+sync-notes-dev-left = { $n ->
+    [one] 1 development missing from the reference folder, left
+   *[other] { $n } developments missing from the reference folder, left
+}
+sync-notes-dev-left-tip = Nothing is ever deleted.
+sync-notes-done-developments = Developments copied: { $here } here, { $there } there.

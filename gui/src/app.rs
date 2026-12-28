@@ -5348,7 +5348,7 @@ impl TriApp {
         match dialog.show(ctx) {
             Some(crate::sync_dialog::Request::Done(report, clashes)) => {
                 self.sync_dialog = None;
-                if report.here > 0 {
+                if report.here > 0 || report.dev_here > 0 {
                     self.reload_folder(None);
                 }
                 let known: Vec<&PathBuf> = clashes
@@ -5362,6 +5362,16 @@ impl TriApp {
                     }
                 }
                 let mut text = t!("sync-notes-done", here = report.here, there = report.there);
+                if report.dev_here + report.dev_there > 0 {
+                    text = format!(
+                        "{text} {}",
+                        t!(
+                            "sync-notes-done-developments",
+                            here = report.dev_here,
+                            there = report.dev_there
+                        )
+                    );
+                }
                 if !clashes.is_empty() {
                     text = format!(
                         "{text} {}",
@@ -11445,6 +11455,11 @@ impl TriApp {
                                         entry(ui, Action::FolderCopy, t!("folder-menu-copy"));
                                         entry(ui, Action::FolderDelete, t!("folder-menu-delete"));
                                     }
+                                    // Notes et développements (#752) : l'affaire du dossier,
+                                    // pas du groupe « Notes ».
+                                    if row.path == self.folder.dir {
+                                        entry(ui, Action::SyncNotes, t!("folder-menu-sync-notes"));
+                                    }
                                 });
                                 let opened = row.path == self.folder.dir;
                                 if opened || row.depth > 0 {
@@ -11462,11 +11477,6 @@ impl TriApp {
                                                 ui,
                                                 Action::ImportNotes,
                                                 t!("folder-menu-import-notes"),
-                                            );
-                                            entry(
-                                                ui,
-                                                Action::SyncNotes,
-                                                t!("folder-menu-sync-notes"),
                                             );
                                         }
                                         // Purger les sidecars d'un logiciel (#659) : de n'importe
@@ -46157,6 +46167,92 @@ mod tests {
         run_until(&mut h, |app| plan(app).is_some());
         assert!(plan(h.state()).unwrap().changes.is_empty());
         assert!(h.query_by_label("Rien à synchroniser").is_some());
+    }
+
+    #[test]
+    fn developments_are_sent_to_another_copy_of_the_folder_when_ticked() {
+        // #750, étape 2 : la case « Développements » compare les sidecars des logiciels,
+        // et les copie en face ; décochée, ils ne comptent pas.
+        let (mut h, dir) = harness_files(&["a.jpg", "b.jpg"], 32, 24);
+        run_until(&mut h, |app| app.files.len() == 2);
+        let photos = dir.path().join("photos");
+        let copy = dir.path().join("copy");
+        std::fs::create_dir(&copy).unwrap();
+        for name in ["a.jpg", "b.jpg"] {
+            std::fs::copy(photos.join(name), copy.join(name)).unwrap();
+        }
+        let darktable = r#"<?xml version="1.0" encoding="UTF-8"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+    xmlns:darktable="http://darktable.sf.net/"
+   xmp:Rating="0"
+   darktable:xmp_version="5"
+   darktable:history_end="1">
+   <darktable:history>
+    <rdf:Seq>
+     <rdf:li darktable:operation="exposure" darktable:params="aa"/>
+    </rdf:Seq>
+   </darktable:history>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>
+"#;
+        std::fs::write(photos.join("a.jpg.xmp"), darktable).unwrap();
+        std::fs::write(photos.join("a_01.jpg.xmp"), darktable).unwrap();
+        act(&mut h, Action::SyncNotes);
+        let ctx = h.ctx.clone();
+        {
+            let dialog = h.state_mut().sync_dialog.as_mut().expect("the dialog");
+            dialog.text = copy.to_string_lossy().into_owned();
+            dialog.compare(&ctx);
+        }
+        let plan = |app: &TriApp| app.sync_dialog.as_ref().and_then(|d| d.plan().cloned());
+        run_until(&mut h, |app| plan(app).is_some());
+        assert!(plan(h.state()).unwrap().is_empty(), "ratings only so far");
+        let both = tri::sync_notes::What {
+            notes: true,
+            developments: true,
+        };
+        h.state_mut()
+            .sync_dialog
+            .as_mut()
+            .unwrap()
+            .set_what(&ctx, both);
+        run_until(&mut h, |app| plan(app).is_some());
+        assert_eq!(plan(h.state()).unwrap().dev_there(), 2);
+        assert!(
+            h.query_by_label("2 développements à copier dans l'autre dossier")
+                .is_some()
+        );
+        // Décochée : plus rien à faire, sans relire.
+        h.state_mut()
+            .sync_dialog
+            .as_mut()
+            .unwrap()
+            .set_what(&ctx, tri::sync_notes::What::default());
+        assert!(plan(h.state()).unwrap().is_empty());
+        h.state_mut()
+            .sync_dialog
+            .as_mut()
+            .unwrap()
+            .set_what(&ctx, both);
+        h.state_mut().sync_dialog.as_mut().unwrap().apply(&ctx);
+        run_until(&mut h, |app| app.sync_dialog.is_none());
+        for name in ["a.jpg.xmp", "a_01.jpg.xmp"] {
+            let arrived = std::fs::read_to_string(copy.join(name)).unwrap();
+            assert!(arrived.contains(r#"darktable:params="aa""#), "{name}");
+        }
+        let notice = h.state().notice.clone().unwrap();
+        assert!(
+            notice
+                .0
+                .contains("Développements copiés : 0 ici, 2 en face"),
+            "{}",
+            notice.0
+        );
+        assert!(!notice.1, "not an error");
     }
 
     #[test]

@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-use tri::sync_notes::{Mode, Plan, Report, Sync, SyncSettings};
+use tri::sync_notes::{Mode, Plan, Report, Sync, SyncSettings, What};
 use tri::xmp::{self, Color, Convention, Flag};
 
 /// Deux copies du même dossier (`here`, `there`), avec les photos `names`, et un dossier
@@ -55,7 +55,7 @@ impl Copies {
     /// Synchronise en mode `mode` : le plan annoncé et le bilan.
     fn sync(&self, mode: Mode) -> (Plan, Report) {
         let mut sync = self.open();
-        let plan = sync.plan(mode);
+        let plan = sync.plan(mode, What::default());
         let report = sync.apply(
             &plan,
             &SyncSettings::default(),
@@ -98,7 +98,7 @@ fn a_copy_never_rated_receives_the_ratings_by_merging() {
         "nothing written for a photo without ratings"
     );
     // Rien à refaire.
-    let again = c.open().plan(Mode::Merge);
+    let again = c.open().plan(Mode::Merge, What::default());
     assert!(again.changes.is_empty() && again.clashes.is_empty());
 }
 
@@ -151,7 +151,7 @@ fn two_copies_rated_apart_clash_until_one_is_the_reference() {
     rate(&c.there, "A.RAF", |n| n.set_stars(1));
     rate(&c.there, "B.RAF", |n| n.colors = vec![Color::Red]);
     // Jamais synchronisées : A est un désaccord ; B, notée d'un seul côté, passe.
-    let plan = c.open().plan(Mode::Merge);
+    let plan = c.open().plan(Mode::Merge, What::default());
     assert_eq!(plan.clashes.len(), 1);
     assert_eq!((plan.here(), plan.there()), (1, 0));
     // Ce dossier fait foi : ses notes partout, même vides (B perd sa couleur en face).
@@ -209,7 +209,7 @@ fn the_rest_of_a_sidecar_is_kept_and_the_previous_one_is_set_aside() {
     // Sans copie de secours demandée : aucune.
     rate(&c.here, "A.RAF", |n| n.set_stars(5));
     let mut sync = c.open();
-    let plan = sync.plan(Mode::Here);
+    let plan = sync.plan(Mode::Here, What::default());
     let report = sync.apply(
         &plan,
         &SyncSettings { backups: 0 },
@@ -243,7 +243,7 @@ fn an_image_that_can_hold_its_ratings_is_matched_by_name_alone() {
     // Les notes inscrites dans un JPEG le font grossir : la taille ne dit rien.
     let c = copies(&["A.JPG"]);
     fs::write(c.there.join("A.JPG"), b"same photo, rated: longer").unwrap();
-    let plan = c.open().plan(Mode::Merge);
+    let plan = c.open().plan(Mode::Merge, What::default());
     assert_eq!(plan.matched, 1);
     assert!(plan.different.is_empty());
 }
@@ -270,7 +270,7 @@ fn the_same_folder_twice_is_refused_and_a_stop_is_honoured() {
     rate(&c.here, "A.RAF", |n| n.set_stars(3));
     rate(&c.here, "B.RAF", |n| n.set_stars(3));
     let mut sync = c.open();
-    let plan = sync.plan(Mode::Here);
+    let plan = sync.plan(Mode::Here, What::default());
     let report = sync.apply(
         &plan,
         &SyncSettings::default(),
@@ -279,4 +279,203 @@ fn the_same_folder_twice_is_refused_and_a_stop_is_honoured() {
     );
     assert!(report.stopped);
     assert_eq!(report.there, 0);
+}
+
+/// Un sidecar darktable : un développement (`exposure` vaut `params`), noté `stars`.
+fn darktable(stars: u8, params: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="XMP Core 4.4.0-Exiv2">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+    xmlns:darktable="http://darktable.sf.net/"
+   xmp:Rating="{stars}"
+   darktable:xmp_version="5"
+   darktable:history_end="1">
+   <darktable:history>
+    <rdf:Seq>
+     <rdf:li darktable:operation="exposure" darktable:params="{params}"/>
+    </rdf:Seq>
+   </darktable:history>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>
+"#
+    )
+}
+
+const DEVELOPMENTS: What = What {
+    notes: false,
+    developments: true,
+};
+
+impl Copies {
+    /// Synchronise `what` en mode `mode`, développements comparés.
+    fn sync_what(&self, mode: Mode, what: What) -> (Plan, Report) {
+        let mut sync = self.open();
+        sync.scan_developments(&AtomicBool::new(false));
+        let plan = sync.plan(mode, what);
+        let report = sync.apply(
+            &plan,
+            &SyncSettings::default(),
+            &AtomicBool::new(false),
+            &|_, _| {},
+        );
+        (plan, report)
+    }
+}
+
+#[test]
+fn a_development_and_its_clone_go_to_the_other_copy_whose_ratings_stay() {
+    let c = copies(&["A.RAF", "B.RAF"]);
+    // Ici : A développée (4 étoiles) et un clone (2 étoiles). En face : A seulement notée.
+    fs::write(c.here.join("A.RAF.xmp"), darktable(4, "aa")).unwrap();
+    fs::write(c.here.join("A_01.RAF.xmp"), darktable(2, "bb")).unwrap();
+    rate(&c.there, "A.RAF", |n| n.set_stars(1));
+    let before = fs::read(c.there.join("A.RAF.xmp")).unwrap();
+
+    let (plan, report) = c.sync_what(Mode::Merge, DEVELOPMENTS);
+    assert!(plan.changes.is_empty(), "ratings were not asked for");
+    let names: Vec<(&str, bool, bool)> = plan
+        .developments
+        .iter()
+        .map(|d| (d.name.as_str(), d.to_here, d.replaces))
+        .collect();
+    assert_eq!(
+        names,
+        [("A.RAF.xmp", false, true), ("A_01.RAF.xmp", false, false)]
+    );
+    assert_eq!((report.dev_here, report.dev_there), (0, 2));
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+
+    // Le développement est arrivé, la note d'en face est restée.
+    let arrived = fs::read_to_string(c.there.join("A.RAF.xmp")).unwrap();
+    assert!(arrived.contains(r#"darktable:params="aa""#), "{arrived}");
+    assert_eq!(
+        xmp::read_sidecar(&c.there.join("A.RAF.xmp")).unwrap().stars,
+        1
+    );
+    // Un clone qui n'existait pas en face arrive tel quel.
+    assert_eq!(
+        fs::read(c.there.join("A_01.RAF.xmp")).unwrap(),
+        fs::read(c.here.join("A_01.RAF.xmp")).unwrap()
+    );
+    // Ici, rien n'a bougé ; le sidecar remplacé est mis de côté.
+    assert_eq!(
+        xmp::read_sidecar(&c.here.join("A.RAF.xmp")).unwrap().stars,
+        4
+    );
+    let kept = report
+        .backup
+        .expect("a backup")
+        .join("there")
+        .join("A.RAF.xmp");
+    assert_eq!(fs::read(kept).unwrap(), before);
+
+    // Les mêmes développements aux notes près : plus rien à faire.
+    let (again, _) = c.sync_what(Mode::Merge, DEVELOPMENTS);
+    assert!(again.developments.is_empty(), "{:?}", again.developments);
+    assert!(again.dev_clashes.is_empty());
+}
+
+#[test]
+fn different_developments_wait_for_a_reference_and_nothing_is_deleted() {
+    let c = copies(&["A.RAF", "B.RAF"]);
+    fs::write(c.here.join("A.RAF.xmp"), darktable(4, "aa")).unwrap();
+    fs::write(c.there.join("A.RAF.xmp"), darktable(1, "zz")).unwrap();
+    // Un clone d'en face seulement.
+    fs::write(c.there.join("B_01.RAF.xmp"), darktable(0, "cc")).unwrap();
+
+    // Fusion : A reste telle quelle des deux côtés, le clone vient ici.
+    let (plan, report) = c.sync_what(Mode::Merge, DEVELOPMENTS);
+    assert_eq!(plan.dev_clashes, ["A.RAF.xmp"]);
+    assert_eq!((report.dev_here, report.dev_there), (1, 0));
+    assert!(c.here.join("B_01.RAF.xmp").exists());
+    assert!(
+        fs::read_to_string(c.here.join("A.RAF.xmp"))
+            .unwrap()
+            .contains("aa")
+    );
+    assert!(
+        fs::read_to_string(c.there.join("A.RAF.xmp"))
+            .unwrap()
+            .contains("zz")
+    );
+
+    // L'autre dossier fait foi : son développement remplace celui d'ici, pas ses notes.
+    fs::write(c.here.join("B_02.RAF.xmp"), darktable(3, "dd")).unwrap();
+    let (plan, report) = c.sync_what(Mode::There, DEVELOPMENTS);
+    assert_eq!((report.dev_here, report.dev_there), (1, 0));
+    let here = fs::read_to_string(c.here.join("A.RAF.xmp")).unwrap();
+    assert!(here.contains("zz") && !here.contains("aa"), "{here}");
+    assert_eq!(
+        xmp::read_sidecar(&c.here.join("A.RAF.xmp")).unwrap().stars,
+        4
+    );
+    // Un clone d'ici absent du dossier qui fait foi : signalé, jamais supprimé.
+    assert_eq!(plan.dev_left, ["B_02.RAF.xmp"]);
+    assert!(c.here.join("B_02.RAF.xmp").exists());
+    assert!(!c.there.join("B_02.RAF.xmp").exists());
+}
+
+#[test]
+fn the_ratings_of_a_clone_follow_like_those_of_a_photo() {
+    let c = copies(&["A.RAF"]);
+    for dir in [&c.here, &c.there] {
+        fs::write(dir.join("A.RAF.xmp"), darktable(0, "aa")).unwrap();
+        fs::write(dir.join("A_01.RAF.xmp"), darktable(0, "bb")).unwrap();
+    }
+    fs::write(c.here.join("A_01.RAF.xmp"), darktable(5, "bb")).unwrap();
+    let (plan, report) = c.sync_what(Mode::Merge, What::default());
+    assert_eq!(plan.matched, 1, "one photo, the clone is not one");
+    assert_eq!(plan.changes.len(), 1, "{:?}", plan.changes);
+    assert_eq!((report.here, report.there), (0, 1));
+    assert_eq!(
+        xmp::read_sidecar(&c.there.join("A_01.RAF.xmp"))
+            .unwrap()
+            .stars,
+        5
+    );
+    assert!(plan.only_here.is_empty() && plan.only_there.is_empty());
+}
+
+#[test]
+fn what_to_synchronise_is_read_from_a_list() {
+    assert_eq!(What::from_list("notes"), Some(What::default()));
+    assert_eq!(What::from_list("developments"), Some(DEVELOPMENTS));
+    let both = What::from_list("notes, developments").unwrap();
+    assert!(both.notes && both.developments);
+    assert_eq!(What::from_list("photos"), None);
+    assert_eq!(What::from_list(""), None);
+}
+
+#[test]
+fn the_developments_of_other_programs_follow_the_same_way() {
+    // RapidRAW : le `.rrdata` et une copie virtuelle ; aucun code propre au logiciel.
+    let c = copies(&["A.RAF"]);
+    let rrdata = |rating: u8, exposure: f32| {
+        format!(r#"{{"rating":{rating},"adjustments":{{"exposure":{exposure}}}}}"#)
+    };
+    fs::write(c.here.join("A.RAF.rrdata"), rrdata(3, 0.5)).unwrap();
+    fs::write(c.here.join("A.RAF.c33b94.rrdata"), rrdata(0, 1.5)).unwrap();
+    fs::write(c.there.join("A.RAF.rrdata"), rrdata(1, -1.0)).unwrap();
+
+    let (plan, report) = c.sync_what(Mode::Here, DEVELOPMENTS);
+    assert_eq!(plan.developments.len(), 2, "{:?}", plan.developments);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    let arrived = fs::read_to_string(c.there.join("A.RAF.rrdata")).unwrap();
+    assert!(
+        arrived.contains("0.5") && !arrived.contains("-1"),
+        "{arrived}"
+    );
+    assert_eq!(
+        tri::rrdata::read(&c.there.join("A.RAF.rrdata"))
+            .unwrap()
+            .stars,
+        1
+    );
+    assert!(c.there.join("A.RAF.c33b94.rrdata").exists());
+    let (again, _) = c.sync_what(Mode::Here, DEVELOPMENTS);
+    assert!(again.developments.is_empty(), "{:?}", again.developments);
 }
