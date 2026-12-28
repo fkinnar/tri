@@ -650,7 +650,7 @@ impl Palette {
                 weight *= h.clamp(0.0, 1.0);
             }
         }
-        (weights > 0.0).then(|| sum / weights)
+        (weights > 0.0).then_some(sum / weights)
     }
 
     /// Distance de la couleur de la palette la plus proche de `oklab` (comptée comme
