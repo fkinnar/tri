@@ -40,6 +40,8 @@ pub struct AppSettings {
     pub places: tri::places::PlaceSettings,
     /// `[watch]` (moteur) : surveillance du dossier ouvert.
     pub watch: tri::watch::WatchSettings,
+    /// `[sync]` (moteur) : synchronisation des notes de deux copies d'un dossier (#750).
+    pub sync: tri::sync_notes::SyncSettings,
     /// `[light]` : mode léger des dossiers sur le réseau ou choisis (#597).
     pub light: tri::light::LightSettings,
     /// `[sort]` (moteur) : ordre des couleurs du tri par couleur.
@@ -103,6 +105,7 @@ impl AppSettings {
             sidecars: self.sidecars,
             places: self.places.clone(),
             watch: self.watch,
+            sync: self.sync,
             light: self.light.clone(),
             sort: self.sort.clone(),
             develop: self.develop.clone(),

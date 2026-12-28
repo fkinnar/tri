@@ -72,6 +72,7 @@ exists.
 | [store.md](store.md) | Module `tri::store`: a folder's data (filters, sliders, covers, ratings memory) in its `.tri/` or on the machine, one switch with the cache |
 | [reset.md](reset.md) | Module `tri::reset`: resetting a folder (cache, tri's data, ratings reset in the sidecars, versions), one dialog with checkboxes |
 | [reconcile.md](reconcile.md) | Module `tri::reconcile`: ratings coming from several sources (sidecars, image), field by field merge and conflicts, `.tri/notes.json` memory |
+| [sync_notes.md](sync_notes.md) | Module `tri::sync_notes`: ratings of two copies of a folder synchronised (merge, or one is the reference), without copying the photos (#750) |
 | [xmp.md](xmp.md) | Module `tri::xmp`: notes (stars, colors, accepted/rejected) in XMP sidecars |
 | [bitmap.md](bitmap.md) | Module `tri::bitmap`: common RGB8 image type |
 | [flat.md](flat.md) | Module `tri::flat`: decoding JPEG, PNG, TIFF, WebP, HEIC |
@@ -97,6 +98,7 @@ tri/
 │   ├── preview.rs        computing thumbnails, previews and 1:1 (computation settings)
 │   ├── scheduler.rs      background work queue: priorities, progress, cancellation
 │   ├── selection.rs      multiple selection: marks, visual mode, targets
+│   ├── sync_notes.rs     ratings of two copies of a folder synchronised
 │   ├── sharpness.rs      sharpness map (focus peaking)
 │   ├── settings.rs       configuration file: engine sections, reading
 │   ├── jpeg.rs           fast JPEG: libjpeg-turbo (feature) or image crate

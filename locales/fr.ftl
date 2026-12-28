@@ -595,3 +595,17 @@ cli-opt-delete-left = supprime aussi les JPEG laissés par --raw-only
 cli-opt-eject = éjecte la carte à la fin
 cli-opt-threshold = seuil de similarité (plus haut : piles plus grandes)
 cli-opt-config = fichier de réglages (défaut : l'emplacement du système)
+
+## Synchronisation des notes de deux copies d'un dossier (#750)
+sync-same-folder = les deux dossiers sont le même
+cli-cmd-sync-notes = Synchronise les notes de deux copies d'un dossier : fusion champ par champ, ou --trust pour dire laquelle fait foi. Les photos ne sont pas copiées.
+cli-opt-trust = la copie qui fait foi : here (le premier dossier) ou there (le second) ; sans elle, fusion
+cli-sync-here = écrite ici
+cli-sync-there = écrite en face
+cli-sync-both = écrite des deux côtés
+cli-sync-clash = désaccord
+cli-sync-missing = absente d'un côté
+cli-sync-different = autre fichier
+cli-sync-summary = { $matched } photos des deux côtés, { $here } à écrire ici, { $there } à écrire en face, { $clashes } en désaccord, { $missing } sans correspondance
+cli-sync-backup = sidecars d'avant gardés dans { $path }
+cli-sync-some-failed = certaines notes n'ont pas pu être écrites

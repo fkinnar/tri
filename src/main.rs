@@ -43,6 +43,9 @@
 //!   tri <dossier> --import-notes [--dry-run] [--raw|--flat] [--depth N]
 //!       recopie dans les sidecars les notes inscrites dans les images (changées dans un
 //!       autre logiciel), voir `tri::embedded` ;
+//!   tri <dossier> --sync-notes <dossier> [--trust here|there] [--dry-run] [--depth N]
+//!       synchronise les notes de deux copies d'un dossier : fusion champ par champ, ou
+//!       `--trust` pour dire laquelle fait foi, voir `tri::sync_notes` ;
 //!   tri <dossier> --conflicts [--raw|--flat] [--depth N]
 //!       liste les images dont les sources de notes (sidecars, image) se contredisent, et
 //!       les fusions faites, voir `tri::reconcile` ;
@@ -152,6 +155,10 @@ struct Args {
     embed_notes: bool,
     /// `--import-notes`.
     import_notes: bool,
+    /// `--sync-notes <dossier>` : l'autre copie du dossier.
+    sync_notes: Option<PathBuf>,
+    /// `--trust here|there` : la copie qui fait foi (sinon : fusion).
+    trust: Option<tri::sync_notes::Mode>,
     /// `--conflicts`.
     conflicts: bool,
     /// `--sidecars <format|all>` : créer les sidecars manquants des photos notées.
@@ -473,6 +480,15 @@ fn parse() -> AnyResult<Args> {
             "--embed-notes" => args.embed_notes = true,
             "--import-notes" => args.import_notes = true,
             "--conflicts" => args.conflicts = true,
+            "--sync-notes" => args.sync_notes = Some(PathBuf::from(value()?)),
+            "--trust" => {
+                let value = value()?;
+                args.trust = Some(
+                    tri::sync_notes::Mode::from_id(&value)
+                        .filter(|m| *m != tri::sync_notes::Mode::Merge)
+                        .ok_or_else(usage)?,
+                )
+            }
             "--rewrite" => args.rewrite = true,
             "--developments" => args.developments = true,
             "--remove-sidecars" => {
@@ -1710,6 +1726,74 @@ fn note_engines(settings: &EngineSettings) -> AnyResult<Vec<tri::develop::Engine
     Ok(installed)
 }
 
+/// `--sync-notes` : synchronise les notes de `dir` et de `other`, deux copies du même
+/// dossier (voir `tri::sync_notes`) ; `--dry-run` : annonce seulement.
+fn sync_notes(settings: &EngineSettings, dir: &Path, other: &Path, args: &Args) -> AnyResult<()> {
+    use tri::sync_notes::{Mode, Sync};
+    let installed = note_engines(settings)?;
+    let data = settings.data_dir();
+    let mut sync = Sync::open(
+        dir,
+        other,
+        args.depth.unwrap_or(1),
+        settings.xmp.sidecar,
+        data.as_deref(),
+    )?;
+    sync.configure(settings, &installed);
+    let plan = sync.plan(args.trust.unwrap_or(Mode::Merge));
+    for change in &plan.changes {
+        let side = match (change.here, change.there) {
+            (true, true) => "cli-sync-both",
+            (true, false) => "cli-sync-here",
+            _ => "cli-sync-there",
+        };
+        println!("{}\t{}", t!(side), change.name);
+    }
+    for clash in &plan.clashes {
+        println!("{}\t{}", t!("cli-sync-clash"), clash.name);
+    }
+    for name in plan.only_here.iter().chain(&plan.only_there) {
+        println!("{}\t{name}", t!("cli-sync-missing"));
+    }
+    for name in &plan.different {
+        println!("{}\t{name}", t!("cli-sync-different"));
+    }
+    println!(
+        "{}",
+        t!(
+            "cli-sync-summary",
+            matched = plan.matched,
+            here = plan.here(),
+            there = plan.there(),
+            clashes = plan.clashes.len(),
+            missing = plan.only_here.len() + plan.only_there.len() + plan.different.len()
+        )
+    );
+    if args.dry_run {
+        return Ok(());
+    }
+    let report = sync.apply(
+        &plan,
+        &settings.sync,
+        &std::sync::atomic::AtomicBool::new(false),
+        &|_, _| {},
+    );
+    for (name, error) in &report.errors {
+        eprintln!("{}\t{name} : {error}", t!("cli-error"));
+    }
+    if let Some(backup) = &report.backup {
+        println!(
+            "{}",
+            t!("cli-sync-backup", path = backup.display().to_string())
+        );
+    }
+    if report.errors.is_empty() {
+        Ok(())
+    } else {
+        Err(t!("cli-sync-some-failed").into())
+    }
+}
+
 /// `--conflicts` : images dont les sources de notes se contredisent (chaque source et ses
 /// notes), et fusions faites à la lecture (voir `tri::reconcile`).
 fn conflicts(settings: &EngineSettings, files: &[tri::media::MediaFile]) -> AnyResult<()> {
@@ -2668,6 +2752,9 @@ fn run() -> AnyResult<()> {
         return file_action(&settings, &args, action);
     }
     let dir = args.dir.clone().ok_or_else(usage)?;
+    if let Some(other) = &args.sync_notes {
+        return sync_notes(&settings, &dir, other, &args);
+    }
     let groups = args
         .kind
         .apply(ungrouped(scan(&dir, args.depth.unwrap_or(1))?));

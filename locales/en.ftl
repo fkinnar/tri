@@ -594,3 +594,17 @@ cli-opt-delete-left = also deletes the JPEGs left by --raw-only
 cli-opt-eject = ejects the card at the end
 cli-opt-threshold = similarity threshold (higher: larger stacks)
 cli-opt-config = settings file (default: the system location)
+
+## Synchronising the ratings of two copies of a folder (#750)
+sync-same-folder = both folders are the same
+cli-cmd-sync-notes = Synchronises the ratings of two copies of a folder: merged field by field, or --trust to say which one is the reference. Photos are not copied.
+cli-opt-trust = the copy that is the reference: here (the first folder) or there (the second); without it, merge
+cli-sync-here = written here
+cli-sync-there = written there
+cli-sync-both = written on both sides
+cli-sync-clash = clash
+cli-sync-missing = missing on one side
+cli-sync-different = another file
+cli-sync-summary = { $matched } photos on both sides, { $here } to write here, { $there } to write there, { $clashes } clashing, { $missing } unmatched
+cli-sync-backup = previous sidecars kept in { $path }
+cli-sync-some-failed = some ratings could not be written

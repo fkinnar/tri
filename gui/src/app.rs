@@ -1816,6 +1816,8 @@ pub struct TriApp {
     locate_dialog: Option<crate::locate_dialog::LocateDialog>,
     /// Boîte « Ouvrir un dossier » (`Cmd+O`, `:o`).
     open_dialog: Option<crate::open_dialog::OpenDialog>,
+    /// Boîte « Synchroniser les notes » (#750).
+    sync_dialog: Option<crate::sync_dialog::SyncDialog>,
     /// Boîte « Métadonnées de création » (#277), et la pose en cours en fond.
     iptc_dialog: Option<crate::iptc_dialog::IptcDialog>,
     iptc_job: Option<std::sync::mpsc::Receiver<EmbedReport>>,
@@ -3462,6 +3464,7 @@ impl TriApp {
             locating: None,
             locate_dialog: None,
             open_dialog: None,
+            sync_dialog: None,
             iptc_dialog: None,
             iptc_job: None,
             #[cfg(test)]
@@ -5309,6 +5312,79 @@ impl TriApp {
                 self.focus = crate::actions::Scope::Images;
             }
             Some(crate::open_dialog::Request::Close) => self.open_dialog = None,
+            None => {}
+        }
+    }
+
+    /// Ouvre la boîte « Synchroniser les notes » (#750) sur le dossier ouvert : un vrai
+    /// dossier, présent (ni « Toutes les photos », ni hors ligne).
+    fn open_sync_notes(&mut self, ctx: &egui::Context) {
+        let dir = self.folder.dir.clone();
+        if self.folder.is_none()
+            || tri::folder::is_virtual(&dir)
+            || self.tree.is_offline(&dir)
+            || self.provisional.is_some()
+        {
+            self.hint = Some(t!("sync-notes-no-folder"));
+            return;
+        }
+        let context = crate::sync_dialog::Context {
+            here: dir,
+            depth: self.folder_depth(),
+            settings: self.settings.clone(),
+            installed: self.developers.engines(),
+            data: self.settings.data_dir(),
+        };
+        self.sync_dialog = Some(crate::sync_dialog::SyncDialog::new(ctx, context));
+    }
+
+    /// Boîte « Synchroniser les notes » : à la fin, le bilan dans la barre d'état, les
+    /// notes du dossier relues si elles ont changé, et les photos laissées en désaccord
+    /// marquées dans la grille, pour les retrouver.
+    fn sync_dialog(&mut self, ctx: &egui::Context) {
+        let Some(dialog) = &mut self.sync_dialog else {
+            return;
+        };
+        match dialog.show(ctx) {
+            Some(crate::sync_dialog::Request::Done(report, clashes)) => {
+                self.sync_dialog = None;
+                if report.here > 0 {
+                    self.reload_folder(None);
+                }
+                let known: Vec<&PathBuf> = clashes
+                    .iter()
+                    .filter(|p| self.files.iter().any(|f| &f.path == *p))
+                    .collect();
+                if !known.is_empty() {
+                    self.selection.clear();
+                    for path in &known {
+                        self.selection.toggle(path);
+                    }
+                }
+                let mut text = t!("sync-notes-done", here = report.here, there = report.there);
+                if !clashes.is_empty() {
+                    text = format!(
+                        "{text} {}",
+                        t!("sync-notes-done-clashes", n = clashes.len())
+                    );
+                }
+                if let Some((name, error)) = report.errors.first() {
+                    text = format!(
+                        "{text} {}",
+                        t!(
+                            "sync-notes-done-errors",
+                            n = report.errors.len(),
+                            name = name.as_str(),
+                            error = error.as_str()
+                        )
+                    );
+                }
+                if report.stopped {
+                    text = format!("{text} {}", t!("sync-notes-stopped"));
+                }
+                self.notice = Some((text, !report.errors.is_empty()));
+            }
+            Some(crate::sync_dialog::Request::Close) => self.sync_dialog = None,
             None => {}
         }
     }
@@ -11387,6 +11463,11 @@ impl TriApp {
                                                 Action::ImportNotes,
                                                 t!("folder-menu-import-notes"),
                                             );
+                                            entry(
+                                                ui,
+                                                Action::SyncNotes,
+                                                t!("folder-menu-sync-notes"),
+                                            );
                                         }
                                         // Purger les sidecars d'un logiciel (#659) : de n'importe
                                         // quel dossier, sous-dossiers compris.
@@ -11979,6 +12060,7 @@ impl TriApp {
                     self.open_sidecars_dialog(images, title, at);
                 }
                 Action::SidecarsRemove => self.open_remove_sidecars(&ctx, path.clone()),
+                Action::SyncNotes => self.open_sync_notes(&ctx),
                 Action::EmbedNotes => {
                     let images: Vec<PathBuf> =
                         self.folder.files.iter().map(|f| f.path.clone()).collect();
@@ -18610,6 +18692,7 @@ impl TriApp {
             }
             // Le dossier ouvert entier : on nettoie un logiciel, pas une sélection (#659).
             Action::SidecarsRemove => self.open_remove_sidecars(ctx, self.folder.dir.clone()),
+            Action::SyncNotes => self.open_sync_notes(ctx),
             Action::FileRename
             | Action::FileDelete
             | Action::FileReveal
@@ -34443,6 +34526,7 @@ impl eframe::App for TriApp {
         self.dates_dialog(&ctx);
         self.locate_dialog(&ctx);
         self.open_dialog(&ctx);
+        self.sync_dialog(&ctx);
         self.iptc_dialog(&ctx);
         self.remote_dialog(&ctx);
         self.login_dialog(&ctx);
@@ -46001,6 +46085,125 @@ mod tests {
         assert_eq!(screen_y(&h, &name), before, "same place, at once");
         h.run_steps(5);
         assert_eq!(screen_y(&h, &name), before, "and it stays there");
+    }
+
+    #[test]
+    fn the_ratings_are_synchronised_with_another_copy_of_the_folder() {
+        // #750 : les mêmes photos dans deux dossiers, notées dans celui qui est ouvert ; la
+        // boîte lit les deux, annonce, écrit en face, et retient l'autre copie.
+        let (mut h, dir) = harness_files(&["a.jpg", "b.jpg", "c.jpg"], 32, 24);
+        run_until(&mut h, |app| app.files.len() == 3);
+        let photos = dir.path().join("photos");
+        let copy = dir.path().join("copy");
+        std::fs::create_dir(&copy).unwrap();
+        for name in ["a.jpg", "b.jpg", "c.jpg"] {
+            std::fs::copy(photos.join(name), copy.join(name)).unwrap();
+        }
+        // En face, b a déjà une autre note : un désaccord pour la fusion.
+        {
+            let image = copy.join("b.jpg");
+            let mut book =
+                tri::notes::NoteBook::load([image.as_path()], tri::xmp::Convention::Darktable);
+            book.edit(&image, |n| n.set_stars(1)).unwrap();
+        }
+        h.state_mut()
+            .rate_path(photos.join("a.jpg"), Action::Stars(4));
+        h.state_mut()
+            .rate_path(photos.join("b.jpg"), Action::Stars(5));
+        run_until(&mut h, |app| {
+            tri::xmp::read(&app.folder.dir.join("b.jpg")).is_ok_and(|n| n.stars == 5)
+        });
+        act(&mut h, Action::SyncNotes);
+        let ctx = h.ctx.clone();
+        {
+            let dialog = h.state_mut().sync_dialog.as_mut().expect("the dialog");
+            assert_eq!(dialog.text, "", "no other copy known yet");
+            // Le dossier ouvert lui-même est refusé.
+            dialog.text = photos.to_string_lossy().into_owned();
+            dialog.compare(&ctx);
+            assert!(dialog.error.is_some());
+            dialog.text = copy.to_string_lossy().into_owned();
+            dialog.compare(&ctx);
+            assert!(dialog.error.is_none());
+        }
+        let plan = |app: &TriApp| app.sync_dialog.as_ref().and_then(|d| d.plan().cloned());
+        run_until(&mut h, |app| plan(app).is_some());
+        let merge = plan(h.state()).unwrap();
+        assert_eq!((merge.matched, merge.here(), merge.there()), (3, 0, 1));
+        assert_eq!(merge.clashes.len(), 1, "b rated on both sides");
+        assert!(h.query_by_label_contains("1 photo en désaccord").is_some());
+        // Ce dossier fait foi : le bilan suit sans relire, b comprise.
+        h.state_mut()
+            .sync_dialog
+            .as_mut()
+            .unwrap()
+            .set_mode(tri::sync_notes::Mode::Here);
+        let reference = plan(h.state()).unwrap();
+        assert_eq!((reference.here(), reference.there()), (0, 2));
+        assert!(reference.clashes.is_empty());
+        h.state_mut().sync_dialog.as_mut().unwrap().apply(&ctx);
+        run_until(&mut h, |app| app.sync_dialog.is_none());
+        assert_eq!(tri::xmp::read(&copy.join("a.jpg")).unwrap().stars, 4);
+        assert_eq!(tri::xmp::read(&copy.join("b.jpg")).unwrap().stars, 5);
+        let notice = h.state().notice.clone().unwrap();
+        assert!(notice.0.contains("0 ici, 2 en face"), "{}", notice.0);
+        assert!(!notice.1, "not an error");
+        // La fois suivante : l'autre copie est reprise, et il n'y a plus rien à faire.
+        act(&mut h, Action::SyncNotes);
+        assert_eq!(
+            h.state().sync_dialog.as_ref().unwrap().text,
+            copy.to_string_lossy()
+        );
+        run_until(&mut h, |app| plan(app).is_some());
+        assert!(plan(h.state()).unwrap().changes.is_empty());
+        assert!(h.query_by_label("Rien à synchroniser").is_some());
+    }
+
+    #[test]
+    fn photos_left_clashing_by_a_merge_are_selected_in_the_grid() {
+        // #750 : la fusion laisse telle quelle une photo notée différemment des deux
+        // côtés ; elle est marquée dans la grille, pour la retrouver.
+        let (mut h, dir) = harness_files(&["a.jpg", "b.jpg"], 32, 24);
+        run_until(&mut h, |app| app.files.len() == 2);
+        let photos = dir.path().join("photos");
+        let copy = dir.path().join("copy");
+        std::fs::create_dir(&copy).unwrap();
+        for name in ["a.jpg", "b.jpg"] {
+            std::fs::copy(photos.join(name), copy.join(name)).unwrap();
+        }
+        for (name, stars) in [("a.jpg", 2), ("b.jpg", 3)] {
+            let image = copy.join(name);
+            let mut book =
+                tri::notes::NoteBook::load([image.as_path()], tri::xmp::Convention::Darktable);
+            book.edit(&image, |n| n.set_stars(stars)).unwrap();
+        }
+        // Ici : a notée autrement, b pas notée (elle reçoit la note d'en face).
+        h.state_mut()
+            .rate_path(photos.join("a.jpg"), Action::Stars(5));
+        run_until(&mut h, |app| {
+            tri::xmp::read(&app.folder.dir.join("a.jpg")).is_ok_and(|n| n.stars == 5)
+        });
+        act(&mut h, Action::SyncNotes);
+        let ctx = h.ctx.clone();
+        {
+            let dialog = h.state_mut().sync_dialog.as_mut().unwrap();
+            dialog.text = copy.to_string_lossy().into_owned();
+            dialog.compare(&ctx);
+        }
+        run_until(&mut h, |app| {
+            app.sync_dialog.as_ref().is_some_and(|d| d.plan().is_some())
+        });
+        h.state_mut().sync_dialog.as_mut().unwrap().apply(&ctx);
+        run_until(&mut h, |app| app.sync_dialog.is_none());
+        run_until(&mut h, |app| {
+            app.folder.notes.notes(&photos.join("b.jpg")).stars == 3
+        });
+        assert_eq!(tri::xmp::read(&photos.join("a.jpg")).unwrap().stars, 5);
+        assert_eq!(tri::xmp::read(&copy.join("a.jpg")).unwrap().stars, 2);
+        assert!(h.state().selection.contains(&photos.join("a.jpg")));
+        assert!(!h.state().selection.contains(&photos.join("b.jpg")));
+        let notice = h.state().notice.clone().unwrap().0;
+        assert!(notice.contains("1 photo en désaccord"), "{notice}");
     }
 
     #[test]

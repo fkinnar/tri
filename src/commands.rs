@@ -180,6 +180,14 @@ pub const COMMANDS: &[Command] = &[
         example: "tri <folder> --conflicts",
     },
     Command {
+        id: "sync-notes",
+        theme: Theme::Notes,
+        syntax: "tri <folder> --sync-notes <folder> [--trust here|there] [--dry-run] [--depth N]",
+        main: &["--sync-notes"],
+        options: opts!["--trust", "--dry-run", "--depth"],
+        example: "tri <folder> --sync-notes <folder> --trust here --dry-run",
+    },
+    Command {
         id: "rename",
         theme: Theme::Files,
         syntax: "tri --rename <image> <name> [--dry-run]",

@@ -1483,6 +1483,7 @@ settings-section-export-profiles-asis = Export preset “JPEG as is”
 settings-section-export-profiles-web = Export preset “Web”
 settings-section-export-profiles-share = Export preset “Sharing”
 settings-section-watch = Folder watching
+settings-section-sync = Ratings synchronisation
 settings-section-light = Light mode
 settings-section-sort = Sorting
 settings-section-update = Updates
@@ -2677,3 +2678,56 @@ settings-section-iptc-set-user = Metadata set "{ $id }"
 kw-core-file-iptc = iptc author copyright rights caption title creator credit location
 status-profile-vim = vim
 status-profile-classic = classic
+
+## Synchronising the ratings of two copies of a folder (#750)
+action-core-file-sync_notes = Synchronise the ratings with another copy
+kw-core-file-sync-notes = synchronise synchronize sync ratings stars colours copy folder nas laptop send fetch merge mirror backup
+folder-menu-sync-notes = Synchronise the ratings…
+sync-notes-title = Synchronise the ratings
+sync-notes-other = Other copy of the folder
+sync-notes-same = This is the open folder
+sync-notes-no-folder = Open a folder present on the disk first
+sync-notes-failed = The folders could not be read
+sync-notes-merge = Merge
+sync-notes-merge-tip = What changed on one side only goes to the other. Changed on both sides: nothing is written for that photo.
+sync-notes-here = This folder is the reference
+sync-notes-here-tip = The ratings of the open folder replace those of the other copy.
+sync-notes-there = The other folder is the reference
+sync-notes-there-tip = The ratings of the other copy replace those of the open folder.
+sync-notes-reading = Reading the ratings of both folders…
+sync-notes-compare = Compare
+sync-notes-go = Synchronise
+sync-notes-matched = { $n ->
+    [one] 1 photo on both sides
+   *[other] { $n } photos on both sides
+}
+sync-notes-nothing = Nothing to synchronise
+sync-notes-write-here = { $n ->
+    [one] 1 photo to write in this folder
+   *[other] { $n } photos to write in this folder
+}
+sync-notes-write-there = { $n ->
+    [one] 1 photo to write in the other folder
+   *[other] { $n } photos to write in the other folder
+}
+sync-notes-clashes = { $n ->
+    [one] 1 photo clashing, left as it is
+   *[other] { $n } photos clashing, left as they are
+}
+sync-notes-clashes-tip = Rated differently on both sides. They will be selected in the grid; to settle them, choose the folder that is the reference.
+sync-notes-unmatched = { $n ->
+    [one] 1 photo unmatched
+   *[other] { $n } photos unmatched
+}
+sync-notes-unmatched-tip = Only here: { $here }. Only there: { $there }. Same name but another file: { $different }.
+sync-notes-writing = Writing the ratings: { $done } / { $total }
+sync-notes-done = Ratings synchronised: { $here } here, { $there } there.
+sync-notes-done-clashes = { $n ->
+    [one] 1 photo clashing, selected.
+   *[other] { $n } photos clashing, selected.
+}
+sync-notes-done-errors = { $n ->
+    [one] 1 error
+   *[other] { $n } errors
+} ({ $name }: { $error }).
+sync-notes-stopped = Stopped before the end.

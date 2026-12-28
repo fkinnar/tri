@@ -92,6 +92,7 @@ pub mod similarity;
 pub mod sort;
 pub mod store;
 pub mod strip;
+pub mod sync_notes;
 pub mod update;
 pub mod versions;
 pub mod watch;
