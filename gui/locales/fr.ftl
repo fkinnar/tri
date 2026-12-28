@@ -2686,21 +2686,21 @@ status-profile-vim = vim
 status-profile-classic = classique
 
 ## Synchroniser les notes de deux copies d'un dossier (#750)
-action-core-file-sync_notes = Synchroniser les notes avec une autre copie
-kw-core-file-sync-notes = synchroniser notes étoiles couleurs copie dossier nas portable envoyer reprendre fusionner miroir sauvegarde
-folder-menu-sync-notes = Synchroniser les notes…
-sync-notes-title = Synchroniser les notes
+action-core-file-sync_notes = Synchroniser avec une autre copie
+kw-core-file-sync-notes = synchroniser notes étoiles couleurs développements darktable clones sidecars copie dossier nas portable envoyer reprendre fusionner miroir sauvegarde
+folder-menu-sync-notes = Synchroniser avec une autre copie…
+sync-notes-title = Synchroniser avec une autre copie
 sync-notes-other = Autre copie du dossier
 sync-notes-same = C'est le dossier ouvert
 sync-notes-no-folder = Ouvrir d'abord un dossier présent sur le disque
 sync-notes-failed = Les dossiers n'ont pas pu être lus
 sync-notes-merge = Fusionner
-sync-notes-merge-tip = Ce qui a changé d'un seul côté passe de l'autre. Changé des deux côtés : rien n'est écrit pour cette photo.
+sync-notes-merge-tip = Notes : ce qui a changé d'un seul côté passe de l'autre ; changé des deux côtés, rien n'est écrit pour cette photo. Développements : ceux qui manquent d'un côté y sont copiés ; différents des deux côtés, ils sont laissés.
 sync-notes-here = Ce dossier fait foi
-sync-notes-here-tip = Les notes du dossier ouvert remplacent celles de l'autre copie.
+sync-notes-here-tip = Ce qui est coché dans le dossier ouvert remplace ce qu'il y a dans l'autre copie. Rien n'est supprimé.
 sync-notes-there = L'autre dossier fait foi
-sync-notes-there-tip = Les notes de l'autre copie remplacent celles du dossier ouvert.
-sync-notes-reading = Lecture des notes des deux dossiers…
+sync-notes-there-tip = Ce qui est coché dans l'autre copie remplace ce qu'il y a dans le dossier ouvert. Rien n'est supprimé.
+sync-notes-reading = Lecture des deux dossiers…
 sync-notes-compare = Comparer
 sync-notes-go = Synchroniser
 sync-notes-matched = { $n ->
@@ -2726,7 +2726,7 @@ sync-notes-unmatched = { $n ->
    *[other] { $n } photos sans correspondance
 }
 sync-notes-unmatched-tip = Seulement ici : { $here }. Seulement en face : { $there }. Même nom mais autre fichier : { $different }.
-sync-notes-writing = Écriture des notes : { $done } / { $total }
+sync-notes-writing = Écriture : { $done } / { $total }
 sync-notes-done = Notes synchronisées : { $here } ici, { $there } en face.
 sync-notes-done-clashes = { $n ->
     [one] 1 photo en désaccord, sélectionnée.
@@ -2737,3 +2737,25 @@ sync-notes-done-errors = { $n ->
    *[other] { $n } erreurs
 } ({ $name } : { $error }).
 sync-notes-stopped = Arrêtée avant la fin.
+sync-notes-what-notes = Notes
+sync-notes-what-developments = Développements
+sync-notes-what-developments-tip = Les sidecars des logiciels de développement (darktable et ses clones, RapidRAW, RawTherapee, ART, greycard) sont copiés en face. Les notes d'en face restent.
+sync-notes-dev-here = { $n ->
+    [one] 1 développement à copier dans ce dossier
+   *[other] { $n } développements à copier dans ce dossier
+}
+sync-notes-dev-there = { $n ->
+    [one] 1 développement à copier dans l'autre dossier
+   *[other] { $n } développements à copier dans l'autre dossier
+}
+sync-notes-dev-clashes = { $n ->
+    [one] 1 développement différent, laissé tel quel
+   *[other] { $n } développements différents, laissés tels quels
+}
+sync-notes-dev-clashes-tip = Développés différemment des deux côtés : un développement ne se fusionne pas. Pour trancher, choisir le dossier qui fait foi.
+sync-notes-dev-left = { $n ->
+    [one] 1 développement absent du dossier qui fait foi, laissé
+   *[other] { $n } développements absents du dossier qui fait foi, laissés
+}
+sync-notes-dev-left-tip = Rien n'est jamais supprimé.
+sync-notes-done-developments = Développements copiés : { $here } ici, { $there } en face.

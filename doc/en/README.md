@@ -72,7 +72,7 @@ exists.
 | [store.md](store.md) | Module `tri::store`: a folder's data (filters, sliders, covers, ratings memory) in its `.tri/` or on the machine, one switch with the cache |
 | [reset.md](reset.md) | Module `tri::reset`: resetting a folder (cache, tri's data, ratings reset in the sidecars, versions), one dialog with checkboxes |
 | [reconcile.md](reconcile.md) | Module `tri::reconcile`: ratings coming from several sources (sidecars, image), field by field merge and conflicts, `.tri/notes.json` memory |
-| [sync_notes.md](sync_notes.md) | Module `tri::sync_notes`: ratings of two copies of a folder synchronised (merge, or one is the reference), without copying the photos (#750) |
+| [sync_notes.md](sync_notes.md) | Module `tri::sync_notes`: ratings and developments of two copies of a folder synchronised (merge, or one is the reference), without copying the photos (#750) |
 | [xmp.md](xmp.md) | Module `tri::xmp`: notes (stars, colors, accepted/rejected) in XMP sidecars |
 | [bitmap.md](bitmap.md) | Module `tri::bitmap`: common RGB8 image type |
 | [flat.md](flat.md) | Module `tri::flat`: decoding JPEG, PNG, TIFF, WebP, HEIC |

@@ -182,9 +182,9 @@ pub const COMMANDS: &[Command] = &[
     Command {
         id: "sync-notes",
         theme: Theme::Notes,
-        syntax: "tri <folder> --sync-notes <folder> [--trust here|there] [--dry-run] [--depth N]",
+        syntax: "tri <folder> --sync-notes <folder> [--what notes,developments] [--trust here|there] [--dry-run] [--depth N]",
         main: &["--sync-notes"],
-        options: opts!["--trust", "--dry-run", "--depth"],
+        options: opts!["--what", "--trust", "--dry-run", "--depth"],
         example: "tri <folder> --sync-notes <folder> --trust here --dry-run",
     },
     Command {

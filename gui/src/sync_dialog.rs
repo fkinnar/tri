@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 
 use eframe::egui;
-use tri::sync_notes::{Mode, Plan, Report, Sync};
+use tri::sync_notes::{Mode, Plan, Report, Sync, What};
 
 use crate::path_field::PathField;
 
@@ -99,6 +99,8 @@ pub struct SyncDialog {
     field: PathField,
     /// Façon de synchroniser.
     pub(crate) mode: Mode,
+    /// Ce qu'on synchronise : notes, développements.
+    pub(crate) what: What,
     state: State,
     /// Le chemin validé n'est pas un dossier, ou la lecture a échoué.
     pub(crate) error: Option<String>,
@@ -120,6 +122,7 @@ impl SyncDialog {
             context,
             field,
             mode: Mode::Merge,
+            what: What::default(),
             state: State::Choose,
             error: None,
         };
@@ -154,7 +157,8 @@ impl SyncDialog {
         };
         self.error = None;
         let c = self.context.clone();
-        self.state = State::Comparing(Job::start(ctx, "tri-sync-read", move |_| {
+        let developments = self.what.developments;
+        self.state = State::Comparing(Job::start(ctx, "tri-sync-read", move |stop| {
             let mut sync = Sync::open(
                 &c.here,
                 &there,
@@ -166,6 +170,9 @@ impl SyncDialog {
             sync.configure(&c.settings, &c.installed);
             // Ce qui est déjà égal des deux côtés : la base des fusions suivantes.
             let _ = sync.remember();
+            if developments {
+                sync.scan_developments(stop);
+            }
             Ok(sync)
         }));
     }
@@ -182,8 +189,29 @@ impl SyncDialog {
     pub(crate) fn set_mode(&mut self, mode: Mode) {
         self.mode = mode;
         if let State::Ready(sync, plan) = &mut self.state {
-            *plan = sync.plan(mode);
+            *plan = sync.plan(mode, self.what);
         }
+    }
+
+    /// Change ce qu'on synchronise : le bilan suit. Les développements demandés pour la
+    /// première fois sont d'abord comparés, en fond.
+    pub(crate) fn set_what(&mut self, ctx: &egui::Context, what: What) {
+        self.what = what;
+        let scan = what.developments
+            && matches!(&self.state, State::Ready(sync, _) if !sync.has_developments());
+        if !scan {
+            if let State::Ready(sync, plan) = &mut self.state {
+                *plan = sync.plan(self.mode, what);
+            }
+            return;
+        }
+        let State::Ready(mut sync, _) = std::mem::replace(&mut self.state, State::Choose) else {
+            return;
+        };
+        self.state = State::Comparing(Job::start(ctx, "tri-sync-read", move |stop| {
+            sync.scan_developments(stop);
+            Ok(*sync)
+        }));
     }
 
     /// Écrit ce que le bilan annonce, en fond.
@@ -195,7 +223,7 @@ impl SyncDialog {
             return;
         };
         let done = Arc::new(AtomicUsize::new(0));
-        let total = plan.changes.len();
+        let total = plan.changes.len() + plan.developments.len();
         let (d, repaint, settings) = (done.clone(), ctx.clone(), self.context.settings.sync);
         self.state = State::Applying(
             Job::start(ctx, "tri-sync-write", move |stop| {
@@ -222,7 +250,7 @@ impl SyncDialog {
                 let result = job.finished()?;
                 match result {
                     Some(Ok(sync)) => {
-                        let plan = sync.plan(self.mode);
+                        let plan = sync.plan(self.mode, self.what);
                         self.state = State::Ready(Box::new(sync), plan);
                     }
                     other => {
@@ -249,6 +277,7 @@ impl SyncDialog {
         }
         let (mut compare, mut go, mut cancel) = (false, false, false);
         let mut mode = self.mode;
+        let mut what = self.what;
         let id = egui::Id::unique("sync_notes_path");
         let applying = matches!(self.state, State::Applying(..));
         let mut dialog = crate::app::modal_at("sync_notes_dialog", crate::app::CENTRED)
@@ -270,6 +299,12 @@ impl SyncDialog {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
                 ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut what.notes, t!("sync-notes-what-notes"));
+                    ui.checkbox(&mut what.developments, t!("sync-notes-what-developments"))
+                        .on_hover_text(t!("sync-notes-what-developments-tip"));
+                });
+                ui.add_space(6.0);
                 for (choice, label, tip) in [
                     (Mode::Merge, "sync-notes-merge", "sync-notes-merge-tip"),
                     (Mode::Here, "sync-notes-here", "sync-notes-here-tip"),
@@ -288,7 +323,7 @@ impl SyncDialog {
                         ui.weak(t!("sync-notes-reading"));
                     });
                 }
-                State::Ready(_, plan) => summary(ui, plan),
+                State::Ready(_, plan) => summary(ui, plan, self.what),
                 State::Applying(_, done, total) => {
                     let done = done.load(Ordering::Relaxed);
                     ui.add(
@@ -302,7 +337,7 @@ impl SyncDialog {
             }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                let ready = self.plan().is_some_and(|p| !p.changes.is_empty());
+                let ready = self.plan().is_some_and(|p| !p.is_empty());
                 if matches!(self.state, State::Choose) {
                     compare |= ui.button(t!("sync-notes-compare")).clicked();
                 } else {
@@ -327,6 +362,9 @@ impl SyncDialog {
         if mode != self.mode {
             self.set_mode(mode);
         }
+        if what != self.what {
+            self.set_what(ctx, what);
+        }
         if compare && !applying {
             self.compare(ctx);
         }
@@ -349,16 +387,34 @@ fn join(dir: &Path, name: &str) -> PathBuf {
 }
 
 /// Ce que la synchronisation ferait, en quelques lignes.
-fn summary(ui: &mut egui::Ui, plan: &Plan) {
+fn summary(ui: &mut egui::Ui, plan: &Plan, what: What) {
     ui.label(t!("sync-notes-matched", n = plan.matched));
-    if plan.changes.is_empty() {
+    if plan.is_empty() {
         ui.weak(t!("sync-notes-nothing"));
-    } else {
-        if plan.here() > 0 {
-            ui.label(t!("sync-notes-write-here", n = plan.here()));
+    }
+    if plan.here() > 0 {
+        ui.label(t!("sync-notes-write-here", n = plan.here()));
+    }
+    if plan.there() > 0 {
+        ui.label(t!("sync-notes-write-there", n = plan.there()));
+    }
+    if what.developments {
+        if plan.dev_here() > 0 {
+            ui.label(t!("sync-notes-dev-here", n = plan.dev_here()));
         }
-        if plan.there() > 0 {
-            ui.label(t!("sync-notes-write-there", n = plan.there()));
+        if plan.dev_there() > 0 {
+            ui.label(t!("sync-notes-dev-there", n = plan.dev_there()));
+        }
+        if !plan.dev_clashes.is_empty() {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                t!("sync-notes-dev-clashes", n = plan.dev_clashes.len()),
+            )
+            .on_hover_text(t!("sync-notes-dev-clashes-tip"));
+        }
+        if !plan.dev_left.is_empty() {
+            ui.weak(t!("sync-notes-dev-left", n = plan.dev_left.len()))
+                .on_hover_text(t!("sync-notes-dev-left-tip"));
         }
     }
     if !plan.clashes.is_empty() {

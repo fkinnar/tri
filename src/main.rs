@@ -159,6 +159,8 @@ struct Args {
     sync_notes: Option<PathBuf>,
     /// `--trust here|there` : la copie qui fait foi (sinon : fusion).
     trust: Option<tri::sync_notes::Mode>,
+    /// `--what notes,developments` : ce que `--sync-notes` synchronise (sinon : les notes).
+    sync_what: Option<tri::sync_notes::What>,
     /// `--conflicts`.
     conflicts: bool,
     /// `--sidecars <format|all>` : créer les sidecars manquants des photos notées.
@@ -488,6 +490,10 @@ fn parse() -> AnyResult<Args> {
                         .filter(|m| *m != tri::sync_notes::Mode::Merge)
                         .ok_or_else(usage)?,
                 )
+            }
+            "--what" => {
+                args.sync_what =
+                    Some(tri::sync_notes::What::from_list(&value()?).ok_or_else(usage)?)
             }
             "--rewrite" => args.rewrite = true,
             "--developments" => args.developments = true,
@@ -1740,7 +1746,11 @@ fn sync_notes(settings: &EngineSettings, dir: &Path, other: &Path, args: &Args) 
         data.as_deref(),
     )?;
     sync.configure(settings, &installed);
-    let plan = sync.plan(args.trust.unwrap_or(Mode::Merge));
+    let what = args.sync_what.unwrap_or_default();
+    if what.developments {
+        sync.scan_developments(&std::sync::atomic::AtomicBool::new(false));
+    }
+    let plan = sync.plan(args.trust.unwrap_or(Mode::Merge), what);
     for change in &plan.changes {
         let side = match (change.here, change.there) {
             (true, true) => "cli-sync-both",
@@ -1751,6 +1761,19 @@ fn sync_notes(settings: &EngineSettings, dir: &Path, other: &Path, args: &Args) 
     }
     for clash in &plan.clashes {
         println!("{}\t{}", t!("cli-sync-clash"), clash.name);
+    }
+    for d in &plan.developments {
+        let side = match d.to_here {
+            true => "cli-sync-dev-here",
+            false => "cli-sync-dev-there",
+        };
+        println!("{}\t{}", t!(side), d.name);
+    }
+    for name in &plan.dev_clashes {
+        println!("{}\t{name}", t!("cli-sync-dev-clash"));
+    }
+    for name in &plan.dev_left {
+        println!("{}\t{name}", t!("cli-sync-dev-left"));
     }
     for name in plan.only_here.iter().chain(&plan.only_there) {
         println!("{}\t{name}", t!("cli-sync-missing"));
@@ -1769,6 +1792,18 @@ fn sync_notes(settings: &EngineSettings, dir: &Path, other: &Path, args: &Args) 
             missing = plan.only_here.len() + plan.only_there.len() + plan.different.len()
         )
     );
+    if what.developments {
+        println!(
+            "{}",
+            t!(
+                "cli-sync-dev-summary",
+                here = plan.dev_here(),
+                there = plan.dev_there(),
+                clashes = plan.dev_clashes.len(),
+                left = plan.dev_left.len()
+            )
+        );
+    }
     if args.dry_run {
         return Ok(());
     }
