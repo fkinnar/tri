@@ -226,6 +226,7 @@ const CATEGORIES: [&[&str]; 6] = [
         "offload",
         "places",
         "watch",
+        "sync",
         "light",
         "purge",
         "remote",

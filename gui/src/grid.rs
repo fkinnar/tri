@@ -202,6 +202,7 @@ pub fn navigate(
         | Action::SidecarsRemove
         | Action::EmbedNotes
         | Action::ImportNotes
+        | Action::SyncNotes
         | Action::Compute(_)
         | Action::ComputeAll
         | Action::ComputeMissing

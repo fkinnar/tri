@@ -366,6 +366,8 @@ loupe = "none"
 "core.file.sidecars_remove" = []
 # Write the ratings into the images themselves (JPEG, PNG, WebP, TIFF, HEIC).
 "core.file.embed_notes" = []
+# Synchronise the ratings of the open folder with another copy of the same folder.
+"core.file.sync_notes" = []
 # Compute chosen data for the selection (or the current image), in the background (#555).
 "core.file.compute.previews" = []
 "core.file.compute.raw" = []

@@ -42,6 +42,9 @@ pub const VIEW: &str = "view.json";
 pub const TUNING: &str = "tuning.json";
 /// Couvertures de piles et développements préférés ([`chosen`]).
 pub const CHOICES: &str = "choices.json";
+/// Notes communes à la dernière synchronisation avec une autre copie du dossier
+/// ([`crate::sync_notes`]).
+pub const SYNC: &str = "sync.json";
 
 /// Notes lues dans les sidecars et les images, avec la date et la taille de leurs sources
 /// ([`crate::notes`]) : un cache, toujours dans le dossier de données ([`read_local`]).
@@ -51,7 +54,7 @@ pub const NOTES_READ: &str = "notes-read.json";
 const LOCAL: [&str; 1] = [NOTES_READ];
 
 /// Fichiers de données d'un dossier (ce qui se déplace entre `.tri/` et le repli).
-const FILES: [&str; 4] = [NOTES, VIEW, TUNING, CHOICES];
+const FILES: [&str; 5] = [NOTES, VIEW, TUNING, CHOICES, SYNC];
 /// Dossier des replis, dans le dossier de données.
 const FOLDERS: &str = "folders";
 /// Chemin du dossier d'un repli (pour retrouver ceux d'un disque), dans le repli.

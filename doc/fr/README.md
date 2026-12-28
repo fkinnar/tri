@@ -72,6 +72,7 @@ existe.
 | [store.md](store.md) | Module `tri::store` : données de tri d'un dossier (filtres, curseurs, couvertures, mémoire des notes) dans son `.tri/` ou sur la machine, un seul interrupteur avec le cache |
 | [reset.md](reset.md) | Module `tri::reset` : réinitialiser un dossier (cache, données de tri, notes remises à zéro dans les sidecars, versions), une boîte à cases |
 | [reconcile.md](reconcile.md) | Module `tri::reconcile` : notes venues de plusieurs sources (sidecars, image), fusion champ par champ et conflits, mémoire `.tri/notes.json` |
+| [sync_notes.md](sync_notes.md) | Module `tri::sync_notes` : notes de deux copies d'un dossier synchronisées (fusion, ou l'une fait foi), sans recopier les photos (#750) |
 | [xmp.md](xmp.md) | Module `tri::xmp` : notes (étoiles, couleurs, accepté/rejeté) dans les sidecars XMP |
 | [bitmap.md](bitmap.md) | Module `tri::bitmap` : type d'image RGB8 commun |
 | [flat.md](flat.md) | Module `tri::flat` : décodage JPEG, PNG, TIFF, WebP, HEIC |
@@ -97,6 +98,7 @@ tri/
 │   ├── preview.rs        calcul des vignettes, aperçus et 1:1 (réglages de calcul)
 │   ├── scheduler.rs      file de travail en fond : priorités, progression, annulation
 │   ├── selection.rs      sélection multiple : marques, mode visuel, cibles
+│   ├── sync_notes.rs     notes de deux copies d'un dossier synchronisées
 │   ├── sharpness.rs      carte de netteté (focus peaking)
 │   ├── settings.rs       fichier de configuration : sections du moteur, lecture
 │   ├── jpeg.rs           JPEG rapide : libjpeg-turbo (feature) ou crate image

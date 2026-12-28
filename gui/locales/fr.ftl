@@ -1484,6 +1484,7 @@ settings-section-export-profiles-asis = Préréglage d'export « JPEG tel quel �
 settings-section-export-profiles-web = Préréglage d'export « Web »
 settings-section-export-profiles-share = Préréglage d'export « Partage »
 settings-section-watch = Surveillance du dossier
+settings-section-sync = Synchronisation des notes
 settings-section-light = Mode léger
 settings-section-sort = Tri
 settings-section-update = Mises à jour
@@ -2683,3 +2684,56 @@ settings-section-iptc-set-user = Jeu de métadonnées « { $id } »
 kw-core-file-iptc = iptc auteur copyright droits légende titre créateur crédit lieu
 status-profile-vim = vim
 status-profile-classic = classique
+
+## Synchroniser les notes de deux copies d'un dossier (#750)
+action-core-file-sync_notes = Synchroniser les notes avec une autre copie
+kw-core-file-sync-notes = synchroniser notes étoiles couleurs copie dossier nas portable envoyer reprendre fusionner miroir sauvegarde
+folder-menu-sync-notes = Synchroniser les notes…
+sync-notes-title = Synchroniser les notes
+sync-notes-other = Autre copie du dossier
+sync-notes-same = C'est le dossier ouvert
+sync-notes-no-folder = Ouvrir d'abord un dossier présent sur le disque
+sync-notes-failed = Les dossiers n'ont pas pu être lus
+sync-notes-merge = Fusionner
+sync-notes-merge-tip = Ce qui a changé d'un seul côté passe de l'autre. Changé des deux côtés : rien n'est écrit pour cette photo.
+sync-notes-here = Ce dossier fait foi
+sync-notes-here-tip = Les notes du dossier ouvert remplacent celles de l'autre copie.
+sync-notes-there = L'autre dossier fait foi
+sync-notes-there-tip = Les notes de l'autre copie remplacent celles du dossier ouvert.
+sync-notes-reading = Lecture des notes des deux dossiers…
+sync-notes-compare = Comparer
+sync-notes-go = Synchroniser
+sync-notes-matched = { $n ->
+    [one] 1 photo des deux côtés
+   *[other] { $n } photos des deux côtés
+}
+sync-notes-nothing = Rien à synchroniser
+sync-notes-write-here = { $n ->
+    [one] 1 photo à écrire dans ce dossier
+   *[other] { $n } photos à écrire dans ce dossier
+}
+sync-notes-write-there = { $n ->
+    [one] 1 photo à écrire dans l'autre dossier
+   *[other] { $n } photos à écrire dans l'autre dossier
+}
+sync-notes-clashes = { $n ->
+    [one] 1 photo en désaccord, laissée telle quelle
+   *[other] { $n } photos en désaccord, laissées telles quelles
+}
+sync-notes-clashes-tip = Notées différemment des deux côtés. Elles seront sélectionnées dans la grille ; pour trancher, choisir le dossier qui fait foi.
+sync-notes-unmatched = { $n ->
+    [one] 1 photo sans correspondance
+   *[other] { $n } photos sans correspondance
+}
+sync-notes-unmatched-tip = Seulement ici : { $here }. Seulement en face : { $there }. Même nom mais autre fichier : { $different }.
+sync-notes-writing = Écriture des notes : { $done } / { $total }
+sync-notes-done = Notes synchronisées : { $here } ici, { $there } en face.
+sync-notes-done-clashes = { $n ->
+    [one] 1 photo en désaccord, sélectionnée.
+   *[other] { $n } photos en désaccord, sélectionnées.
+}
+sync-notes-done-errors = { $n ->
+    [one] 1 erreur
+   *[other] { $n } erreurs
+} ({ $name } : { $error }).
+sync-notes-stopped = Arrêtée avant la fin.

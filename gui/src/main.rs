@@ -79,6 +79,7 @@ mod settings;
 mod settings_window;
 mod stacks;
 mod state;
+mod sync_dialog;
 mod textures;
 mod trace;
 mod versions_compare;

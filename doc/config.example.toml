@@ -560,6 +560,14 @@ interval_ms = 1000
 # attend 27 s avant le suivant). 100 : pas d'espacement.
 max_share = 10
 
+[sync]
+# Copies de secours gardées avant une synchronisation des notes.
+#
+# Copies de secours gardées : avant d'écrire, les sidecars qui vont changer sont copiés
+# dans le dossier de données (sync-backup/<date>), les plus anciennes copies effacées
+# au-delà de ce nombre. 0 : aucune copie.
+backups = 10
+
 [exposure]
 # Seuil de saturation de l'histogramme et des alertes d'exposition.
 #

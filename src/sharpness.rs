@@ -315,7 +315,7 @@ pub fn median(scores: impl IntoIterator<Item = f32>) -> Option<f32> {
 /// Score rapporté à la médiane du dossier (1 : comme la médiane ; 0,5 : deux fois moins
 /// net). `None` si la médiane est nulle.
 pub fn relative(score: f32, median: f32) -> Option<f32> {
-    (median > 0.0).then(|| score / median)
+    (median > 0.0).then_some(score / median)
 }
 
 /// Jugement d'une photo : son score rapporté au dossier et à ses voisines.

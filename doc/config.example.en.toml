@@ -555,6 +555,14 @@ interval_ms = 1000
 # before the next one). 100: no spacing.
 max_share = 10
 
+[sync]
+# Backups kept before the ratings are synchronised.
+#
+# Backups kept: before writing, the sidecars about to change are copied into the data
+# folder (sync-backup/<date>), the oldest backups deleted beyond this number. 0: no
+# backup.
+backups = 10
+
 [exposure]
 # Clipping threshold of the histogram and exposure warnings.
 #

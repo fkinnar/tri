@@ -105,6 +105,8 @@ pub struct EngineSettings {
     pub places: crate::places::PlaceSettings,
     /// Surveillance du dossier ouvert.
     pub watch: crate::watch::WatchSettings,
+    /// Synchronisation des notes de deux copies d'un dossier (#750).
+    pub sync: crate::sync_notes::SyncSettings,
     /// Mode léger des dossiers sur le réseau ou choisis (#597).
     pub light: crate::light::LightSettings,
     /// Tri des images (ordre des couleurs).

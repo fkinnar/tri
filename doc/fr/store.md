@@ -14,6 +14,7 @@ avec les photos.
 | `view.json` | Filtres, tri, rendu des vignettes, « Empiler automatiquement », logiciels du filtre « développées », « Sous-dossiers », image courante et piles dépliées (écrites en quittant le dossier) | l'interface (`gui/src/state.rs`, `FolderView`) |
 | `tuning.json` | Valeurs des curseurs : sévérité des piles, pauses, progression (`group-*`, écart de temps `group-gap` depuis #414), sévérité du flou (`blur-strictness`), de l'exposition (`clip-over-strictness`, `clip-under-strictness`) | `store::value` / `store::set_value` |
 | `choices.json` | Couvertures de piles (`covers`) et développements préférés (`developments`), par **nom de fichier** | `store::chosen` / `store::choose` |
+| `sync.json` | Synchronisation des notes avec une autre copie du dossier : le dernier dossier d'en face, et les notes communes à la dernière fois, par dossier d'en face et par photo | `sync_notes::Sync::remember` ([sync_notes.md](sync_notes.md)) |
 
 À part, `notes-read.json` (notes lues et date et taille de leurs sources, voir
 [notes.md](notes.md)) est un cache : toujours dans le dossier de données

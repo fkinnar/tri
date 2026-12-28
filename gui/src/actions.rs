@@ -310,6 +310,9 @@ pub enum Action {
     /// Relire les notes inscrites dans les images (changées dans un autre logiciel) et
     /// les recopier dans leurs sidecars (07/11/2026).
     ImportNotes,
+    /// Synchroniser les notes du dossier ouvert avec une autre copie du même dossier
+    /// (#750, 28/12/2026) : fusion, ou l'une des deux fait foi.
+    SyncNotes,
     /// Annuler la dernière modification.
     Undo,
     /// Rétablir la dernière modification annulée.
@@ -718,7 +721,7 @@ pub enum Action {
 
 impl Action {
     /// Toutes les actions, pour les listes (aide, fichier de raccourcis).
-    pub const ALL: [Action; 344] = [
+    pub const ALL: [Action; 345] = [
         Action::NavPrev,
         Action::NavNext,
         Action::NavUp,
@@ -827,6 +830,7 @@ impl Action {
         Action::SidecarsRemove,
         Action::EmbedNotes,
         Action::ImportNotes,
+        Action::SyncNotes,
         Action::FileCopy,
         Action::FileMove,
         Action::FileDeleteStack,
@@ -1153,6 +1157,7 @@ impl Action {
                 | SidecarsRemove
                 | EmbedNotes
                 | ImportNotes
+                | SyncNotes
                 | FileDeleteStack
                 | FileDeletePhoto
                 | FileCopyStack
@@ -1355,9 +1360,9 @@ impl Action {
             }
             FileActionsAllow | FileRename | FileDelete | FileReveal | FileShowInFolder
             | FileLocate | FileEdit | FileIptc | FileCopy | FileMove | Sidecars
-            | SidecarsRemove | EmbedNotes | ImportNotes | FileDeleteStack | FileDeletePhoto
-            | FileCopyStack | FileExport | ExportReport | Send(_) | Compute(_) | ComputeAll
-            | ComputeMissing | RecreateAll => Group::Files,
+            | SidecarsRemove | EmbedNotes | ImportNotes | SyncNotes | FileDeleteStack
+            | FileDeletePhoto | FileCopyStack | FileExport | ExportReport | Send(_)
+            | Compute(_) | ComputeAll | ComputeMissing | RecreateAll => Group::Files,
             Undo | Redo | History => Group::Edit,
             StackToggle | StackOpen | StackClose | StacksAll | GroupingWindow | StackMode
             | StackChoose | StackFirst | StackLast | StackEnterToggle | DevToggle | DevNext
@@ -1748,6 +1753,7 @@ impl Action {
             Action::SidecarsRemove => "core.file.sidecars_remove",
             Action::EmbedNotes => "core.file.embed_notes",
             Action::ImportNotes => "core.file.import_notes",
+            Action::SyncNotes => "core.file.sync_notes",
             Action::ToggleFolderPanel => "core.view.folders",
             Action::Search => "core.search",
             Action::FocusMode => "core.view.focus_mode",

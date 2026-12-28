@@ -13,6 +13,7 @@ folder (Syncthing, a cloud): everything `tri` needs must travel with the photos.
 | `view.json` | Filters, sort, thumbnail render, "Stack automatically", developed-filter engines, "Subfolders", current image and unfolded stacks (written when leaving the folder) | the interface (`gui/src/state.rs`, `FolderView`) |
 | `tuning.json` | Slider values: stack strictness, pauses, curve (`group-*`, time gap `group-gap` since #414), blur severity (`blur-strictness`), exposure strictness (`clip-over-strictness`, `clip-under-strictness`) | `store::value` / `store::set_value` |
 | `choices.json` | Stack covers (`covers`) and preferred developments (`developments`), by **file name** | `store::chosen` / `store::choose` |
+| `sync.json` | Synchronising the ratings with another copy of the folder: the last other folder, and the ratings common the last time, per other folder and per photo | `sync_notes::Sync::remember` ([sync_notes.md](sync_notes.md)) |
 
 Apart from these, `notes-read.json` (ratings read and the date and size of their sources,
 see [notes.md](notes.md)) is a cache: always in the data folder (`store::read_local` /
