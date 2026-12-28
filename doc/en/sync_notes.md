@@ -138,7 +138,7 @@ Without `--what`: ratings only. Without `--trust`: merge. `--dry-run` announces 
 ## In the interface
 
 "Synchronise with another copy" (palette, right-click on the open folder >
-Ratings; no default shortcut, `core.file.sync_notes`). The dialog
+Folder; no default shortcut, `core.file.sync_notes`). The dialog
 (`gui/src/sync_dialog.rs`): the path of the other copy (completion, "Browse…", picked up
 from the last time and then read at once), the "Ratings" and "Developments"
 checkboxes, the three ways, then the summary before writing. Reading and writing run in the background (reading 2800 sidecars on a NAS takes

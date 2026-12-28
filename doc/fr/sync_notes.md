@@ -144,7 +144,7 @@ Sans `--what` : les notes seules. Sans `--trust` : fusion. `--dry-run` annonce s
 ## Dans l'interface
 
 « Synchroniser avec une autre copie » (palette, clic droit sur le dossier
-ouvert > Notes ; sans raccourci par défaut, `core.file.sync_notes`). La boîte
+ouvert > Dossier ; sans raccourci par défaut, `core.file.sync_notes`). La boîte
 (`gui/src/sync_dialog.rs`) : le chemin de l'autre copie (complétion, « Parcourir… »,
 repris de la dernière fois et alors lu aussitôt), les cases « Notes » et
 « Développements », les trois façons, puis le bilan avant d'écrire. Lecture et écriture se font en fond (lire 2800 sidecars sur un NAS prend du

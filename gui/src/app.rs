@@ -11455,6 +11455,11 @@ impl TriApp {
                                         entry(ui, Action::FolderCopy, t!("folder-menu-copy"));
                                         entry(ui, Action::FolderDelete, t!("folder-menu-delete"));
                                     }
+                                    // Notes et développements (#752) : l'affaire du dossier,
+                                    // pas du groupe « Notes ».
+                                    if row.path == self.folder.dir {
+                                        entry(ui, Action::SyncNotes, t!("folder-menu-sync-notes"));
+                                    }
                                 });
                                 let opened = row.path == self.folder.dir;
                                 if opened || row.depth > 0 {
@@ -11472,11 +11477,6 @@ impl TriApp {
                                                 ui,
                                                 Action::ImportNotes,
                                                 t!("folder-menu-import-notes"),
-                                            );
-                                            entry(
-                                                ui,
-                                                Action::SyncNotes,
-                                                t!("folder-menu-sync-notes"),
                                             );
                                         }
                                         // Purger les sidecars d'un logiciel (#659) : de n'importe
