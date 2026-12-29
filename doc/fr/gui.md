@@ -966,7 +966,9 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   grille si le zoom y a été lancé, sinon le plein écran ajusté (`zoom_from_grid`,
   `TriApp::unzoom`). En **comparaison** aussi depuis le 06/11/2026 :
   l'image sous le pointeur (`loupe_index`), dessinée par-dessus les autres.
-- **Bouton « tout déplier »** à côté du curseur de similarité (`Maj+S`).
+- **Bouton « déplier »** à côté du curseur de similarité (`Maj+S`) ; son libellé dit le
+  prochain pas (29/12/2026) : « Déplier les piles », « Déplier les développements »,
+  « Tout replier ».
 - **Piles de développements** (30/10/2026, `Stacks::with_developments`, moteur
   `tri::developments`, voir `developments.md`) : une photo et ses développements
   (darktable et ses clones, RapidRAW et ses copies virtuelles) forment une pile, **sous**
@@ -993,8 +995,10 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   bascule** (31/10/2026 : refaire ne retire rien). Dépliée, chaque vignette porte une
   icône « replier » (`marks::fold`, 31/10/2026, demande de l'utilisateur : rien ne
   repliait à la souris) : clic = replier, **Alt+clic** = replier en gardant ce
-  développement en couverture ; `Maj+S` déplie ou replie toutes les piles, rafales et
-  développements. **Mêmes touches pour les deux sortes de piles** (31/10/2026, demande de
+  développement en couverture ; `Maj+S` déplie toutes les piles **un niveau à la fois**, comme `((` sur une
+  seule (29/12/2026, `TriApp::all_stacks_step` : tout dépliait d'un coup, une pile de 7
+  photos développées montrait 14 vignettes) : les rafales, puis les développements, puis
+  tout se replie ; quelques piles ouvertes à la main : tout se replie d'abord. **Mêmes touches pour les deux sortes de piles** (31/10/2026, demande de
   l'utilisateur : « les notions sont proches ») : `s`, `(` `)`, `Maj+S`, `d)` `y)` et le
   mode pile (`Ctrl+S`, ← →) visent la rafale si les piles sont actives et qu'elle compte
   plusieurs photos, sinon les développements de la photo (`TriApp::applicable_stack`,

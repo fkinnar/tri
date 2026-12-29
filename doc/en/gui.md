@@ -922,7 +922,8 @@ system one ("cold" measurements, experiments).
   under the pointer (`loupe_index`), drawn over the others.
 - **Back to the grid with the mouse** (issue #193): in full screen, a grid icon at the
   far right of the bottom bar (like Esc).
-- **"Expand all" button** next to the similarity slider (`Shift+S`).
+- **"Unfold" button** next to the similarity slider (`Shift+S`); its label names the
+  next step (2026-12-29): "Unfold the stacks", "Unfold the developments", "Fold all".
 - **Development stacks** (2026-10-30, `Stacks::with_developments`, engine
   `tri::developments`, see `developments.md`): a photo and its developments (darktable
   and its clones, RapidRAW and its virtual copies) form a stack, **below** the burst
@@ -949,7 +950,10 @@ system one ("cold" measurements, experiments).
   (2026-10-31: doing it again removes nothing). Unfolded, each thumbnail carries a "fold"
   badge (`marks::fold`, 2026-10-31, user request: nothing folded with the mouse; the drawing alone, in the text colour): click =
   fold, **Alt+click** = fold and keep this development as the cover; `Shift+S` unfolds
-  or folds every stack, bursts and developments. **Same keys for both kinds of stacks**
+  every stack **one level at a time**, like `((` on a single one (2026-12-29,
+  `TriApp::all_stacks_step`: everything unfolded at once, a stack of 7 developed photos
+  showed 14 thumbnails): the bursts, then the developments, then everything folds; with a
+  few stacks opened by hand, everything folds first. **Same keys for both kinds of stacks**
   (2026-10-31, user request: "the notions are close"): `s`, `(` `)`, `Shift+S`, `d)` `y)`
   and the stack mode (`Ctrl+S`, ← →) target the burst when stacks are on and it holds
   several photos, else the photo's developments (`TriApp::applicable_stack`, the

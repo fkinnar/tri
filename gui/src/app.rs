@@ -7397,11 +7397,14 @@ impl TriApp {
                 if slider.drag_stopped() || slider.double_clicked_slider(ui) || pressed.is_some() {
                     self.remember_group_strictness();
                 }
-                ui.horizontal_wrapped(|ui| {
-                    let all = if self.expanded.is_empty() {
-                        t!("panel-grid-unfold-all")
-                    } else {
-                        t!("panel-grid-fold-all")
+                // L'un sous l'autre, toujours : côte à côte, le libellé le plus long
+                // faisait passer le second bouton à la ligne, et il bougeait.
+                ui.vertical(|ui| {
+                    // Le libellé dit le prochain pas (retour du 29/12/2026).
+                    let all = match self.all_stacks_step() {
+                        Some(false) => t!("panel-grid-unfold-stacks"),
+                        Some(true) => t!("panel-grid-unfold-developments"),
+                        None => t!("panel-grid-fold-all"),
                     };
                     for (text, action) in [
                         (all, Action::StacksAll),
@@ -16738,18 +16741,48 @@ impl TriApp {
         self.hint = Some(t!("stack-nothing-to-close"));
     }
 
-    /// Déplie toutes les piles — rafales et développements —, ou les replie toutes si
-    /// l'une est dépliée.
+    /// Ce que ferait [`TriApp::toggle_all_stacks`] : `Some(false)` déplier les piles de
+    /// rafale, `Some(true)` déplier les développements, `None` tout replier.
+    ///
+    /// Par niveaux, comme `((` sur une pile (retour du 29/12/2026 : tout dépliait d'un
+    /// coup, une pile de 7 photos développées montrait 14 vignettes) : rien d'ouvert, les
+    /// rafales (les développements s'il n'y a pas de rafale) ; toutes les rafales ouvertes,
+    /// les développements ; sinon — tout ouvert, ou quelques piles ouvertes à la main —
+    /// tout se replie.
+    fn all_stacks_step(&self) -> Option<bool> {
+        let bursts = self.stacking && self.stacks.count() > 0;
+        let developments = (0..self.files.len()).any(|i| self.developments_of(i).is_some());
+        if !self.dev_unfolded.is_empty() {
+            return None;
+        }
+        if self.expanded.is_empty() {
+            return match (bursts, developments) {
+                (true, _) => Some(false),
+                (false, true) => Some(true),
+                (false, false) => None,
+            };
+        }
+        let all = self.files.iter().all(|f| self.expanded.contains(&f.path));
+        (bursts && all && developments).then_some(true)
+    }
+
+    /// Déplie toutes les piles, un niveau à la fois — les rafales, puis les
+    /// développements —, puis les replie toutes ([`TriApp::all_stacks_step`]).
     fn toggle_all_stacks(&mut self) {
-        if self.expanded.is_empty() && self.dev_unfolded.is_empty() {
-            self.expanded = self.files.iter().map(|f| f.path.clone()).collect();
-            self.dev_unfolded = (0..self.files.len())
-                .filter(|&i| self.developments_of(i).is_some())
-                .map(|i| self.stack_photo(&self.files[i].path))
-                .collect();
-        } else {
-            self.expanded.clear();
-            self.dev_unfolded.clear();
+        match self.all_stacks_step() {
+            Some(false) => {
+                self.expanded = self.files.iter().map(|f| f.path.clone()).collect();
+            }
+            Some(true) => {
+                self.dev_unfolded = (0..self.files.len())
+                    .filter(|&i| self.developments_of(i).is_some())
+                    .map(|i| self.stack_photo(&self.files[i].path))
+                    .collect();
+            }
+            None => {
+                self.expanded.clear();
+                self.dev_unfolded.clear();
+            }
         }
         self.stacks_dirty = true;
         self.reveal = Some(Reveal::Minimal);
@@ -53306,6 +53339,73 @@ mod tests {
             3,
             "une pile par photo à fond à droite"
         );
+    }
+
+    #[test]
+    fn all_stacks_unfold_a_level_at_a_time() {
+        // Retour du 29/12/2026 : Maj+S dépliait rafales et développements d'un coup, une
+        // pile de 7 photos développées montrait 14 vignettes. Trois photos et leurs
+        // développements, en une seule pile.
+        let (mut h, dir) = harness();
+        h.run_steps(3);
+        let photos = dir.path().join("photos");
+        for name in ["img0_01.jpg.xmp", "img1_01.jpg.xmp", "img2_01.jpg.xmp"] {
+            std::fs::write(
+                photos.join(name),
+                r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:darktable="http://darktable.sf.net/" darktable:xmp_version="5" darktable:history_end="1"/></rdf:RDF></x:xmpmeta>"#,
+            )
+            .unwrap();
+        }
+        h.state_mut().developers = fake_darktable();
+        h.state_mut().reload_folder(None);
+        run_until(&mut h, |app| app.loading.is_none() && app.files.len() == 6);
+        let files = h.state().files.clone();
+        for (i, f) in files
+            .iter()
+            .filter(|f| !tri::media::is_development(&f.path))
+            .enumerate()
+        {
+            let sig = tri::similarity::Signature {
+                shape: (1u64 << (i * 7)) - 1,
+                colors: [90; 48],
+                time: Some(i as i64 * 3600),
+            };
+            h.state_mut().signatures.insert(f.path.clone(), sig);
+        }
+        h.state_mut().stacking = true;
+        h.state_mut().group_strictness = -1.0;
+        h.state_mut().stacks_dirty = true;
+        h.run_steps(3);
+        let shown = |h: &mut Harness<'static, TriApp>| {
+            h.run_steps(2);
+            h.state().stacks.shown.len()
+        };
+        assert_eq!(shown(&mut h), 1, "une pile repliée");
+        assert_eq!(h.state().all_stacks_step(), Some(false));
+        // Le bouton du panneau de droite dit le prochain pas.
+        h.state_mut().metadata_panel = true;
+        h.set_size(vec2(1400.0, 1200.0));
+        h.run_steps(4);
+        let label = |h: &Harness<'static, TriApp>, key: &str| h.query_by_label(&t!(key)).is_some();
+        assert!(label(&h, "panel-grid-unfold-stacks"));
+        act(&mut h, Action::StacksAll);
+        assert_eq!(shown(&mut h), 3, "les photos, développements repliés");
+        assert_eq!(h.state().all_stacks_step(), Some(true));
+        assert!(label(&h, "panel-grid-unfold-developments"));
+        act(&mut h, Action::StacksAll);
+        assert_eq!(shown(&mut h), 6, "puis les développements");
+        assert_eq!(h.state().all_stacks_step(), None);
+        assert!(label(&h, "panel-grid-fold-all"));
+        act(&mut h, Action::StacksAll);
+        assert_eq!(shown(&mut h), 1, "puis tout se replie");
+        // Sans les piles de rafale : les développements seuls, dépliés puis repliés.
+        h.state_mut().stacking = false;
+        h.state_mut().stacks_dirty = true;
+        assert_eq!(shown(&mut h), 3);
+        act(&mut h, Action::StacksAll);
+        assert_eq!(shown(&mut h), 6);
+        act(&mut h, Action::StacksAll);
+        assert_eq!(shown(&mut h), 3);
     }
 
     #[test]
