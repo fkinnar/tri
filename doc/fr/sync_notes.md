@@ -50,6 +50,8 @@ RawTherapee, ART et greycard d'un coup.
   référence.
 - **Jamais supprimés.** Un développement absent du dossier qui fait foi reste en face,
   seulement signalé (`Plan::dev_left`).
+- **Les identiques sont comptés** (`Plan::dev_same`, 29/12/2026) et toujours dits dans
+  le bilan : sans rien à copier, rien ne montrait que la comparaison avait eu lieu.
 - Seuls les développements des photos présentes des deux côtés comptent. Les sidecars
   remplacés sont mis de côté comme ceux des notes.
 

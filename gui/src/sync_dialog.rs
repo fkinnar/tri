@@ -399,6 +399,10 @@ fn summary(ui: &mut egui::Ui, plan: &Plan, what: What) {
         ui.label(t!("sync-notes-write-there", n = plan.there()));
     }
     if what.developments {
+        // Toujours dite : sans elle, rien ne montrait que les développements avaient été
+        // comparés quand il n'y en avait aucun à copier.
+        ui.weak(t!("sync-notes-dev-same", n = plan.dev_same))
+            .on_hover_text(t!("sync-notes-dev-same-tip"));
         if plan.dev_here() > 0 {
             ui.label(t!("sync-notes-dev-here", n = plan.dev_here()));
         }

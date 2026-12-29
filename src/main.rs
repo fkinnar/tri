@@ -1800,7 +1800,8 @@ fn sync_notes(settings: &EngineSettings, dir: &Path, other: &Path, args: &Args) 
                 here = plan.dev_here(),
                 there = plan.dev_there(),
                 clashes = plan.dev_clashes.len(),
-                left = plan.dev_left.len()
+                left = plan.dev_left.len(),
+                same = plan.dev_same
             )
         );
     }

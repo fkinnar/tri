@@ -2758,4 +2758,10 @@ sync-notes-dev-left = { $n ->
    *[other] { $n } développements absents du dossier qui fait foi, laissés
 }
 sync-notes-dev-left-tip = Rien n'est jamais supprimé.
+sync-notes-dev-same = { $n ->
+    [0] Aucun développement identique des deux côtés
+    [one] 1 développement identique des deux côtés
+   *[other] { $n } développements identiques des deux côtés
+}
+sync-notes-dev-same-tip = Les notes ne comptent pas : seul le développement est comparé.
 sync-notes-done-developments = Développements copiés : { $here } ici, { $there } en face.

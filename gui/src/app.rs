@@ -46226,6 +46226,11 @@ mod tests {
             h.query_by_label("2 développements à copier dans l'autre dossier")
                 .is_some()
         );
+        // Toujours dit, pour savoir que les développements ont été comparés.
+        assert!(
+            h.query_by_label("Aucun développement identique des deux côtés")
+                .is_some()
+        );
         // Décochée : plus rien à faire, sans relire.
         h.state_mut()
             .sync_dialog

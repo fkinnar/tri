@@ -420,6 +420,43 @@ fn different_developments_wait_for_a_reference_and_nothing_is_deleted() {
 }
 
 #[test]
+fn a_development_and_its_ratings_changed_together_are_both_seen() {
+    // Retour du 29/12/2026 : notes et développements changés du même côté, le bilan ne
+    // parlait que des notes. Ici : A change de note et de développement, B de note seule.
+    let c = copies(&["A.RAF", "B.RAF"]);
+    for dir in [&c.here, &c.there] {
+        fs::write(dir.join("A.RAF.xmp"), darktable(2, "aa")).unwrap();
+        fs::write(dir.join("B.RAF.xmp"), darktable(2, "bb")).unwrap();
+    }
+    fs::write(c.here.join("A.RAF.xmp"), darktable(3, "crop")).unwrap();
+    fs::write(c.here.join("B.RAF.xmp"), darktable(3, "bb")).unwrap();
+    let both = What {
+        notes: true,
+        developments: true,
+    };
+    let mut sync = c.open();
+    sync.scan_developments(&AtomicBool::new(false));
+    let plan = sync.plan(Mode::Here, both);
+    assert_eq!((plan.here(), plan.there()), (0, 2));
+    assert_eq!((plan.dev_here(), plan.dev_there()), (0, 1));
+    assert_eq!(plan.dev_same, 1, "B : même développement, aux notes près");
+    let (_, report) = c.sync_what(Mode::Here, both);
+    assert_eq!((report.there, report.dev_there), (2, 1));
+    let there = fs::read_to_string(c.there.join("A.RAF.xmp")).unwrap();
+    assert!(there.contains("crop"), "{there}");
+    assert_eq!(
+        xmp::read_sidecar(&c.there.join("A.RAF.xmp")).unwrap().stars,
+        3
+    );
+    // Plus rien à faire ensuite : les deux développements sont identiques.
+    let mut sync = c.open();
+    sync.scan_developments(&AtomicBool::new(false));
+    let plan = sync.plan(Mode::Here, both);
+    assert!(plan.is_empty());
+    assert_eq!(plan.dev_same, 2);
+}
+
+#[test]
 fn the_ratings_of_a_clone_follow_like_those_of_a_photo() {
     let c = copies(&["A.RAF"]);
     for dir in [&c.here, &c.there] {

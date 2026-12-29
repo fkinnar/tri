@@ -2752,4 +2752,10 @@ sync-notes-dev-left = { $n ->
    *[other] { $n } developments missing from the reference folder, left
 }
 sync-notes-dev-left-tip = Nothing is ever deleted.
+sync-notes-dev-same = { $n ->
+    [0] No development the same on both sides
+    [one] 1 development the same on both sides
+   *[other] { $n } developments the same on both sides
+}
+sync-notes-dev-same-tip = Ratings do not count: only the development is compared.
 sync-notes-done-developments = Developments copied: { $here } here, { $there } there.

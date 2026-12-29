@@ -194,6 +194,10 @@ pub struct Plan {
     pub dev_clashes: Vec<String>,
     /// Développements absents du dossier qui fait foi : laissés (rien n'est supprimé).
     pub dev_left: Vec<String>,
+    /// Développements identiques des deux côtés, aux notes près : rien à faire. Dit aussi
+    /// que la comparaison a eu lieu (retour du 29/12/2026 : sans rien à copier, le bilan
+    /// ne disait rien des développements).
+    pub dev_same: usize,
 }
 
 impl Plan {
@@ -531,7 +535,7 @@ impl Sync {
                     replaces: file.both_exist,
                 };
                 match (file.state, mode) {
-                    (DevState::Same, _) => {}
+                    (DevState::Same, _) => plan.dev_same += 1,
                     (DevState::OnlyHere, Mode::Merge | Mode::Here) => {
                         plan.developments.push(copy(false))
                     }

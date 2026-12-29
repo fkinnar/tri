@@ -48,6 +48,8 @@ RawTherapee, ART and greycard all at once.
   for them: nothing is replaced without naming the reference.
 - **Never deleted.** A development missing from the reference folder stays on the other
   side, only reported (`Plan::dev_left`).
+- **Identical ones are counted** (`Plan::dev_same`, 2026-12-29) and always said in the
+  summary: with nothing to copy, nothing showed that the comparison had taken place.
 - Only the developments of photos present on both sides count. Replaced sidecars are set
   aside like those of the ratings.
 
