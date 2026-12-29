@@ -7397,7 +7397,9 @@ impl TriApp {
                 if slider.drag_stopped() || slider.double_clicked_slider(ui) || pressed.is_some() {
                     self.remember_group_strictness();
                 }
-                ui.horizontal_wrapped(|ui| {
+                // L'un sous l'autre, toujours : côte à côte, le libellé le plus long
+                // faisait passer le second bouton à la ligne, et il bougeait.
+                ui.vertical(|ui| {
                     // Le libellé dit le prochain pas (retour du 29/12/2026).
                     let all = match self.all_stacks_step() {
                         Some(false) => t!("panel-grid-unfold-stacks"),
