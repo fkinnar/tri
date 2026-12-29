@@ -50,6 +50,13 @@ RawTherapee, ART et greycard d'un coup.
   référence.
 - **Jamais supprimés.** Un développement absent du dossier qui fait foi reste en face,
   seulement signalé (`Plan::dev_left`).
+- **Un plus récent remplacé est signalé** (garde-fou du 29/12/2026, `DevChange::older`,
+  `Plan::dev_older`) : quand un dossier fait foi et que le développement d'en face semble
+  plus récent, le bilan le dit en orange (noms au survol), sans rien empêcher. La date
+  n'est qu'un indice : celle que darktable écrit dans son sidecar
+  (`darktable:change_timestamp`, qu'une note réécrite par `tri` ne change pas) si les deux
+  l'ont, sinon celle des fichiers, à 2 s près — et une note synchronisée rajeunit le
+  fichier d'en face. Le remplacé reste dans la copie de secours.
 - **Les identiques sont comptés** (`Plan::dev_same`, 29/12/2026) et toujours dits dans
   le bilan : sans rien à copier, rien ne montrait que la comparaison avait eu lieu.
 - Seuls les développements des photos présentes des deux côtés comptent. Les sidecars

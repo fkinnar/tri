@@ -48,6 +48,14 @@ RawTherapee, ART and greycard all at once.
   for them: nothing is replaced without naming the reference.
 - **Never deleted.** A development missing from the reference folder stays on the other
   side, only reported (`Plan::dev_left`).
+- **Replacing a more recent one is flagged** (safeguard of 2026-12-29,
+  `DevChange::older`, `Plan::dev_older`): when a folder is the reference and the
+  development on the other side looks more recent, the summary says so in orange (names
+  on hover), without preventing anything. The date is only a hint: the one darktable
+  writes in its sidecar (`darktable:change_timestamp`, which a rating rewritten by `tri`
+  does not change) when both have it, otherwise the files' date, within 2 s — and a
+  synchronised rating makes the other side's file younger. The replaced one stays in the
+  backup.
 - **Identical ones are counted** (`Plan::dev_same`, 2026-12-29) and always said in the
   summary: with nothing to copy, nothing showed that the comparison had taken place.
 - Only the developments of photos present on both sides count. Replaced sidecars are set

@@ -2752,6 +2752,11 @@ sync-notes-dev-left = { $n ->
    *[other] { $n } developments missing from the reference folder, left
 }
 sync-notes-dev-left-tip = Nothing is ever deleted.
+sync-notes-dev-older = { $n ->
+    [one] 1 more recent development will be replaced
+   *[other] { $n } more recent developments will be replaced
+}
+sync-notes-dev-older-tip = The development of the receiving folder looks more recent than the one copied over it: { $names }. It is kept in the backup.
 sync-notes-dev-same = { $n ->
     [0] No development the same on both sides
     [one] 1 development the same on both sides

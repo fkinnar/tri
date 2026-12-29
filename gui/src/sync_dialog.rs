@@ -426,6 +426,15 @@ fn summary(ui: &mut egui::Ui, plan: &Plan, what: What) {
         if plan.dev_there() > 0 {
             ui.label(t!("sync-notes-dev-there", n = plan.dev_there()));
         }
+        // Un indice d'erreur de sens (29/12/2026) : signalé, sans rien empêcher.
+        let older = plan.dev_older();
+        if !older.is_empty() {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                t!("sync-notes-dev-older", n = older.len()),
+            )
+            .on_hover_text(t!("sync-notes-dev-older-tip", names = older.join(", ")));
+        }
         if !plan.dev_clashes.is_empty() {
             ui.colored_label(
                 ui.visuals().warn_fg_color,

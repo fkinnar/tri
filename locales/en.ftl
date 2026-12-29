@@ -611,6 +611,7 @@ cli-sync-dev-here = development copied here
 cli-sync-dev-there = development copied there
 cli-sync-dev-clash = different developments
 cli-sync-dev-left = development left
+cli-sync-dev-older = warning, replaces a more recent development
 cli-sync-dev-summary = developments: { $same } the same, { $here } to copy here, { $there } to copy there, { $clashes } different, { $left } left
 cli-sync-backup = previous sidecars kept in { $path }
 cli-sync-some-failed = some ratings could not be written
