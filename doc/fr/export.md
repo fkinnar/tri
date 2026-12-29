@@ -252,6 +252,12 @@ fichier porte le nom que **son logiciel** donne à ses exports (`export_name`) :
 pour le clone darktable n° 1, `IMG_VC01` pour la première copie virtuelle RapidRAW de la
 photo ; un développement principal, le nom de la photo.
 
+Cela vaut aussi pour le **développement d'une image plate** (un JPEG passé en noir et
+blanc dans darktable, `IMG@dt.JPG`) : `Batch::new` le range avec les rendus, pas avec les
+images déjà développées (29/12/2026 : rangé d'après son extension, il partait comme sa
+photo, en couleur). La boîte l'annonce à part (« 1 développement »), et propose les
+préréglages des rendus : « JPEG tel quel » ne copierait que la photo d'origine.
+
 Le **JPEG boîtier** (`Local::Embedded`) est l'aperçu embarqué du RAW, à sa taille (71 % du
 capteur sur un X-T4), redressé.
 

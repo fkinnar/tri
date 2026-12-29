@@ -1105,6 +1105,10 @@ export-contents-embedded = { $n ->
     [one] the camera render of 1 RAW
    *[other] the camera render of { $n } RAW
 }
+export-contents-developments = { $n ->
+    [one] 1 development
+   *[other] { $n } developments
+}
 export-contents-flat = { $n ->
     [one] 1 already developed image
    *[other] { $n } already developed images

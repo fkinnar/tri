@@ -1501,7 +1501,8 @@ impl Kind {
 /// paires dont le RAW est aussi exporté.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Batch {
-    /// RAW (rendus par darktable, LibRaw, ou leur JPEG boîtier).
+    /// RAW (rendus par darktable, LibRaw, ou leur JPEG boîtier), et développements, ceux
+    /// des images plates compris (rendus par leur logiciel).
     pub raws: Vec<PathBuf>,
     /// Images déjà développées.
     pub flats: Vec<PathBuf>,
@@ -1521,9 +1522,13 @@ impl Batch {
             let mut seen = HashSet::new();
             images.iter().filter(|p| seen.insert(*p)).cloned().collect()
         };
-        let (raws, flats): (Vec<PathBuf>, Vec<PathBuf>) = images
-            .into_iter()
-            .partition(|p| kind_of(p) == Some(MediaKind::Raw));
+        // Le développement d'une image plate (`IMG@dt.JPG` : un JPEG développé dans
+        // darktable) est un rendu, comme celui d'un RAW : il va à son logiciel
+        // ([`Renderers::split`]). Rangé d'après son extension, il partait comme sa photo,
+        // sans son développement (retour du 29/12/2026).
+        let (raws, flats): (Vec<PathBuf>, Vec<PathBuf>) = images.into_iter().partition(|p| {
+            kind_of(p) == Some(MediaKind::Raw) || crate::developments::get(p).is_some()
+        });
         let raw_stems: HashSet<PathBuf> = raws.iter().map(|p| p.with_extension("")).collect();
         let paired = flats
             .iter()
@@ -3586,6 +3591,64 @@ mod tests {
             cli: crate::develop::Cli::native(script),
             work_dir: dir.join(format!("work-{}", engine.id())),
         }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_development_of_a_jpeg_is_exported_by_its_software() {
+        // Retour du 29/12/2026 : un JPEG développé dans darktable (noir et blanc) était
+        // exporté tel qu'à l'origine, en couleur. Son développement est un rendu.
+        let dir = tempfile::tempdir().unwrap();
+        let tiff = dir.path().join("rendu.tif");
+        image::ImageBuffer::<image::Rgb<u16>, _>::from_pixel(
+            400,
+            300,
+            image::Rgb([30000, 30000, 30000]),
+        )
+        .save(&tiff)
+        .unwrap();
+        let photo = dir.path().join("couleur.jpg");
+        image::RgbImage::from_pixel(40, 30, image::Rgb([200, 60, 20]))
+            .save(&photo)
+            .unwrap();
+        let engine = Engine::RawTherapee;
+        let sidecar = crate::pp3::path(&photo, engine.profile_extension().unwrap());
+        std::fs::write(&sidecar, "[Exposure]\nCompensation=1\n").unwrap();
+        let development = crate::developments::Development {
+            engine,
+            copy: crate::developments::Copy::Main,
+            photo: photo.clone(),
+            sidecar,
+        };
+        crate::developments::set_for(&photo, std::slice::from_ref(&development));
+        // Le développement est un rendu, la photo une image déjà développée.
+        let batch = Batch::new(&[development.path(), photo.clone()], false);
+        assert_eq!(batch.raws, [development.path()]);
+        assert_eq!(batch.flats, std::slice::from_ref(&photo));
+        assert!(batch.paired.is_empty());
+        let batch = Batch::new(&[development.path()], false);
+        assert_eq!(batch.kind(false), Kind::Raw);
+        let tool = fake_profile_tool(dir.path(), engine, &tiff);
+        let renderers = Renderers::new(Renderer::Local(Local::LibRaw)).profile_tool(Some(&tool));
+        let profile = Profiles::default().get("web").unwrap().clone();
+        let folder = dir.path().join("out").display().to_string();
+        let report = run(
+            &batch,
+            renderers,
+            &Request::new(&profile, &folder),
+            "-camera",
+            &AtomicBool::new(false),
+            |_, _, _| {},
+        )
+        .unwrap();
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert_eq!(report.written.len(), 1);
+        assert_eq!(report.passthrough, 0);
+        let img = image::open(&report.written[0]).unwrap().to_rgb8();
+        assert_eq!(img.dimensions(), (400, 300), "le rendu du logiciel");
+        let p = img.get_pixel(200, 150);
+        assert!(p[0].abs_diff(p[1]) < 4 && p[1].abs_diff(p[2]) < 4, "{p:?}");
+        crate::developments::set_for(&photo, &[]);
     }
 
     #[test]
