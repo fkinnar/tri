@@ -137,6 +137,11 @@ let report = sync.apply(&plan, &settings.sync, &stop, &|done, total| {});
 clashes, unmatched photos. `Report`: photos written on each side, errors, backup
 folder, stop requested. `apply` remembers the base at the end, and logs the outcome.
 
+`Sync::open_until(…, &stop)` is the same read, given up as soon as `stop` turns true
+(`Interrupted` error, through `Folder::open_until`): the dialog uses it, so that a
+cancelled comparison does not read both folders to the end (2026-12-29: on a NAS it went
+on for long seconds, enough to delay the closing of the application).
+
 ## On the command line
 
 ```

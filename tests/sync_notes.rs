@@ -550,3 +550,27 @@ fn the_developments_of_other_programs_follow_the_same_way() {
     let (again, _) = c.sync_what(Mode::Here, DEVELOPMENTS);
     assert!(again.developments.is_empty(), "{:?}", again.developments);
 }
+
+#[test]
+fn a_cancelled_comparison_stops_reading() {
+    // Retour du 29/12/2026 : annulée, la comparaison lisait quand même les deux dossiers
+    // jusqu'au bout (de longues secondes sur un NAS, encore à la fermeture).
+    let c = copies(&["A.RAF", "B.RAF"]);
+    let open = |stop: bool| {
+        Sync::open_until(
+            &c.here,
+            &c.there,
+            1,
+            Convention::Darktable,
+            Some(&c.data),
+            &AtomicBool::new(stop),
+        )
+    };
+    let Err(error) = open(true) else {
+        panic!("a stopped read gives no comparison");
+    };
+    assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
+    // Sans arrêt : la même comparaison que `Sync::open`.
+    let plan = open(false).unwrap().plan(Mode::Merge, What::default());
+    assert_eq!(plan.matched, 2);
+}

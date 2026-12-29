@@ -41,6 +41,31 @@ impl Folder {
         Ok(Folder { dir, files, notes })
     }
 
+    /// Comme [`Folder::open`], abandonné dès que `stop` passe à vrai (erreur
+    /// `Interrupted`) : sur un NAS, lire les notes de tout un dossier prend du temps, et
+    /// une lecture dont personne n'attend plus le résultat gêne les suivantes.
+    pub fn open_until(
+        dir: &Path,
+        depth: usize,
+        convention: Convention,
+        stop: &std::sync::atomic::AtomicBool,
+    ) -> io::Result<Folder> {
+        use std::sync::atomic::Ordering;
+        let stopped = || io::Error::from(io::ErrorKind::Interrupted);
+        let dir = std::path::absolute(dir)?;
+        let files = media::scan(&dir, depth)?;
+        if stop.load(Ordering::Relaxed) {
+            return Err(stopped());
+        }
+        settle(&dir, &files);
+        let done = std::sync::atomic::AtomicUsize::new(0);
+        let notes = NoteBook::load_until(&files, convention, &done, stop);
+        if stop.load(Ordering::Relaxed) {
+            return Err(stopped());
+        }
+        Ok(Folder { dir, files, notes })
+    }
+
     /// Un dossier hors ligne (#640, [`crate::offline`]) : ses photos sur `depth` niveaux et
     /// leurs notes tirées de l'index `db`, sans toucher au disque. Leurs tailles et dates
     /// connues servent aux clés du cache (vignettes et aperçus déjà calculés).

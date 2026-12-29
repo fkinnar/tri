@@ -367,8 +367,30 @@ impl Sync {
         convention: Convention,
         data: Option<&Path>,
     ) -> io::Result<Sync> {
-        let here = Folder::open(here, depth, convention)?;
-        let there = Folder::open(there, depth, convention)?;
+        Sync::open_until(
+            here,
+            there,
+            depth,
+            convention,
+            data,
+            &AtomicBool::new(false),
+        )
+    }
+
+    /// Comme [`Sync::open`], abandonné dès que `stop` passe à vrai (erreur `Interrupted`) :
+    /// une comparaison annulée ne continue pas à lire les deux dossiers (retour du
+    /// 29/12/2026 : sur un NAS, elle durait encore à la fermeture de l'application).
+    pub fn open_until(
+        here: &Path,
+        there: &Path,
+        depth: usize,
+        convention: Convention,
+        data: Option<&Path>,
+        stop: &AtomicBool,
+    ) -> io::Result<Sync> {
+        let stopped = || io::Error::from(io::ErrorKind::Interrupted);
+        let here = Folder::open_until(here, depth, convention, stop)?;
+        let there = Folder::open_until(there, depth, convention, stop)?;
         if here.dir == there.dir {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -406,6 +428,10 @@ impl Sync {
         };
         let (mut pairs, mut only_here, mut different) = (Vec::new(), Vec::new(), Vec::new());
         for (name, path) in photos(&here) {
+            // Une taille lue par photo, de chaque côté.
+            if stop.load(Ordering::Relaxed) {
+                return Err(stopped());
+            }
             match there_by_name.remove(&name) {
                 None => only_here.push(name),
                 Some(other) if same(&path, &other) => {
