@@ -120,6 +120,9 @@ pub struct DevChange {
     pub to_here: bool,
     /// Un fichier de ce nom existe déjà à l'arrivée : remplacé (ses notes gardées).
     pub replaces: bool,
+    /// Le développement remplacé semble plus récent que celui qu'on copie
+    /// ([`more_recent`]) : un indice d'erreur de sens, signalé, jamais un refus.
+    pub older: bool,
 }
 
 /// État d'un sidecar de développement entre les deux copies.
@@ -144,6 +147,9 @@ struct DevFile {
     state: DevState,
     /// Un fichier de ce nom existe des deux côtés.
     both_exist: bool,
+    /// Différents : celui d'ici est le plus récent (`Some(true)`), celui d'en face
+    /// (`Some(false)`), ou on ne sait pas.
+    newer_here: Option<bool>,
 }
 
 /// Une photo dont les notes changent : `notes` écrites ici, en face, ou des deux côtés
@@ -194,6 +200,10 @@ pub struct Plan {
     pub dev_clashes: Vec<String>,
     /// Développements absents du dossier qui fait foi : laissés (rien n'est supprimé).
     pub dev_left: Vec<String>,
+    /// Développements identiques des deux côtés, aux notes près : rien à faire. Dit aussi
+    /// que la comparaison a eu lieu (retour du 29/12/2026 : sans rien à copier, le bilan
+    /// ne disait rien des développements).
+    pub dev_same: usize,
 }
 
 impl Plan {
@@ -220,6 +230,15 @@ impl Plan {
     /// Vrai s'il n'y a rien à écrire.
     pub fn is_empty(&self) -> bool {
         self.changes.is_empty() && self.developments.is_empty()
+    }
+
+    /// Noms des développements à copier par-dessus un plus récent ([`DevChange::older`]).
+    pub fn dev_older(&self) -> Vec<&str> {
+        self.developments
+            .iter()
+            .filter(|d| d.older)
+            .map(|d| d.name.as_str())
+            .collect()
     }
 }
 
@@ -478,12 +497,17 @@ impl Sync {
                 _ => DevState::Different,
             };
             let both_exist = on == (true, true) || (a.exists() && b.exists());
+            let newer_here = match state {
+                DevState::Different => more_recent(&a, &b),
+                _ => None,
+            };
             files.push(DevFile {
                 name,
                 photo,
                 main,
                 state,
                 both_exist,
+                newer_here,
             });
         };
         for (name, (photo, main)) in here {
@@ -529,9 +553,11 @@ impl Sync {
                     name: file.name.clone(),
                     to_here,
                     replaces: file.both_exist,
+                    // Le plus récent est du côté où l'on écrit.
+                    older: file.newer_here == Some(to_here),
                 };
                 match (file.state, mode) {
-                    (DevState::Same, _) => {}
+                    (DevState::Same, _) => plan.dev_same += 1,
                     (DevState::OnlyHere, Mode::Merge | Mode::Here) => {
                         plan.developments.push(copy(false))
                     }
@@ -810,6 +836,35 @@ fn same_but_notes(a: &Path, b: &Path, scratch: &Scratch) -> bool {
     crate::cache::forget_stamps([copy.as_path()]);
     let _ = std::fs::remove_file(&copy);
     same
+}
+
+/// Écart de dates de fichier en dessous duquel on ne dit pas lequel est le plus récent :
+/// la précision de certains systèmes de fichiers (2 s en FAT / exFAT).
+const SAME_TIME: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Date du dernier changement que darktable écrit dans son sidecar
+/// (`darktable:change_timestamp`, en microsecondes) : celle du développement, qu'une
+/// note réécrite par `tri` ne change pas.
+fn darktable_change(sidecar: &Path) -> Option<u64> {
+    let text = std::fs::read_to_string(sidecar).ok()?;
+    let rest = text.split_once("darktable:change_timestamp=\"")?.1;
+    rest.split_once('"')?.0.parse().ok()
+}
+
+/// Lequel des sidecars `a` et `b` est le plus récent : `Some(true)` pour `a`. D'après la
+/// date que darktable y écrit s'ils l'ont tous les deux, sinon d'après la date des
+/// fichiers ; `None` si on ne peut pas le dire. **Un indice seulement** (29/12/2026) : une
+/// note synchronisée réécrit le fichier d'en face et le rajeunit.
+fn more_recent(a: &Path, b: &Path) -> Option<bool> {
+    if let (Some(x), Some(y)) = (darktable_change(a), darktable_change(b)) {
+        return (x != y).then_some(x > y);
+    }
+    let time = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let (x, y) = (time(a)?, time(b)?);
+    match x.duration_since(y) {
+        Ok(d) => (d > SAME_TIME).then_some(true),
+        Err(e) => (e.duration() > SAME_TIME).then_some(false),
+    }
 }
 
 /// Copie le sidecar de développement `source` en `target`, puis y remet les notes `kept`

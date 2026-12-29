@@ -420,6 +420,77 @@ fn different_developments_wait_for_a_reference_and_nothing_is_deleted() {
 }
 
 #[test]
+fn a_development_and_its_ratings_changed_together_are_both_seen() {
+    // Retour du 29/12/2026 : notes et développements changés du même côté, le bilan ne
+    // parlait que des notes. Ici : A change de note et de développement, B de note seule.
+    let c = copies(&["A.RAF", "B.RAF"]);
+    for dir in [&c.here, &c.there] {
+        fs::write(dir.join("A.RAF.xmp"), darktable(2, "aa")).unwrap();
+        fs::write(dir.join("B.RAF.xmp"), darktable(2, "bb")).unwrap();
+    }
+    fs::write(c.here.join("A.RAF.xmp"), darktable(3, "crop")).unwrap();
+    fs::write(c.here.join("B.RAF.xmp"), darktable(3, "bb")).unwrap();
+    let both = What {
+        notes: true,
+        developments: true,
+    };
+    let mut sync = c.open();
+    sync.scan_developments(&AtomicBool::new(false));
+    let plan = sync.plan(Mode::Here, both);
+    assert_eq!((plan.here(), plan.there()), (0, 2));
+    assert_eq!((plan.dev_here(), plan.dev_there()), (0, 1));
+    assert_eq!(plan.dev_same, 1, "B : même développement, aux notes près");
+    let (_, report) = c.sync_what(Mode::Here, both);
+    assert_eq!((report.there, report.dev_there), (2, 1));
+    let there = fs::read_to_string(c.there.join("A.RAF.xmp")).unwrap();
+    assert!(there.contains("crop"), "{there}");
+    assert_eq!(
+        xmp::read_sidecar(&c.there.join("A.RAF.xmp")).unwrap().stars,
+        3
+    );
+    // Plus rien à faire ensuite : les deux développements sont identiques.
+    let mut sync = c.open();
+    sync.scan_developments(&AtomicBool::new(false));
+    let plan = sync.plan(Mode::Here, both);
+    assert!(plan.is_empty());
+    assert_eq!(plan.dev_same, 2);
+}
+
+#[test]
+fn copying_over_a_more_recent_development_is_flagged_not_refused() {
+    // Garde-fou du 29/12/2026 : « ce dossier fait foi » alors que le développement d'en
+    // face est le plus récent. La date n'est qu'un indice : signalé, copié quand même.
+    let c = copies(&["A.RAF", "B.RAF"]);
+    // A : la date que darktable écrit dans son sidecar, plus récente en face.
+    let dated = |params: &str, stamp: u64| {
+        darktable(0, params).replace(
+            "darktable:xmp_version",
+            &format!("darktable:change_timestamp=\"{stamp}\"\n   darktable:xmp_version"),
+        )
+    };
+    fs::write(c.here.join("A.RAF.xmp"), dated("old", 100)).unwrap();
+    fs::write(c.there.join("A.RAF.xmp"), dated("new", 200)).unwrap();
+    // B : sans cette date, celle des fichiers ; plus récent en face d'une heure.
+    fs::write(c.here.join("B.RAF.xmp"), darktable(0, "old")).unwrap();
+    fs::write(c.there.join("B.RAF.xmp"), darktable(0, "new")).unwrap();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+    fs::File::options()
+        .write(true)
+        .open(c.there.join("B.RAF.xmp"))
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
+    let mut sync = c.open();
+    sync.scan_developments(&AtomicBool::new(false));
+    let plan = sync.plan(Mode::Here, DEVELOPMENTS);
+    assert_eq!(plan.dev_there(), 2, "copiés quand même");
+    assert_eq!(plan.dev_older(), ["A.RAF.xmp", "B.RAF.xmp"]);
+    // Dans le bon sens, rien à signaler ; en fusion, rien n'est copié.
+    assert!(sync.plan(Mode::There, DEVELOPMENTS).dev_older().is_empty());
+    assert!(sync.plan(Mode::Merge, DEVELOPMENTS).dev_older().is_empty());
+}
+
+#[test]
 fn the_ratings_of_a_clone_follow_like_those_of_a_photo() {
     let c = copies(&["A.RAF"]);
     for dir in [&c.here, &c.there] {

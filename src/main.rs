@@ -1768,6 +1768,9 @@ fn sync_notes(settings: &EngineSettings, dir: &Path, other: &Path, args: &Args) 
             false => "cli-sync-dev-there",
         };
         println!("{}\t{}", t!(side), d.name);
+        if d.older {
+            println!("{}\t{}", t!("cli-sync-dev-older"), d.name);
+        }
     }
     for name in &plan.dev_clashes {
         println!("{}\t{name}", t!("cli-sync-dev-clash"));
@@ -1800,7 +1803,8 @@ fn sync_notes(settings: &EngineSettings, dir: &Path, other: &Path, args: &Args) 
                 here = plan.dev_here(),
                 there = plan.dev_there(),
                 clashes = plan.dev_clashes.len(),
-                left = plan.dev_left.len()
+                left = plan.dev_left.len(),
+                same = plan.dev_same
             )
         );
     }
