@@ -977,7 +977,8 @@ system one ("cold" measurements, experiments).
   `similarity.md`): similar neighbouring images (bursts, series) form stacks, collapsed
   by default: one thumbnail, the **cover** (the picked one, otherwise the best rated,
   otherwise the sharpest, otherwise the first), with the number of images in an accent
-  dot and sheets behind; expanded, a continuous accent line above its images. `s`
+  dot (the thumbnails it would show expanded: a photo whose developments are folded
+  counts for one, `Stacks::collapsed_count`) and sheets behind; expanded, a continuous accent line above its images. `s`
   expands / collapses the image's stack, `Shift+S` all of them. The grid is only a
   **view**: the full list remains the engine's (per-image computations, sharpness);
   navigation and auto-advance skip hidden images. **Grouping window** (`Ctrl+G`, like

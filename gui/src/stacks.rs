@@ -201,10 +201,23 @@ impl Stacks {
         self.covers.get(*self.of.get(index)?).copied()
     }
 
-    /// Nombre d'images du groupe, si l'image `index` est la vignette d'une pile repliée.
+    /// Nombre de vignettes que la pile montrerait dépliée, si l'image `index` est la
+    /// vignette d'une pile repliée : une photo dont les développements sont repliés n'en
+    /// compte qu'une (retour du 29/12/2026 : une pile de 6 photos développées annonçait 12).
     pub fn collapsed_count(&self, index: usize) -> Option<usize> {
         let g = *self.of.get(index)?;
-        (self.collapsed[g] && self.covers[g] == index).then(|| self.ranges[g].len())
+        (self.collapsed[g] && self.covers[g] == index).then(|| {
+            let r = &self.ranges[g];
+            if self.photos.is_empty() {
+                return r.len();
+            }
+            (self.photo_of[r.start]..=self.photo_of[r.end - 1])
+                .map(|p| match self.photo_folded[p] {
+                    true => 1,
+                    false => self.photos[p].len(),
+                })
+                .sum()
+        })
     }
 
     /// Rang de l'image `index` dans la vue, `None` si elle est cachée dans une pile.
@@ -391,6 +404,29 @@ mod tests {
         assert_eq!(s.development_number(3), Some((2, 2)));
         assert_eq!(s.development_number(4), None);
         assert_eq!(s.photo_number(9), None);
+    }
+
+    #[test]
+    fn a_collapsed_stack_counts_the_thumbnails_it_would_show() {
+        // Retour du 29/12/2026 : 6 photos développées, pile annoncée à 12. Liste : 0 A,
+        // 1 A@dt | 2 B, 3 B@dt, 4 C ; la pile 2..5 repliée.
+        let same = |i: usize, j: usize| matches!((i, j), (0, 1) | (2, 3));
+        let build = |unfolded: bool| {
+            Stacks::build(5, vec![0..2, 2..5], true, |r| r.start, |_| false).with_developments(
+                same,
+                |r| r.start,
+                move |_| unfolded,
+            )
+        };
+        let s = build(false);
+        assert_eq!(s.collapsed_count(2), Some(2), "B et C, pas B, B@dt et C");
+        assert_eq!(
+            s.collapsed_count(0),
+            Some(1),
+            "une photo et son développement"
+        );
+        // Développements dépliés : chacun a sa vignette, et compte.
+        assert_eq!(build(true).collapsed_count(2), Some(3));
     }
 
     #[test]
