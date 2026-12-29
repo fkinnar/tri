@@ -303,7 +303,8 @@ loupe = "none"
 "core.filter.sort_by.proximity" = []
 
 # --- Stacks (s) ---
-# s: stacks on / off (grid and full screen); Shift+S: expand / collapse all of them;
+# s: stacks on / off (grid and full screen); Shift+S: expand all of them, one level
+# at a time (the bursts, then the developments, then everything collapses);
 # Cmd+S: the grouping window; Cmd+Shift+S: enter a stack by its cover or its first
 # photo. "( (" opens a level of the current stack (the burst, then the developments),
 # ") )" closes it. Characters: direct on AZERTY, Shift+9 / Shift+0 on QWERTY. Never "["
