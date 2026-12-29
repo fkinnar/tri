@@ -46141,7 +46141,7 @@ mod tests {
         let merge = plan(h.state()).unwrap();
         assert_eq!((merge.matched, merge.here(), merge.there()), (3, 0, 1));
         assert_eq!(merge.clashes.len(), 1, "b rated on both sides");
-        assert!(h.query_by_label_contains("1 photo en désaccord").is_some());
+        assert!(h.query_by_label_contains("1 note en désaccord").is_some());
         // Ce dossier fait foi : le bilan suit sans relire, b comprise.
         h.state_mut()
             .sync_dialog
@@ -46299,7 +46299,7 @@ mod tests {
         assert!(h.state().selection.contains(&photos.join("a.jpg")));
         assert!(!h.state().selection.contains(&photos.join("b.jpg")));
         let notice = h.state().notice.clone().unwrap().0;
-        assert!(notice.contains("1 photo en désaccord"), "{notice}");
+        assert!(notice.contains("1 note en désaccord"), "{notice}");
     }
 
     #[test]

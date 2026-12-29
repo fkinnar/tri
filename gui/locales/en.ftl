@@ -2703,28 +2703,28 @@ sync-notes-matched = { $n ->
 }
 sync-notes-nothing = Nothing to synchronise
 sync-notes-write-here = { $n ->
-    [one] 1 photo to write in this folder
-   *[other] { $n } photos to write in this folder
+    [one] 1 rating to write in this folder
+   *[other] { $n } ratings to write in this folder
 }
 sync-notes-write-there = { $n ->
-    [one] 1 photo to write in the other folder
-   *[other] { $n } photos to write in the other folder
+    [one] 1 rating to write in the other folder
+   *[other] { $n } ratings to write in the other folder
 }
 sync-notes-clashes = { $n ->
-    [one] 1 photo clashing, left as it is
-   *[other] { $n } photos clashing, left as they are
+    [one] 1 clashing rating, left as it is
+   *[other] { $n } clashing ratings, left as they are
 }
-sync-notes-clashes-tip = Rated differently on both sides. They will be selected in the grid; to settle them, choose the folder that is the reference.
+sync-notes-clashes-tip = Ratings that differ on both sides. Their images will be selected in the grid; to settle them, choose the folder that is the reference.
 sync-notes-unmatched = { $n ->
     [one] 1 photo unmatched
    *[other] { $n } photos unmatched
 }
 sync-notes-unmatched-tip = Only here: { $here }. Only there: { $there }. Same name but another file: { $different }.
 sync-notes-writing = Writing: { $done } / { $total }
-sync-notes-done = Ratings synchronised: { $here } here, { $there } there.
+sync-notes-done = Ratings written: { $here } here, { $there } there.
 sync-notes-done-clashes = { $n ->
-    [one] 1 photo clashing, selected.
-   *[other] { $n } photos clashing, selected.
+    [one] 1 clashing rating, selected in the grid.
+   *[other] { $n } clashing ratings, selected in the grid.
 }
 sync-notes-done-errors = { $n ->
     [one] 1 error

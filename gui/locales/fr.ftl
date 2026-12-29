@@ -2709,28 +2709,28 @@ sync-notes-matched = { $n ->
 }
 sync-notes-nothing = Rien à synchroniser
 sync-notes-write-here = { $n ->
-    [one] 1 photo à écrire dans ce dossier
-   *[other] { $n } photos à écrire dans ce dossier
+    [one] 1 note à écrire dans ce dossier
+   *[other] { $n } notes à écrire dans ce dossier
 }
 sync-notes-write-there = { $n ->
-    [one] 1 photo à écrire dans l'autre dossier
-   *[other] { $n } photos à écrire dans l'autre dossier
+    [one] 1 note à écrire dans l'autre dossier
+   *[other] { $n } notes à écrire dans l'autre dossier
 }
 sync-notes-clashes = { $n ->
-    [one] 1 photo en désaccord, laissée telle quelle
-   *[other] { $n } photos en désaccord, laissées telles quelles
+    [one] 1 note en désaccord, laissée telle quelle
+   *[other] { $n } notes en désaccord, laissées telles quelles
 }
-sync-notes-clashes-tip = Notées différemment des deux côtés. Elles seront sélectionnées dans la grille ; pour trancher, choisir le dossier qui fait foi.
+sync-notes-clashes-tip = Notes différentes des deux côtés. Leurs images seront sélectionnées dans la grille ; pour trancher, choisir le dossier qui fait foi.
 sync-notes-unmatched = { $n ->
     [one] 1 photo sans correspondance
    *[other] { $n } photos sans correspondance
 }
 sync-notes-unmatched-tip = Seulement ici : { $here }. Seulement en face : { $there }. Même nom mais autre fichier : { $different }.
 sync-notes-writing = Écriture : { $done } / { $total }
-sync-notes-done = Notes synchronisées : { $here } ici, { $there } en face.
+sync-notes-done = Notes écrites : { $here } ici, { $there } en face.
 sync-notes-done-clashes = { $n ->
-    [one] 1 photo en désaccord, sélectionnée.
-   *[other] { $n } photos en désaccord, sélectionnées.
+    [one] 1 note en désaccord, sélectionnée dans la grille.
+   *[other] { $n } notes en désaccord, sélectionnées dans la grille.
 }
 sync-notes-done-errors = { $n ->
     [one] 1 erreur
