@@ -632,13 +632,23 @@ impl ExportDialog {
         }
         let b = &self.batch;
         let mut parts = Vec::new();
-        if !b.raws.is_empty() {
-            let n = b.raws.len();
+        // Le développement d'une image plate (un JPEG développé dans darktable) est rendu
+        // par son logiciel avec les RAW, mais n'en est pas un.
+        let flat_developments = b
+            .raws
+            .iter()
+            .filter(|p| tri::media::kind_of(p) != Some(tri::media::MediaKind::Raw))
+            .count();
+        let n = b.raws.len() - flat_developments;
+        if n > 0 {
             parts.push(match self.render {
                 Render::Embedded => t!("export-contents-embedded", n = n),
                 Render::LibRaw => t!("export-contents-libraw", n = n),
                 Render::Developed(e) => t!("export-contents-developed", n = n, engine = e.name()),
             });
+        }
+        if flat_developments > 0 {
+            parts.push(t!("export-contents-developments", n = flat_developments));
         }
         let alone = b.flats.len() - b.paired.len();
         if alone > 0 {
@@ -1163,6 +1173,40 @@ mod tests {
         };
         assert!(!dialog(Render::Developed(Engine::Darktable), &raw).lists_as_is());
         assert!(dialog(Render::Embedded, &raw).lists_as_is());
+    }
+
+    #[test]
+    fn the_development_of_a_jpeg_is_a_render_not_a_copy() {
+        // Retour du 29/12/2026 : un JPEG développé dans darktable partait tel quel, en
+        // couleur. Son développement est un rendu : annoncé comme tel, sans « JPEG tel
+        // quel ».
+        crate::i18n::ensure();
+        let photo = PathBuf::from("jpeg-developed/DSCF7.JPG");
+        let development = tri::developments::Development {
+            engine: Engine::Darktable,
+            copy: tri::developments::Copy::Main,
+            photo: photo.clone(),
+            sidecar: PathBuf::from("jpeg-developed/DSCF7.JPG.xmp"),
+        };
+        tri::developments::set_for(&photo, std::slice::from_ref(&development));
+        let render = Render::Developed(Engine::Darktable);
+        let images = [development.path()];
+        assert!(!exports_flat(render, &images));
+        let settings = tri::export::ExportSettings::default();
+        let dialog = ExportDialog::new(&images, &settings, None, true, render, Pos2::ZERO);
+        assert!(!dialog.lists_as_is());
+        assert_eq!(dialog.contents(), t!("export-contents-developments", n = 1));
+        // La photo elle-même reste une image déjà développée.
+        let dialog = ExportDialog::new(
+            std::slice::from_ref(&photo),
+            &settings,
+            None,
+            true,
+            render,
+            Pos2::ZERO,
+        );
+        assert!(dialog.lists_as_is());
+        tri::developments::set_for(&photo, &[]);
     }
 
     #[test]

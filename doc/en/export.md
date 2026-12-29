@@ -247,6 +247,12 @@ missing is exported as its photo. The file takes the name **its software** gives
 exports (`export_name`): `IMG_01` for darktable clone no. 1, `IMG_VC01` for the photo's
 first RapidRAW virtual copy; a main development, the photo's name.
 
+This also holds for the **development of a flat image** (a JPEG turned black and white in
+darktable, `IMG@dt.JPG`): `Batch::new` puts it with the renders, not with the already
+developed images (2026-12-29: sorted by its extension, it left as its photo, in colour).
+The dialog names it apart ("1 development") and offers the presets of renders: "JPEG as
+is" would only copy the original photo.
+
 The **camera JPEG** (`Local::Embedded`) is the RAW's embedded preview, at its own size
 (71 % of the sensor on an X-T4), straightened.
 

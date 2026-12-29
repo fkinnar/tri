@@ -1108,6 +1108,10 @@ export-contents-embedded = { $n ->
     [one] le rendu boîtier de 1 RAW
    *[other] le rendu boîtier de { $n } RAW
 }
+export-contents-developments = { $n ->
+    [one] 1 développement
+   *[other] { $n } développements
+}
 export-contents-flat = { $n ->
     [one] 1 image déjà développée
    *[other] { $n } images déjà développées
