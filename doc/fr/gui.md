@@ -966,7 +966,9 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   grille si le zoom y a été lancé, sinon le plein écran ajusté (`zoom_from_grid`,
   `TriApp::unzoom`). En **comparaison** aussi depuis le 06/11/2026 :
   l'image sous le pointeur (`loupe_index`), dessinée par-dessus les autres.
-- **Bouton « tout déplier »** à côté du curseur de similarité (`Maj+S`).
+- **Bouton « déplier »** à côté du curseur de similarité (`Maj+S`) ; son libellé dit le
+  prochain pas (29/12/2026) : « Déplier les piles », « Déplier les développements »,
+  « Tout replier ».
 - **Piles de développements** (30/10/2026, `Stacks::with_developments`, moteur
   `tri::developments`, voir `developments.md`) : une photo et ses développements
   (darktable et ses clones, RapidRAW et ses copies virtuelles) forment une pile, **sous**

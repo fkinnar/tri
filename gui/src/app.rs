@@ -7398,10 +7398,11 @@ impl TriApp {
                     self.remember_group_strictness();
                 }
                 ui.horizontal_wrapped(|ui| {
-                    let all = if self.all_stacks_step().is_some() {
-                        t!("panel-grid-unfold-all")
-                    } else {
-                        t!("panel-grid-fold-all")
+                    // Le libellé dit le prochain pas (retour du 29/12/2026).
+                    let all = match self.all_stacks_step() {
+                        Some(false) => t!("panel-grid-unfold-stacks"),
+                        Some(true) => t!("panel-grid-unfold-developments"),
+                        None => t!("panel-grid-fold-all"),
                     };
                     for (text, action) in [
                         (all, Action::StacksAll),
@@ -53378,12 +53379,20 @@ mod tests {
         };
         assert_eq!(shown(&mut h), 1, "une pile repliée");
         assert_eq!(h.state().all_stacks_step(), Some(false));
+        // Le bouton du panneau de droite dit le prochain pas.
+        h.state_mut().metadata_panel = true;
+        h.set_size(vec2(1400.0, 1200.0));
+        h.run_steps(4);
+        let label = |h: &Harness<'static, TriApp>, key: &str| h.query_by_label(&t!(key)).is_some();
+        assert!(label(&h, "panel-grid-unfold-stacks"));
         act(&mut h, Action::StacksAll);
         assert_eq!(shown(&mut h), 3, "les photos, développements repliés");
         assert_eq!(h.state().all_stacks_step(), Some(true));
+        assert!(label(&h, "panel-grid-unfold-developments"));
         act(&mut h, Action::StacksAll);
         assert_eq!(shown(&mut h), 6, "puis les développements");
         assert_eq!(h.state().all_stacks_step(), None);
+        assert!(label(&h, "panel-grid-fold-all"));
         act(&mut h, Action::StacksAll);
         assert_eq!(shown(&mut h), 1, "puis tout se replie");
         // Sans les piles de rafale : les développements seuls, dépliés puis repliés.

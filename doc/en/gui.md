@@ -922,7 +922,8 @@ system one ("cold" measurements, experiments).
   under the pointer (`loupe_index`), drawn over the others.
 - **Back to the grid with the mouse** (issue #193): in full screen, a grid icon at the
   far right of the bottom bar (like Esc).
-- **"Expand all" button** next to the similarity slider (`Shift+S`).
+- **"Unfold" button** next to the similarity slider (`Shift+S`); its label names the
+  next step (2026-12-29): "Unfold the stacks", "Unfold the developments", "Fold all".
 - **Development stacks** (2026-10-30, `Stacks::with_developments`, engine
   `tri::developments`, see `developments.md`): a photo and its developments (darktable
   and its clones, RapidRAW and its virtual copies) form a stack, **below** the burst

@@ -1296,7 +1296,11 @@ impl Action {
         use Action::*;
         match self {
             StackMode => &["panel-grid-stacks-on", "panel-grid-stacks"],
-            StacksAll => &["panel-grid-unfold-all", "panel-grid-fold-all"],
+            StacksAll => &[
+                "panel-grid-unfold-stacks",
+                "panel-grid-unfold-developments",
+                "panel-grid-fold-all",
+            ],
             GroupingWindow => &["panel-grid-grouping", "panel-grid-similarity"],
             GridRenderNext | Render(_) => &["panel-grid-render"],
             ShownVersionNext | ShownVersion(_) => &["panel-version-shown"],
