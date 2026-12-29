@@ -133,6 +133,12 @@ désaccords, photos sans correspondance. `Report` : photos écrites de chaque c�
 erreurs, dossier de la copie de secours, arrêt demandé. `apply` retient la base à la
 fin, et consigne le bilan au journal.
 
+`Sync::open_until(…, &stop)` est la même lecture, abandonnée dès que `stop` passe à vrai
+(erreur `Interrupted`, par `Folder::open_until`) : la boîte s'en sert, pour qu'une
+comparaison annulée ne lise pas les deux dossiers jusqu'au bout (29/12/2026 : sur un
+NAS, elle durait encore de longues secondes, jusqu'à retarder la fermeture de
+l'application).
+
 ## En ligne de commande
 
 ```

@@ -159,12 +159,15 @@ impl SyncDialog {
         let c = self.context.clone();
         let developments = self.what.developments;
         self.state = State::Comparing(Job::start(ctx, "tri-sync-read", move |stop| {
-            let mut sync = Sync::open(
+            // Interruptible : une comparaison annulée ne lit pas les deux dossiers jusqu'au
+            // bout (sur un NAS, elle durait encore à la fermeture de l'application).
+            let mut sync = Sync::open_until(
                 &c.here,
                 &there,
                 c.depth,
                 c.settings.xmp.sidecar,
                 c.data.as_deref(),
+                stop,
             )
             .map_err(|e| e.to_string())?;
             sync.configure(&c.settings, &c.installed);
