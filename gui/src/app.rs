@@ -46238,6 +46238,16 @@ mod tests {
             .unwrap()
             .set_what(&ctx, tri::sync_notes::What::default());
         assert!(plan(h.state()).unwrap().is_empty());
+        // Cochée pendant la lecture des dossiers (retour du 29/12/2026 : les développements
+        // n'étaient alors jamais comparés) : comparés quand même.
+        {
+            let dialog = h.state_mut().sync_dialog.as_mut().unwrap();
+            dialog.compare(&ctx);
+            assert!(dialog.plan().is_none(), "lecture en cours");
+            dialog.set_what(&ctx, both);
+        }
+        run_until(&mut h, |app| plan(app).is_some());
+        assert_eq!(plan(h.state()).unwrap().dev_there(), 2);
         h.state_mut()
             .sync_dialog
             .as_mut()

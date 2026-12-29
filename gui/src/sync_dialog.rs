@@ -43,6 +43,8 @@ pub struct Context {
 struct Job<T> {
     stop: Arc<AtomicBool>,
     handle: Option<JoinHandle<T>>,
+    /// Pour enchaîner un autre travail à la fin de celui-ci.
+    ctx: egui::Context,
 }
 
 impl<T: Send + 'static> Job<T> {
@@ -52,7 +54,7 @@ impl<T: Send + 'static> Job<T> {
         work: impl FnOnce(&AtomicBool) -> T + Send + 'static,
     ) -> Job<T> {
         let stop = Arc::new(AtomicBool::new(false));
-        let (s, ctx) = (stop.clone(), ctx.clone());
+        let (s, ctx, kept) = (stop.clone(), ctx.clone(), ctx.clone());
         let handle = std::thread::Builder::new()
             .name(name.into())
             .spawn(move || {
@@ -61,7 +63,11 @@ impl<T: Send + 'static> Job<T> {
                 result
             })
             .ok();
-        Job { stop, handle }
+        Job {
+            stop,
+            handle,
+            ctx: kept,
+        }
     }
 
     /// Fini : son résultat (`None` aussi si le fil n'a pas pu partir ou a planté).
@@ -248,7 +254,18 @@ impl SyncDialog {
         match &mut self.state {
             State::Comparing(job) => {
                 let result = job.finished()?;
+                let ctx = job.ctx.clone();
                 match result {
+                    // Développements cochés pendant la lecture (29/12/2026 : ils n'étaient
+                    // alors jamais comparés, et le bilan ne parlait que des notes) : la
+                    // comparaison manquante d'abord.
+                    Some(Ok(mut sync)) if self.what.developments && !sync.has_developments() => {
+                        self.state =
+                            State::Comparing(Job::start(&ctx, "tri-sync-read", move |stop| {
+                                sync.scan_developments(stop);
+                                Ok(sync)
+                            }));
+                    }
                     Some(Ok(sync)) => {
                         let plan = sync.plan(self.mode, self.what);
                         self.state = State::Ready(Box::new(sync), plan);
