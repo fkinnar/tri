@@ -1023,7 +1023,8 @@ le 100 % RAW de 4,5 à 7 s. `--cache` utilise un autre dossier de cache que celu
   `similarity.md`) : les images semblables voisines (rafales, séries) forment des piles,
   repliées par défaut : une vignette, la **couverture** (l'acceptée, sinon la mieux notée,
   sinon la plus nette, sinon la première), avec le nombre d'images dans une pastille
-  d'accent et des feuilles derrière ; dépliée, un trait d'accent continu au-dessus de ses
+  d'accent (les vignettes qu'elle montrerait dépliée : une photo aux développements
+  repliés compte pour une, `Stacks::collapsed_count`) et des feuilles derrière ; dépliée, un trait d'accent continu au-dessus de ses
   images. `s` déplie / replie la pile de l'image, `Maj+S` toutes. La grille n'est qu'une
   **vue** : la liste complète reste celle du moteur (calculs de chaque image, netteté) ;
   la navigation et l'avance automatique sautent les images cachées. **Fenêtre de

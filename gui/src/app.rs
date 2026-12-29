@@ -30698,9 +30698,10 @@ impl TriApp {
             }
         }
         // Pile repliée : des feuilles derrière la vignette, et le nombre d'images (pile
-        // dépliée : son fond, plus haut).
+        // dépliée : son fond, plus haut). Une photo seule avec ses développements repliés
+        // n'en montrerait qu'une : la marque des développements suffit.
         let accent = Color32::from(colors.stack_mark);
-        if let Some(count) = self.stacks.collapsed_count(index) {
+        if let Some(count) = self.stacks.collapsed_count(index).filter(|&n| n > 1) {
             for k in 1..=2 {
                 let o = k as f32 * 3.0;
                 painter.rect_stroke(
