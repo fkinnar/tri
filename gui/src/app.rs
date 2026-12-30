@@ -1509,6 +1509,9 @@ pub struct TriApp {
     /// Hauteur du panneau des tâches à la dernière image (tests, #158).
     #[cfg(test)]
     tasks_height: f32,
+    /// Tâches factices ajoutées à la liste (tests de la hauteur du détail).
+    #[cfg(test)]
+    extra_tasks: usize,
     /// Clic sur une tâche du panneau des métadonnées, traité à l'image suivante avec ceux
     /// de la barre d'état (dessinée avant le panneau).
     task_click: Option<StatusClick>,
@@ -3422,6 +3425,8 @@ impl TriApp {
             tasks_open: false,
             #[cfg(test)]
             tasks_height: 0.0,
+            #[cfg(test)]
+            extra_tasks: 0,
             task_click: None,
             developed_sizes: HashMap::new(),
             peaking: gui.sharpness.visible,
@@ -25855,6 +25860,16 @@ impl TriApp {
                 cancel: Some((t!("status-stop-backup"), StatusClick::CancelBackup(i))),
             });
         }
+        #[cfg(test)]
+        for i in 0..self.extra_tasks {
+            tasks.push(Task {
+                text: format!("tâche factice {i}"),
+                fraction: 0.0,
+                tip: None,
+                click: None,
+                cancel: None,
+            });
+        }
         tasks
     }
 
@@ -25944,6 +25959,21 @@ impl TriApp {
                 *clicked = Some(StatusClick::ToggleTasks);
             }
         };
+        // Détail trop long (des dizaines d'exports en file) : il s'arrête à une part de
+        // la fenêtre et défile, au lieu de monter sur l'histogramme (30/12/2026).
+        let row = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
+        let limit = ui.ctx().content_rect().height() * self.gui.tasks_open_max_share;
+        let scrolls = tasks.len() as f32 * row > limit;
+        let scrolled = |ui: &mut Ui, clicked: &mut Option<StatusClick>| {
+            ScrollArea::vertical()
+                .id_salt("tasks_detail_scroll")
+                .max_height(limit)
+                .show(ui, |ui| {
+                    for task in tasks {
+                        bar(ui, task, clicked);
+                    }
+                });
+        };
         if inline {
             let at = ui.cursor().min;
             folded(ui, &mut clicked);
@@ -25955,6 +25985,10 @@ impl TriApp {
                     .fixed_pos(at)
                     .show(ui.ctx(), |ui| {
                         egui::Frame::popup(ui.style()).show(ui, |ui| {
+                            if scrolls {
+                                scrolled(ui, &mut clicked);
+                                return;
+                            }
                             for task in tasks.iter().rev() {
                                 bar(ui, task, &mut clicked);
                             }
@@ -25964,7 +25998,13 @@ impl TriApp {
         } else {
             // En bas du panneau, dessiné de bas en haut : la fine barre, puis le détail.
             folded(ui, &mut clicked);
-            if self.tasks_open {
+            if self.tasks_open && scrolls {
+                ui.allocate_ui_with_layout(
+                    vec2(width, limit),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| scrolled(ui, &mut clicked),
+                );
+            } else if self.tasks_open {
                 for task in tasks.iter().rev() {
                     bar(ui, task, &mut clicked);
                 }
@@ -56248,6 +56288,26 @@ mod tests {
         );
         // Sa hauteur d'avant : pas un grand fond vide au-dessus de la barre (#158).
         assert_eq!(h.state().tasks_height, folded);
+        // Des dizaines de tâches (exports en file) : le détail déplié s'arrête à une
+        // part de la fenêtre et défile, il ne monte plus sur l'histogramme.
+        h.state_mut().extra_tasks = 80;
+        h.state_mut().tasks_open = true;
+        h.run_steps(3);
+        let share = h.state().gui.tasks_open_max_share;
+        let window = h.ctx.content_rect().height();
+        let open = h.state().tasks_height;
+        assert!(open > folded, "détail déplié");
+        assert!(
+            open <= window * share + folded + 16.0,
+            "détail borné : {open} pour une fenêtre de {window}"
+        );
+        assert!(
+            h.query_by_label_contains("tâche factice 0").is_some(),
+            "la première tâche en haut de la liste"
+        );
+        h.state_mut().extra_tasks = 0;
+        h.state_mut().tasks_open = false;
+        h.run_steps(3);
         // Panneau des métadonnées masqué : la barre globale passe dans la barre d'état.
         h.state_mut().metadata_panel = false;
         h.run_steps(3);

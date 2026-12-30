@@ -2350,6 +2350,9 @@ blurry background among landscapes), it wrongly flagged sharp photos.
   offload: its dialog; "×": interrupt the export). Folded (feedback of 2026-10-25), the
   global bar is a **thin grey bar** without text (`[gui] tasks_folded_height`, text on
   hover); it stays in place once unfolded, a second click folds. A single task: the same.
+  The unfolded details stop at a share of the window (`[gui] tasks_open_max_share`,
+  2026-12-30) and scroll beyond it: dozens of queued exports climbed over the
+  histogram.
 - "Camera JPEG" becomes **"Camera render"**, the counterpart of "RAW render".
 - Thumbnails' **RAW badge** in the accent colour (the light blue was hard to read; on the
   selected cell, whose background is the accent, its text colour); thumbnails' stars in

@@ -277,6 +277,10 @@ pub struct GuiSettings {
     /// Hauteur de la fine barre des tâches de fond repliée (points), grise et discrète
     /// (retour du 25/10/2026) ; le détail lisible s'ouvre d'un clic.
     pub tasks_folded_height: f32,
+    /// Hauteur maximale du détail déplié des tâches de fond, en part de la hauteur de la
+    /// fenêtre ; au-delà la liste défile (30/12/2026 : des dizaines d'exports en file
+    /// montaient sur l'histogramme).
+    pub tasks_open_max_share: f32,
     /// Délai avant d'afficher les barres de progression après un refiltrage (ms) : le
     /// cache répond souvent tout de suite, une barre montrée 1/10 s n'est pas lisible
     /// (retour du 21/10/2026).
@@ -415,6 +419,7 @@ impl Default for GuiSettings {
             progress_width: 160.0,
             progress_hide_done: true,
             tasks_folded_height: 4.0,
+            tasks_open_max_share: 0.4,
             progress_delay_ms: 400,
             analysis_refilter_ms: 5000,
             bar_icon_size: 24.0,
