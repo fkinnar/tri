@@ -1318,6 +1318,14 @@ pub struct TriApp {
     /// Dernier gabarit de nom de chaque préréglage d'export (#485), gardé comme les
     /// dossiers (`gui-state.toml`).
     export_names: std::collections::BTreeMap<String, String>,
+    /// Accentuation de sortie des exports, telle que la boîte l'a laissée (30/12/2026).
+    export_sharpen: bool,
+    /// Export en cours de lancement sans accentuation de sortie : les versions aussi,
+    /// quel que soit leur préréglage.
+    export_unsharpened: bool,
+    /// Accentuation de chaque export lancé (tests).
+    #[cfg(test)]
+    export_sharpens: Vec<tri::export::Sharpen>,
     /// Ce binaire : version distribuée ou build personnel (et son commit).
     build: tri::update::Build,
     /// Étiquette de l'instance (`tri-gui --label <texte>`, 10/12/2026) : pour distinguer
@@ -3260,6 +3268,10 @@ impl TriApp {
             download_format: None,
             export_folders: Default::default(),
             export_names: Default::default(),
+            export_sharpen: true,
+            export_unsharpened: false,
+            #[cfg(test)]
+            export_sharpens: Vec::new(),
             build: tri::update::Build::current(),
             instance_label: None,
             instance: None,
@@ -3952,6 +3964,7 @@ impl TriApp {
             download_format: self.download_format.clone(),
             export_folders: (!self.export_folders.is_empty()).then(|| self.export_folders.clone()),
             export_names: (!self.export_names.is_empty()).then(|| self.export_names.clone()),
+            export_sharpen: (!self.export_sharpen).then_some(false),
             folder_panel: Some(self.folder_panel),
             metadata_panel: Some(self.metadata_panel),
             filter_bar: Some(self.filter_bar),
@@ -4076,6 +4089,9 @@ impl TriApp {
         }
         if let Some(names) = &s.export_names {
             self.export_names = names.clone();
+        }
+        if let Some(sharpen) = s.export_sharpen {
+            self.export_sharpen = sharpen;
         }
         self.window_kept = s.window;
         self.maximize_pending = s.window.is_some_and(|w| w.maximized);
@@ -27781,6 +27797,7 @@ impl TriApp {
                 )
                 .with_folders(self.export_folders.clone())
                 .with_names(self.export_names.clone())
+                .with_sharpen(self.export_sharpen)
                 .with_metadata_sets(self.metadata_sets())
                 .with_cut(tri::export::Cut {
                     crop: version.crop,
@@ -27845,6 +27862,7 @@ impl TriApp {
                 )
                 .with_folders(self.export_folders.clone())
                 .with_names(self.export_names.clone())
+                .with_sharpen(self.export_sharpen)
                 .with_metadata_sets(self.metadata_sets())
                 .with_versions(
                     counts.iter().sum(),
@@ -28070,8 +28088,10 @@ impl TriApp {
                 render,
                 cut,
                 versions,
+                sharpen,
             } => {
                 self.file_dialog = None;
+                self.export_sharpen = sharpen;
                 // Le dossier choisi est retenu pour ce préréglage (retour du 14/11/2026),
                 // et le gabarit de nom (#485).
                 if remember.is_empty() {
@@ -28088,6 +28108,8 @@ impl TriApp {
                 self.export_choice[usize::from(crate::export::exports_flat(render, &images))] =
                     Some(profile.id.clone());
                 // Les versions des images plutôt qu'elles (retour du 16/11/2026).
+                // Sans accentuation : pour tout ce que cette demande lance.
+                self.export_unsharpened = !sharpen;
                 if let Some(choice) = versions {
                     // Un seul lot : une seule bulle à la fin.
                     self.begin_export_batch();
@@ -28113,12 +28135,14 @@ impl TriApp {
                         started += self.export_versions_as(ctx, image, &all, &preset);
                     }
                     self.export_batch = None;
+                    self.export_unsharpened = false;
                     if started > 1 {
                         self.notice = Some((t!("versions-export-started", n = started), false));
                     }
                     return;
                 }
                 self.start_export(ctx, images, profile, folder, render, cut);
+                self.export_unsharpened = false;
             }
             crate::files::Outcome::Done { select, step } => {
                 // Lot (#439) : toutes les photos marquées le restent ; gabarit retenu.
@@ -28361,12 +28385,17 @@ impl TriApp {
         &mut self,
         ctx: &egui::Context,
         images: Vec<PathBuf>,
-        profile: tri::export::Profile,
+        mut profile: tri::export::Profile,
         folder: String,
         render: crate::export::Render,
         cut: Option<tri::export::Cut>,
     ) {
         let Some(engine) = &self.engine else { return };
+        if self.export_unsharpened {
+            profile.sharpen = tri::export::Sharpen::None;
+        }
+        #[cfg(test)]
+        self.export_sharpens.push(profile.sharpen);
         // Configuration et fichiers de travail à part de ceux des rendus développés : un
         // rendu demandé par Maj+B pendant un export ne gêne pas. Les deux logiciels sont
         // cherchés quel que soit `render` : chaque développement est rendu par le sien.
@@ -39313,6 +39342,73 @@ mod tests {
         h.run_steps(3);
         assert!(h.state().grid_version(&image).is_some());
         assert_eq!(h.state_mut().grid_level(0), Level::Thumbnail);
+    }
+
+    #[test]
+    fn output_sharpening_switched_off_covers_the_versions_too() {
+        // Retour du 30/12/2026 : accentuation déjà faite dans darktable. La case décochée
+        // vaut pour tout l'export (image entière et versions, quel que soit leur
+        // préréglage), et elle est gardée d'un export à l'autre.
+        use tri::export::Sharpen;
+        let (mut h, dir) = harness();
+        h.run_steps(3);
+        let one = dir.path().join("photos/img1.jpg");
+        let version = |name: &str, profile: Option<&str>| tri::versions::Version {
+            name: name.into(),
+            crop: [0.0, 0.0, 0.5, 0.5].into(),
+            ratio: tri::versions::Ratio::Free,
+            source: tri::versions::Source::Embedded,
+            profile: profile.map(Into::into),
+            tiles: tri::versions::Tiles::ONE,
+            default: false,
+        };
+        let versions = tri::versions::Versions {
+            list: vec![version("Story", Some("web")), version("Post", None)],
+            unknown: Vec::new(),
+            original_default: false,
+            developed: false,
+        };
+        tri::versions::write(&one, &versions, tri::xmp::Convention::Darktable).unwrap();
+        let out = dir.path().join("out");
+        h.state_mut()
+            .export_folders
+            .insert("web".into(), out.to_string_lossy().into_owned());
+        h.state_mut().export_choice[1] = Some("web".into());
+        h.state_mut().versions.clear();
+        let ctx = h.ctx.clone();
+        let export = |h: &mut Harness<'static, TriApp>, on: Option<bool>| {
+            h.state_mut().export_sharpens.clear();
+            h.state_mut().selection.clear();
+            h.state_mut().selection.toggle(&one);
+            h.state_mut().perform(&ctx, Action::FileExport);
+            h.run_steps(2);
+            let Some(crate::files::FileDialog::Export(dialog)) = &mut h.state_mut().file_dialog
+            else {
+                panic!("boîte d'export");
+            };
+            assert!(dialog.check_versions(false, true), "versions proposées");
+            let kept = dialog.sharpen();
+            if let Some(on) = on {
+                assert!(dialog.check_sharpen(on), "case proposée");
+            }
+            press(h, Key::Enter, Modifiers::NONE);
+            run_until(h, |app| {
+                app.file_dialog.is_none() && app.export_job.is_none() && app.export_queue.is_empty()
+            });
+            (kept, h.state().export_sharpens.clone())
+        };
+        // Par défaut : cochée, « Web » accentue l'image entière et ses deux versions.
+        assert_eq!(export(&mut h, None), (true, vec![Sharpen::Screen; 3]));
+        // Décochée : rien n'est accentué.
+        assert_eq!(export(&mut h, Some(false)), (true, vec![Sharpen::None; 3]));
+        assert_eq!(h.state().display().export_sharpen, Some(false), "gardé");
+        // Retenue à l'export suivant ; recochée, tout est accentué de nouveau.
+        assert_eq!(export(&mut h, None), (false, vec![Sharpen::None; 3]));
+        assert_eq!(
+            export(&mut h, Some(true)),
+            (false, vec![Sharpen::Screen; 3])
+        );
+        assert_eq!(h.state().display().export_sharpen, None);
     }
 
     #[test]

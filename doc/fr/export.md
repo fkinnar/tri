@@ -355,6 +355,13 @@ chaque profil : `"none"` (Retouche, JPEG tel quel : l'éditeur externe ou rien),
 - Une **copie sans recompression** n'est pas accentuée : accentuer, c'est réencoder. Un
   profil qui accentue n'est donc jamais « tel quel ».
 - Résumé dans la boîte : « … · accentuation écran ».
+- **Case « Accentuation de sortie »** de la boîte (30/12/2026 : netteté de sortie déjà
+  faite dans darktable). Décochée, rien de cet export n'est accentué : l'image entière
+  comme les versions, quel que soit le préréglage de chacune (`TriApp::start_export`
+  retire `sharpen` de tout ce que la demande lance). La case n'existe que si quelque
+  chose serait accentué (le préréglage choisi accentue, ou les versions partent) ; son
+  état est gardé d'un export à l'autre (`gui-state.toml`, `export_sharpen`). Les
+  versions exportées sans la boîte gardent leur préréglage.
 
 ## Sans darktable : LibRaw
 

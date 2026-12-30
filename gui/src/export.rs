@@ -97,6 +97,10 @@ pub struct ExportDialog {
     /// JPEG sans recompression (case de la boîte) et le profil dont elle vient : elle
     /// reprend la valeur du profil quand on en change (voir [`Profile::passthrough`]).
     passthrough: (bool, usize),
+    /// Accentuation de sortie (case de la boîte, retour du 30/12/2026) : décochée, rien
+    /// de cet export n'est accentué, versions comprises (déjà fait dans le logiciel de
+    /// développement). Gardée d'un export à l'autre.
+    sharpen: bool,
     field: crate::path_field::PathField,
     at: Pos2,
     /// Première image : le champ prend le focus.
@@ -170,6 +174,9 @@ pub enum Outcome {
         /// Exporter les versions des images plutôt qu'elles (`Some`), voir
         /// [`VersionsExport`].
         versions: Option<VersionsExport>,
+        /// Accentuation de sortie gardée (`false` : rien n'est accentué, versions
+        /// comprises ; déjà retirée de `profile`).
+        sharpen: bool,
     },
 }
 
@@ -282,6 +289,7 @@ impl ExportDialog {
             name_edited: false,
             names: Default::default(),
             passthrough: (profiles.get(choice).is_some_and(|p| p.passthrough), choice),
+            sharpen: true,
             developer,
             render,
             cut: None,
@@ -508,6 +516,12 @@ impl ExportDialog {
                         });
                     }
                 }
+                // Accentuation de sortie : la case n'existe que si quelque chose serait
+                // accentué (le préréglage choisi, ou ceux des versions).
+                if self.sharpens() {
+                    ui.checkbox(&mut self.sharpen, t!("export-sharpen"))
+                        .on_hover_text(t!("export-sharpen-tip"));
+                }
                 self.metadata_choice(ui);
                 if let Some(reason) = &unsupported {
                     ui.colored_label(ui.visuals().error_fg_color, reason);
@@ -545,14 +559,21 @@ impl ExportDialog {
             } else {
                 name.clone()
             };
+            let sharpen = self.sharpen || !self.sharpens();
             return Outcome::Start {
                 images: std::mem::take(&mut self.images),
                 profile: Box::new(tri::export::Profile {
                     passthrough: self.passthrough.0,
                     file_name: name,
                     metadata: self.metadata.0.clone(),
+                    sharpen: if sharpen {
+                        profile.sharpen
+                    } else {
+                        tri::export::Sharpen::None
+                    },
                     ..profile.clone()
                 }),
+                sharpen,
                 folder,
                 remember,
                 remember_name,
@@ -726,6 +747,49 @@ impl ExportDialog {
         // Curseur au bout : d'un long chemin, on voit le dossier final.
         self.field.replaced();
         self
+    }
+
+    /// La case « Accentuation de sortie » telle qu'on l'a laissée au dernier export.
+    pub fn with_sharpen(mut self, sharpen: bool) -> Self {
+        self.sharpen = sharpen;
+        self
+    }
+
+    /// Quelque chose de cet export serait accentué : le préréglage choisi accentue, ou
+    /// les versions partent (chacune avec son préréglage, qui peut accentuer).
+    fn sharpens(&self) -> bool {
+        self.versions.is_some_and(|v| v.on)
+            || self
+                .profiles
+                .get(self.choice)
+                .is_some_and(|p| p.sharpen != tri::export::Sharpen::None)
+    }
+
+    /// Coche ou décoche l'accentuation de sortie, comme un clic ; `false` si la case
+    /// n'est pas proposée.
+    #[cfg(test)]
+    pub fn check_sharpen(&mut self, on: bool) -> bool {
+        let offered = self.sharpens();
+        if offered {
+            self.sharpen = on;
+        }
+        offered
+    }
+
+    /// La case de l'accentuation de sortie.
+    #[cfg(test)]
+    pub fn sharpen(&self) -> bool {
+        self.sharpen
+    }
+
+    /// Choisit le préréglage `id`, comme dans la liste.
+    #[cfg(test)]
+    pub fn choose(&mut self, id: &str) {
+        self.choice = self
+            .profiles
+            .iter()
+            .position(|p| p.id == id)
+            .expect("préréglage proposé");
     }
 
     /// Les derniers gabarits de nom des préréglages (identifiant → gabarit), gardés comme
@@ -1207,6 +1271,51 @@ mod tests {
         );
         assert!(dialog.lists_as_is());
         tri::developments::set_for(&photo, &[]);
+    }
+
+    #[test]
+    fn output_sharpening_can_be_switched_off_for_an_export() {
+        // Retour du 30/12/2026 : accentuation déjà faite dans darktable ; une case la
+        // coupe pour tout l'export. Elle n'existe que si quelque chose serait accentué.
+        use tri::export::Sharpen;
+        crate::i18n::ensure();
+        let images = [PathBuf::from("a/DSCF1.RAF")];
+        let settings = tri::export::ExportSettings::default();
+        // Préréglage `id`, case cochée ou non : la case est-elle montrée, et ce qui part
+        // (accentuation du préréglage envoyé, choix rendu).
+        let start = |id: &str, on: bool| {
+            let mut dialog =
+                ExportDialog::new(&images, &settings, None, true, Render::LibRaw, Pos2::ZERO);
+            dialog.choose(id);
+            dialog.check_sharpen(on);
+            type State = (ExportDialog, Option<(Sharpen, bool)>);
+            let mut h = egui_kittest::Harness::builder()
+                .with_size(egui::vec2(700.0, 500.0))
+                .with_accessibility_check(false)
+                .build_ui_state(
+                    |ui, state: &mut State| {
+                        if let Outcome::Start {
+                            profile, sharpen, ..
+                        } = state.0.show(ui.ctx())
+                        {
+                            state.1 = Some((profile.sharpen, sharpen));
+                        }
+                    },
+                    (dialog, None),
+                );
+            h.run_steps(2);
+            let shown = h.query_by_label(&t!("export-sharpen")).is_some();
+            h.key_press(egui::Key::Enter);
+            h.run_steps(2);
+            (shown, h.state().1.expect("export demandé"))
+        };
+        // « Web » accentue pour l'écran : case proposée.
+        assert_eq!(start("web", true), (true, (Sharpen::Screen, true)));
+        // Décochée : le préréglage part sans accentuation, et le choix est rendu (les
+        // versions le suivent).
+        assert_eq!(start("web", false), (true, (Sharpen::None, false)));
+        // « Retouche » n'accentue pas : pas de case, et rien à retenir de ce côté.
+        assert_eq!(start("edit", true), (false, (Sharpen::None, true)));
     }
 
     #[test]

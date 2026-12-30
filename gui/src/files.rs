@@ -780,6 +780,8 @@ pub enum Outcome {
         cut: Option<tri::export::Cut>,
         /// Les versions des images plutôt qu'elles, voir [`crate::export::VersionsExport`].
         versions: Option<crate::export::VersionsExport>,
+        /// Accentuation de sortie gardée (`false` : rien n'est accentué, versions comprises).
+        sharpen: bool,
     },
 }
 
@@ -966,6 +968,7 @@ impl FileDialog {
                     remember,
                     remember_name,
                     versions,
+                    sharpen,
                 } => Outcome::Export {
                     images,
                     profile: *profile,
@@ -975,6 +978,7 @@ impl FileDialog {
                     render,
                     cut,
                     versions,
+                    sharpen,
                 },
             },
             FileDialog::NewFolder {
