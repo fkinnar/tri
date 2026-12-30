@@ -2485,6 +2485,9 @@ photos nettes.
   « × » : interrompre l'export). Repliée (retour du 25/10/2026), la barre globale est
   une **fine barre grise** sans texte (`[gui] tasks_folded_height`, texte au survol) ;
   elle reste à sa place une fois dépliée, un second clic replie. Une seule tâche : pareil.
+  Le détail déplié s'arrête à une part de la fenêtre (`[gui] tasks_open_max_share`,
+  30/12/2026) et défile au-delà : des dizaines d'exports en file montaient sur
+  l'histogramme.
 - « JPEG boîtier » devient **« Rendu boîtier »**, pendant de « Rendu RAW ».
 - **Badge RAW** des vignettes à l'accent (le bleu clair se lisait mal ; sur la cellule
   sélectionnée, dont le fond est l'accent, la couleur de son texte) ; étoiles des

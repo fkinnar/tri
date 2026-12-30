@@ -1235,6 +1235,10 @@ progress_hide_done = true
 # Folded background tasks: a thin grey bar of this height (points); a click
 # opens the details.
 tasks_folded_height = 4.0
+# Unfolded background tasks: greatest height of the list, as a share of the window.
+#
+# Beyond it, the list scrolls instead of climbing over the rest of the panel.
+tasks_open_max_share = 0.4
 # Delay before showing the progress bars after a filter change (ms):
 # often everything is already cached, a bar shown for an instant can't be read.
 progress_delay_ms = 400

@@ -1251,6 +1251,10 @@ progress_hide_done = true
 # Tâches de fond repliées : une fine barre grise, de cette hauteur (points) ; un clic
 # ouvre le détail.
 tasks_folded_height = 4.0
+# Tâches de fond dépliées : hauteur maximale de la liste, en part de la fenêtre.
+#
+# Au-delà, la liste défile au lieu de monter sur le reste du panneau.
+tasks_open_max_share = 0.4
 # Délai avant d'afficher les barres de progression après un changement de filtre (ms) :
 # souvent tout est déjà en cache, une barre montrée un instant ne se lit pas.
 progress_delay_ms = 400
