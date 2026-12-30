@@ -62,6 +62,22 @@ donné à `FolderWatch::start_from` : relevé au démarrage de la surveillance
 (`start_depth`), c'était un accès disque par fichier dans le fil de l'interface
 (issue n° 15).
 
+## Au retour dans la fenêtre, et développements refaits (30/12/2026)
+
+Retour de l'utilisateur : un développement affiné dans darktable, `tri` resté ouvert, ne
+montrait son nouveau rendu qu'après avoir changé le rendu affiché de la grille. Deux
+compléments :
+
+- **Sidecar modifié ailleurs : le lot de la grille repart**
+  (`TriApp::sidecars_changed_elsewhere`). Le rendu périmé était bien oublié, mais seul un
+  changement de rendu ou de dossier relançait le lot qui le refait. Ce qui est à jour
+  n'est pas refait.
+- **`FolderWatch::check_now()`** : un relevé tout de suite, sans attendre l'intervalle ni
+  l'espacement d'un disque lent ; le relevé qui confirme le changement (dossier stable)
+  suit après un intervalle au plus. L'interface l'appelle quand la fenêtre **reprend le
+  focus** : on revient souvent d'un logiciel qui vient d'écrire des sidecars, et sur un
+  NAS le relevé suivant pouvait être à des dizaines de secondes.
+
 ## Développement changé ou note changée (17/12/2026)
 
 `Changes::redeveloped` : parmi les sidecars modifiés, ceux dont le développement n'est

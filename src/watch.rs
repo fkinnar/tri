@@ -379,6 +379,8 @@ pub struct FolderWatch {
     stop: Arc<AtomicBool>,
     /// Resynchronisations demandées ([`FolderWatch::sync`]), faites par le fil.
     resync: Arc<AtomicU64>,
+    /// Relevé demandé tout de suite ([`FolderWatch::check_now`]).
+    hurry: Arc<AtomicBool>,
     dir: PathBuf,
     depth: usize,
     thread: Option<JoinHandle<()>>,
@@ -420,8 +422,10 @@ impl FolderWatch {
         let pace = interval.into();
         let stop = Arc::new(AtomicBool::new(false));
         let resync = Arc::new(AtomicU64::new(0));
+        let hurry = Arc::new(AtomicBool::new(false));
         let thread = {
             let (stop, resync, dir) = (stop.clone(), resync.clone(), dir.to_path_buf());
+            let hurry = hurry.clone();
             let mut known = known;
             std::thread::Builder::new()
                 .name("tri-watch".into())
@@ -440,6 +444,11 @@ impl FolderWatch {
                         let started = std::time::Instant::now();
                         let read = Snapshot::of_depth(&dir, depth);
                         wait = pace.wait_after(started.elapsed());
+                        // Relevé demandé ([`FolderWatch::check_now`]) : celui qui le
+                        // confirme n'attend pas l'espacement d'un disque lent.
+                        if hurry.swap(false, Ordering::AcqRel) {
+                            wait = wait.min(pace.interval);
+                        }
                         // Resynchronisation demandée pendant ce relevé : il a pu voir la
                         // moitié d'un changement fait par tri, relevé refait tout de suite.
                         if resync.load(Ordering::Acquire) != asked {
@@ -488,6 +497,7 @@ impl FolderWatch {
         FolderWatch {
             stop,
             resync,
+            hurry,
             dir: dir.to_path_buf(),
             depth,
             thread,
@@ -511,6 +521,18 @@ impl FolderWatch {
     /// l'interface).
     pub fn sync(&self) {
         self.resync.fetch_add(1, Ordering::AcqRel);
+        if let Some(thread) = &self.thread {
+            thread.thread().unpark();
+        }
+    }
+
+    /// Relève le dossier tout de suite, sans attendre l'intervalle ni l'espacement d'un
+    /// disque lent (idée de l'utilisateur, 30/12/2026 : la fenêtre reprend le focus, on
+    /// revient d'un autre logiciel qui a peut-être changé des sidecars). Un changement
+    /// reste signalé une fois le dossier stable : le relevé qui le confirme suit après un
+    /// intervalle au plus.
+    pub fn check_now(&self) {
+        self.hurry.store(true, Ordering::Release);
         if let Some(thread) = &self.thread {
             thread.thread().unpark();
         }
@@ -841,6 +863,31 @@ mod tests {
         std::fs::write(d.join("B.jpg"), b"jpeg").unwrap();
         watch.sync();
         assert!(rx.recv_timeout(Duration::from_millis(200)).is_err());
+        drop(watch);
+    }
+
+    #[test]
+    fn a_check_asked_for_does_not_wait_for_the_interval() {
+        // Idée du 30/12/2026 : au retour dans la fenêtre, le dossier est relevé tout de
+        // suite. Ici l'intervalle est d'une minute : seuls les relevés demandés passent
+        // (le premier voit le changement, le second le confirme).
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().to_path_buf();
+        let (tx, rx) = mpsc::channel();
+        let watch = FolderWatch::start(&d, Duration::from_secs(60), move |c| {
+            let _ = tx.send(c);
+        });
+        std::fs::write(d.join("A.jpg"), b"jpeg").unwrap();
+        assert!(rx.recv_timeout(Duration::from_millis(200)).is_err());
+        let started = std::time::Instant::now();
+        let changes = loop {
+            watch.check_now();
+            if let Ok(changes) = rx.recv_timeout(Duration::from_millis(50)) {
+                break changes;
+            }
+            assert!(started.elapsed() < Duration::from_secs(5), "jamais signalé");
+        };
+        assert_eq!(changes.images, [d.join("A.jpg")]);
         drop(watch);
     }
 }

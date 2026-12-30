@@ -1267,6 +1267,9 @@ pub struct TriApp {
     loading: Option<tri::folder::Loading>,
     /// État du dossier relevé par cette lecture, pour démarrer sa surveillance.
     watch_snapshot: Option<tri::watch::Snapshot>,
+    /// La fenêtre avait le focus à l'image d'avant : quand elle le reprend, le dossier
+    /// est relevé tout de suite ([`tri::watch::FolderWatch::check_now`]).
+    window_focused: bool,
     /// Événements du moteur laissés pour l'image suivante (budget dépassé).
     engine_backlog: bool,
     /// Boîte de déchargement d'une carte (éventuellement en arrière-plan).
@@ -3240,6 +3243,7 @@ impl TriApp {
             watch: None,
             loading: None,
             watch_snapshot: None,
+            window_focused: true,
             engine_backlog: false,
             offload: None,
             session_previews: Vec::new(),
@@ -10712,9 +10716,16 @@ impl TriApp {
             self.stop_watch();
             self.watch = Some((watch, rx, interval));
         }
-        let Some((_, rx, _)) = &self.watch else {
+        let Some((watch, rx, _)) = &self.watch else {
             return;
         };
+        // La fenêtre reprend le focus (on revient de darktable…) : relevé tout de suite,
+        // sans attendre l'espacement d'un disque lent (idée de l'utilisateur, 30/12/2026).
+        let focused = ctx.input(|i| i.focused);
+        if focused && !std::mem::replace(&mut self.window_focused, focused) {
+            watch.check_now();
+        }
+        self.window_focused = focused;
         let mut images = Vec::new();
         let mut sidecars = Vec::new();
         let mut redeveloped = Vec::new();
@@ -10743,22 +10754,32 @@ impl TriApp {
             self.reload_folder(selected);
             self.notice = Some((t!("watch-reloaded", count = images.len()), false));
         } else if !sidecars.is_empty() {
-            // Développés chargés dont le sidecar a changé (recadrage dans darktable…) :
-            // oubliés, l'image revient au rendu de base.
-            let developed: Vec<usize> = (0..self.status.len())
-                .filter(|&i| self.status[i].developed == Avail::Ready)
-                .collect();
-            for i in developed {
-                self.developed_ready(i);
-            }
-            // Versions peut-être changées ailleurs : relues à la demande.
-            self.versions.clear();
-            self.versions_epoch += 1;
-            self.forget_grid_versions();
-            // Relus hors du fil de l'interface (un NAS ou iCloud froid figeait la
-            // fenêtre) ; une relecture déjà en cours : à sa suite.
-            self.sidecars_pending.extend(sidecars);
+            self.sidecars_changed_elsewhere(sidecars);
         }
+    }
+
+    /// Sidecars modifiés par un autre logiciel (surveillance) : rendus développés périmés
+    /// oubliés puis **refaits**, versions et notes relues.
+    fn sidecars_changed_elsewhere(&mut self, sidecars: Vec<PathBuf>) {
+        // Développés chargés dont le sidecar a changé (recadrage dans darktable…) :
+        // oubliés, l'image revient au rendu de base.
+        let developed: Vec<usize> = (0..self.status.len())
+            .filter(|&i| self.status[i].developed == Avail::Ready)
+            .collect();
+        for i in developed {
+            self.developed_ready(i);
+        }
+        // Le lot de la grille refait ceux qui manquent (retour du 30/12/2026 : un
+        // développement affiné dans darktable gardait sa vignette d'avant jusqu'à changer
+        // le rendu affiché, seul à relancer le lot). Ce qui est à jour n'est pas refait.
+        self.auto_develop_pending = true;
+        // Versions peut-être changées ailleurs : relues à la demande.
+        self.versions.clear();
+        self.versions_epoch += 1;
+        self.forget_grid_versions();
+        // Relus hors du fil de l'interface (un NAS ou iCloud froid figeait la
+        // fenêtre) ; une relecture déjà en cours : à sa suite.
+        self.sidecars_pending.extend(sidecars);
     }
 
     /// Développements refaits ailleurs (`sidecars`, d'après la surveillance) : ceux choisis
@@ -47637,6 +47658,22 @@ mod tests {
         run_until(&mut h, |app| app.folder.notes.notes(&image).stars == 5);
         assert!(h.state().sidecar_reload.is_none());
         assert!(h.state().notice.is_some(), "dit dans la barre d'état");
+    }
+
+    #[test]
+    fn a_development_changed_elsewhere_relaunches_the_grid_batch() {
+        // Retour du 30/12/2026 : un développement affiné dans darktable, `tri` ouvert, ne
+        // se refaisait qu'en changeant le rendu affiché. Un sidecar modifié ailleurs
+        // relance le lot de la grille, qui refait ce qui manque.
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        assert!(!h.state().auto_develop_pending);
+        let image = h.state().files[0].path.clone();
+        let sidecar = tri::xmp::sidecar_path(&image, tri::xmp::Convention::Darktable);
+        h.state_mut()
+            .sidecars_changed_elsewhere(vec![sidecar.clone()]);
+        assert!(h.state().auto_develop_pending);
+        assert_eq!(h.state().sidecars_pending, [sidecar]);
     }
 
     #[test]
