@@ -786,6 +786,10 @@ pub struct GridSettings {
     /// Développements que la grille montre mais pas encore rendus : en fond (`auto`), ou
     /// seulement sur demande (`manual`, Ctrl+Maj+B).
     pub develop: crate::grid_render::GridDevelop,
+    /// Rendre les développements aussi quand la fenêtre n'a pas le focus (30/12/2026 :
+    /// sur une petite machine, un rendu lancé pendant qu'on travaille dans darktable prend
+    /// des ressources) ; `false` : ils attendent le retour dans la fenêtre.
+    pub develop_unfocused: bool,
     /// Rendu d'une vignette attendu (développement en cours) : relecture du cache au plus
     /// une fois par cet intervalle (ms).
     pub render_poll_ms: u64,
@@ -829,6 +833,7 @@ impl Default for GridSettings {
             cover_default: crate::grid_render::CoverDefault::Latest,
             version: tri::versions::Shown::Original,
             develop: crate::grid_render::GridDevelop::Auto,
+            develop_unfocused: true,
             render_poll_ms: 1000,
         }
     }

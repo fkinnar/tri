@@ -59,6 +59,24 @@ Its starting state is taken with the ratings, in the background (`folder::Loadin
 given to `FolderWatch::start_from`: taken when the watch started (`start_depth`), it was
 one disk access per file in the interface thread (issue #15).
 
+## Back in the window, and developments redone (2026-12-30)
+
+User feedback: a development refined in darktable, with `tri` left open, only showed its
+new render after the grid's shown render was changed. Two additions:
+
+- **Sidecar changed elsewhere: the grid batch starts again**
+  (`TriApp::sidecars_changed_elsewhere`). The stale render was forgotten, but only a
+  change of render or folder restarted the batch that redoes it. What is up to date is
+  not redone.
+- **`FolderWatch::check_now()`**: a scan right away, without waiting for the interval or
+  the spacing of a slow drive; the scan that confirms the change (stable folder) follows
+  after one interval at most. The interface calls it when the window **gets the focus
+  back**: one often returns from a program that has just written sidecars, and on a NAS
+  the next scan could be tens of seconds away.
+- **`[gui.grid] develop_unfocused`** (true by default): unchecked, the grid batch waits
+  until the window has the focus (`TriApp::auto_develop`), to leave the resources of a
+  small machine to the program one is working in; a batch already started finishes.
+
 ## Changed development or changed rating (2026-12-17)
 
 `Changes::redeveloped`: among the modified sidecars, those whose development is no longer
