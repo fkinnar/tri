@@ -35,6 +35,8 @@ pub struct DisplayState {
     pub export_folders: Option<std::collections::BTreeMap<String, String>>,
     /// Dernier gabarit de nom de chaque préréglage d'export (#485).
     pub export_names: Option<std::collections::BTreeMap<String, String>>,
+    /// Accentuation de sortie des exports (case de la boîte, 30/12/2026).
+    pub export_sharpen: Option<bool>,
     /// Panneau des dossiers (`Maj+D`).
     pub folder_panel: Option<bool>,
     /// Panneau des métadonnées (`Maj+M`).

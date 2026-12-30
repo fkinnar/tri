@@ -349,6 +349,13 @@ profile: `"none"` (Editing, JPEG as is: the external editor or nothing), `"scree
 - A **copy without recompression** is not sharpened: sharpening means re-encoding. A
   profile that sharpens is therefore never "as is".
 - Summary in the dialog: "… · screen sharpening".
+- **"Output sharpening" checkbox** in the dialog (2026-12-30: output sharpening already
+  done in darktable). Unchecked, nothing in this export is sharpened: the whole image
+  and the versions alike, whatever the preset of each (`TriApp::start_export` removes
+  `sharpen` from everything the request starts). The checkbox only exists when something
+  would be sharpened (the chosen preset sharpens, or the versions go); its state is kept
+  from one export to the next (`gui-state.toml`, `export_sharpen`). Versions exported
+  without the dialog keep their preset.
 
 ## Without darktable: LibRaw
 
