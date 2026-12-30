@@ -73,6 +73,9 @@ new render after the grid's shown render was changed. Two additions:
   after one interval at most. The interface calls it when the window **gets the focus
   back**: one often returns from a program that has just written sidecars, and on a NAS
   the next scan could be tens of seconds away.
+- **`[gui.grid] develop_unfocused`** (true by default): unchecked, the grid batch waits
+  until the window has the focus (`TriApp::auto_develop`), to leave the resources of a
+  small machine to the program one is working in; a batch already started finishes.
 
 ## Changed development or changed rating (2026-12-17)
 

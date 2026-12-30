@@ -1474,6 +1474,12 @@ version = "original"
 # Developments (clones, copies) are always rendered in the background: it is their
 # thumbnail.
 develop = "auto"
+# Develop in the background even when the window does not have the focus.
+#
+# Unchecked, the developments to render (those another program has just changed
+# included) wait until the window is back: useful on a small machine, to leave its
+# resources to the program one is working in. A batch already started finishes.
+develop_unfocused = true
 # Thumbnail whose render is awaited: the cache is read again at most once per this
 # interval (ms).
 render_poll_ms = 1000

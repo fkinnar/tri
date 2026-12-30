@@ -25533,6 +25533,11 @@ impl TriApp {
         if !self.auto_develop_pending || self.develop_batch.is_some() || self.loading.is_some() {
             return;
         }
+        // Fenêtre sans le focus et `[gui.grid] develop_unfocused` décoché : le lot attend
+        // le retour (petite machine : ses ressources au logiciel où l'on travaille).
+        if !self.gui.grid.develop_unfocused && !ctx.input(|i| i.focused) {
+            return;
+        }
         self.auto_develop_pending = false;
         if self.developers.is_empty() || self.folder.is_none() {
             return;
@@ -47674,6 +47679,29 @@ mod tests {
             .sidecars_changed_elsewhere(vec![sidecar.clone()]);
         assert!(h.state().auto_develop_pending);
         assert_eq!(h.state().sidecars_pending, [sidecar]);
+    }
+
+    #[test]
+    fn developments_wait_for_the_focus_when_asked_to() {
+        // Réglage du 30/12/2026 : sur une petite machine, les développements à refaire
+        // attendent que la fenêtre reprenne le focus.
+        let (mut h, _dir) = harness();
+        h.run_steps(3);
+        let sidecar = PathBuf::from("ailleurs.RAF.xmp");
+        // Par défaut : le lot part même sans le focus.
+        h.input_mut().focused = false;
+        h.state_mut()
+            .sidecars_changed_elsewhere(vec![sidecar.clone()]);
+        h.run_steps(2);
+        assert!(!h.state().auto_develop_pending);
+        // Décoché : il attend le retour dans la fenêtre.
+        h.state_mut().gui.grid.develop_unfocused = false;
+        h.state_mut().sidecars_changed_elsewhere(vec![sidecar]);
+        h.run_steps(2);
+        assert!(h.state().auto_develop_pending, "sans le focus : en attente");
+        h.input_mut().focused = true;
+        h.run_steps(2);
+        assert!(!h.state().auto_develop_pending, "focus repris : lancé");
     }
 
     #[test]

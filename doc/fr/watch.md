@@ -77,6 +77,10 @@ compléments :
   suit après un intervalle au plus. L'interface l'appelle quand la fenêtre **reprend le
   focus** : on revient souvent d'un logiciel qui vient d'écrire des sidecars, et sur un
   NAS le relevé suivant pouvait être à des dizaines de secondes.
+- **`[gui.grid] develop_unfocused`** (vrai par défaut) : décoché, le lot de la grille
+  attend que la fenêtre ait le focus (`TriApp::auto_develop`), pour laisser les
+  ressources d'une petite machine au logiciel où l'on travaille ; un lot déjà lancé se
+  termine.
 
 ## Développement changé ou note changée (17/12/2026)
 
